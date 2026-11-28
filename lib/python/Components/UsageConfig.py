@@ -1312,10 +1312,12 @@ def InitUsageConfig():
 
 	config.misc.softcsa.enabled.addNotifier(softCSAChanged, initial_call=False)
 	config.misc.dmxcsa.enabled.addNotifier(dmxCSAChanged, initial_call=False)
-	if SystemInfo["HasDmxCSA"]:
-		# The module is loaded at boot with descrambling on: switch it to the setting
-		# before the first service starts. DmxCSA wins over a hand-edited "both on".
-		fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "1" if config.misc.dmxcsa.enabled.value else "0")
+	if SystemInfo["HasDmxCSA"] and not config.misc.dmxcsa.enabled.value and not config.misc.softcsa.enabled.value:
+		# Both off: the softcam then writes the control words to the CA device, so the
+		# module would still take them; turn it off. The module does not recover when it
+		# is turned on again while loaded, so leave it alone otherwise: with SoftCSA the
+		# softcam sends the control words over Protocol 3 and the module gets none.
+		fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "0")
 
 	# DmxCSA uses the CW delay compensation of SoftCSA; the module applies it from the next channel switch.
 	def setDmxCSAPlaybackDelay(configElement):
