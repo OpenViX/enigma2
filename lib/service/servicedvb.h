@@ -223,6 +223,12 @@ protected:
 	ePtr<eDVBSoftDecoder> m_soft_decoder;
 	bool m_soft_decoder_video_info_valid;  // Track if video info is available from SoftDecoder
 
+	// The software descrambler (dmxcsa) at work on this service: shown, not steered.
+	bool m_soft_descrambled;
+	bool isSoftDescrambled();
+	void softDescramblingChanged();
+	void softDescramblingEvent(int demux, int what);
+
 	int m_is_primary;
 	int m_decoder_index;
 	int m_have_video_pid;

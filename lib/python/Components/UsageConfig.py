@@ -1317,6 +1317,14 @@ def InitUsageConfig():
 		# before the first service starts. DmxCSA wins over a hand-edited "both on".
 		fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "1" if config.misc.dmxcsa.enabled.value else "0")
 
+	# DmxCSA uses the CW delay compensation of SoftCSA; the module applies it from the next channel switch.
+	def setDmxCSAPlaybackDelay(configElement):
+		if SystemInfo["HasDmxCSA"]:
+			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value))
+
+	config.misc.softcsa.playbackDelay.addNotifier(setDmxCSAPlaybackDelay)
+	config.misc.dmxcsa.notifications = ConfigYesNo(default=True)
+
 	config.misc.softcam_streamrelay_url = ConfigIP(default=[127, 0, 0, 1], auto_jump=True)
 	config.misc.softcam_streamrelay_port = ConfigInteger(default=17999, limits=(1, 65535))
 	config.misc.softcam_streamrelay_delay = ConfigSelectionNumber(min=0, max=2000, stepwidth=50, default=100, wraparound=True)
