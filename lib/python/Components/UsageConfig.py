@@ -1300,7 +1300,7 @@ def InitUsageConfig():
 	# descramble CSA-ALT services. Only one of them may be active; both may be off.
 	# Either takes effect after an enigma2 restart.
 	config.misc.dmxcsa = ConfigSubsection()
-	config.misc.dmxcsa.enabled = ConfigBoolean(default=False, descriptions={False: _("Disabled"), True: _("Enabled")})
+	config.misc.dmxcsa.enabled = ConfigYesNo(default=False)
 
 	def softCSAChanged(configElement):
 		if configElement.value and config.misc.dmxcsa.enabled.value:
