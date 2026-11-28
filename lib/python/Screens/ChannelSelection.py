@@ -2536,6 +2536,8 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 			self.setCurrentSelection(nref)
 			if self.startServiceRef is None or nref != self.startServiceRef:
 				self.addToHistory(nref)
+			else:
+				self.updateHistoryPath(nref)   # (the bouquet it is played from now)
 			self.rootChanged = False
 			self.revertMode = None
 
@@ -2549,6 +2551,8 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 				config.servicelist.lastmode.save()
 				if self.startServiceRef is None or nref != self.startServiceRef:
 					self.addToHistory(nref)
+				else:
+					self.updateHistoryPath(nref)   # (the bouquet it is played from now)
 				if self.dopipzap:
 					self.setCurrentSelection(self.session.pip.getCurrentService())
 				else:
@@ -2587,6 +2591,16 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 				del self.history[0]
 				hlen -= 1
 			self.history_pos = hlen - 1
+
+	def updateHistoryPath(self, ref):
+		"""The bouquet a service is played from goes with its entry in the history (one entry per service, see addToHistory).
+		A service that is not added to the history again (the one that is playing, selected in the list of another bouquet)
+		kept the bouquet it was played from before: the history (previous channel, history back) then went back to that one."""
+		if self.servicePath:
+			for entry in self.history:
+				if entry[-1] == ref:
+					entry[:] = self.servicePath[:] + [ref]
+					break
 
 	def historyBack(self):
 		hlen = len(self.history)

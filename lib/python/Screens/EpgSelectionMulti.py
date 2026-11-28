@@ -14,9 +14,9 @@ from Screens.UserDefinedButtons import UserDefinedButtons
 
 
 class EPGSelectionMulti(EPGSelectionBase, EPGBouquetSelection, EPGServiceNumberSelection, EPGServiceZap, UserDefinedButtons):
-	def __init__(self, session, zapFunc, startBouquet, startRef, bouquets, timeFocus=-1):
+	def __init__(self, session, zapFunc, startBouquet, startRef, bouquets, timeFocus=-1, bouquetChosen=False):
 		UserDefinedButtons.__init__(self, config.epgselection.multi, epgActions, infoActions, okActions, recActions)
-		EPGSelectionBase.__init__(self, session, config.epgselection.multi, startBouquet, startRef, bouquets)
+		EPGSelectionBase.__init__(self, session, config.epgselection.multi, startBouquet, startRef, bouquets, bouquetChosen)
 		EPGBouquetSelection.__init__(self, False)
 		EPGServiceNumberSelection.__init__(self)
 		EPGServiceZap.__init__(self, zapFunc)
