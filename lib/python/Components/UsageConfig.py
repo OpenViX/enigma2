@@ -1326,6 +1326,10 @@ def InitUsageConfig():
 
 	config.misc.softcsa.playbackDelay.addNotifier(setDmxCSAPlaybackDelay)
 	config.misc.dmxcsa.notifications = ConfigYesNo(default=True)
+	# The dmxcsa module keeps state from a SoftCSA session (or from being turned off)
+	# that only a reload clears: turning DmxCSA on needs a full reboot. Turning it off
+	# (back to SoftCSA) works with a GUI restart.
+	config.misc.dmxcsa.enabled.needsReboot = lambda configElement: bool(configElement.value)
 
 	config.misc.softcam_streamrelay_url = ConfigIP(default=[127, 0, 0, 1], auto_jump=True)
 	config.misc.softcam_streamrelay_port = ConfigInteger(default=17999, limits=(1, 65535))
