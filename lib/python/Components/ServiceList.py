@@ -298,6 +298,17 @@ class ServiceList(GUIComponent):
 		for x in self.onSelectionChanged:
 			x()
 
+	def _lastRootFirst(self, bouquets):
+		"""The bouquets with the one of the saved root (the bouquet of the last zap in the channel list) first. A service that is in
+		several bouquets was otherwise found in the first of them that has it: when the service was not in the list that is
+		shown (live TV played again after a movie), the channel list came back on another bouquet than the one it was played from."""
+		lastroot = getattr(self.serviceList, "lastroot", None)
+		path = [x for x in (lastroot.value if lastroot is not None else "").split(";") if x]
+		if not path:
+			return bouquets
+		last = eServiceReference(path[-1])
+		return sorted(bouquets, key=lambda bouquet: bouquet[1] != last)  # stable: the others keep their order
+
 	def setCurrent(self, ref, adjust=True):
 		if self.l.setCurrent(ref):
 			return None
@@ -311,10 +322,11 @@ class ServiceList(GUIComponent):
 				if not isRadio:
 					self.serviceList.setModeTv()
 					revert_tv_root = self.getRoot()
-					bouquets = self.serviceList.getBouquetList()
+					bouquets = self._lastRootFirst(self.serviceList.getBouquetList())
 					for bouquet in bouquets:
 						self.serviceList.enterUserbouquet(bouquet[1])
 						if self.l.setCurrent(ref):
+							print("[servicelist] service found in userbouquet", bouquet[0])
 							config.servicelist.lastmode.save()
 							self.serviceList.saveChannel(ref)
 							self.serviceList.saveRoot()  # the bouquet of the service goes with it, else the saved root is the old one: after a restart the service is not in the channel list that is shown, and the EPG opens on the wrong bouquet
@@ -323,10 +335,11 @@ class ServiceList(GUIComponent):
 				else:
 					self.serviceList.setModeRadio()
 					revert_radio_root = self.getRoot()
-					bouquets = self.serviceList.getBouquetList()
+					bouquets = self._lastRootFirst(self.serviceList.getBouquetList())
 					for bouquet in bouquets:
 						self.serviceList.enterUserbouquet(bouquet[1])
 						if self.l.setCurrent(ref):
+							print("[servicelist] service found in userbouquet", bouquet[0])
 							config.servicelist.lastmode.save()
 							self.serviceList.saveChannel(ref)
 							self.serviceList.saveRoot()  # see above

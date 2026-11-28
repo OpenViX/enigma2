@@ -1805,9 +1805,10 @@ class InfoBarEPG:
 
 		def openEPG(open, bouquet, bouquets):
 			if open:
+				bouquetChosen = bouquet is not None  # chosen in the bouquet selection: the EPG opens on it, also without the playing service
 				bouquet = bouquet or self.servicelist.getRoot()
 				startRef = self.lastservice if isMoviePlayerInfoBar(self) else self.session.nav.getCurrentlyPlayingServiceOrGroup()
-				self.session.openWithCallback(self.epgClosed, type, self.zapToService, bouquet, startRef, bouquets)
+				self.session.openWithCallback(self.epgClosed, type, self.zapToService, bouquet, startRef, bouquets, bouquetChosen=bouquetChosen)
 
 		bouquets = self.servicelist.getEPGBouquetList()
 		bouquetCount = len(bouquets) if bouquets else 0

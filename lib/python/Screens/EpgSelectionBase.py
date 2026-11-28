@@ -83,13 +83,14 @@ class EPGSelectionBase(Screen, HelpableScreen):
 	REMOVE_TIMER = 2
 	ZAP = 1
 
-	def __init__(self, session, epgConfig, startBouquet=None, startRef=None, bouquets=None):
+	def __init__(self, session, epgConfig, startBouquet=None, startRef=None, bouquets=None, bouquetChosen=False):
 		Screen.__init__(self, session)
 		HelpableScreen.__init__(self)
 
 		self.epgConfig = epgConfig
 		self.bouquets = bouquets
 		self.startBouquet = startBouquet
+		self.bouquetChosen = bouquetChosen  # the bouquet was chosen in the bouquet selection before: it is opened as it is
 		self.startRef = startRef
 		self.popupDialog = None
 		self.closeRecursive = False
@@ -680,13 +681,22 @@ class EPGBouquetSelection:
 		"""The EPG opens on the bouquet that the channel list shows. The playing service is not necessarily one of it: the
 		channel list can be on another bouquet than the one the service was played from (a stale saved root after a restart,
 		a service played by a plugin, a bouquet that was changed...) and then there is no row for the service, so the list
-		would silently show its first one. Open on a bouquet that has the service instead, the one of the channel list first.
-		Not with "first service" as the browse mode: that one is asked for."""
-		if not self.startRef or not self.bouquets or self.epgConfig.browse_mode.value == "firstservice":
+		would silently show its first one. Open on a bouquet that has the service instead: the one of the channel list, then
+		the one of the saved root (the bouquet of the last zap in the channel list), then the others in their order - a
+		service that is in several bouquets would otherwise open in the first of them, not in the one it was played from.
+		Not with "first service" as the browse mode (that one is asked for), nor with a bouquet that was chosen in the
+		bouquet selection before the EPG opened."""
+		if not self.startRef or not self.bouquets or self.bouquetChosen or self.epgConfig.browse_mode.value == "firstservice":
 			return
 		if self._bouquetHasStartService(self.startBouquet):
 			return
-		for _name, bouquet in self.bouquets:
+		lastroot = config.radio.lastroot if config.servicelist.lastmode.value == "radio" else config.tv.lastroot
+		path = [x for x in lastroot.value.split(";") if x]
+		bouquets = self.bouquets
+		if path:
+			saved = eServiceReference(path[-1])
+			bouquets = sorted(bouquets, key=lambda bouquet: bouquet[1] != saved)  # stable: the others keep their order
+		for _name, bouquet in bouquets:
 			if bouquet != self.startBouquet and self._bouquetHasStartService(bouquet):
 				self.startBouquet = bouquet
 				return

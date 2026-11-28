@@ -37,10 +37,12 @@ def getAlternativeChannelsSRef(service):
 def CompareWithAlternatives(serviceA, serviceB):
 	serviceA = getServiceRef(serviceA)
 	serviceB = getServiceRef(serviceB)
+	# (A group's own members are compared with the other service: serviceB in the alternatives of serviceB never matched, e.g. the
+	# EPG opened on its first channel while an alternative was playing, as the EPG lists the member a group resolves to)
 	return serviceA and serviceB and (
 		serviceA == serviceB or
-		serviceA.type == 0 and serviceA.flags == 134 and serviceB in getAlternativeChannelsSRef(serviceA) or
-		serviceB.type == 0 and serviceB.flags == 134 and serviceB in getAlternativeChannelsSRef(serviceB)
+		serviceA.type == 0 and serviceA.flags == 134 and serviceB in (getAlternativeChannelsSRef(serviceA) or []) or
+		serviceB.type == 0 and serviceB.flags == 134 and serviceA in (getAlternativeChannelsSRef(serviceB) or [])
 	)
 
 # Get a service's first alternative
