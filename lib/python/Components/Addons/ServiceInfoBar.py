@@ -1,4 +1,4 @@
-from enigma import eListbox, eListboxPythonMultiContent, BT_ALIGN_CENTER, iPlayableService, iRecordableService, eServiceReference, iServiceInformation, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER, RT_VALIGN_TOP, RT_HALIGN_CENTER, eTimer, getDesktop, ePoint, eSize, eStreamServer
+from enigma import eListbox, eListboxPythonMultiContent, BT_ALIGN_CENTER, iPlayableService, iRecordableService, eServiceReference, iServiceInformation, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER, RT_VALIGN_TOP, RT_VALIGN_BOTTOM, RT_HALIGN_CENTER, eTimer, getDesktop, ePoint, eSize, eStreamServer
 from skin import parseScale, applySkinFactor, parseBoolean, parseColor, parseFont, parameters
 
 from Components.Addons.GUIAddon import GUIAddon
@@ -67,6 +67,7 @@ class ServiceInfoBar(GUIAddon):
 		self.autoresizeMode = "auto"  # possible values: auto, fixed, condensed
 		self.autoresizeWidth = False  # resize the widget to the width of the shown elements (keeps the right edge when alignment is right)
 		self.font = gFont("Regular", 18)
+		self.textValign = "top"  # the vertical alignment of the texts (tuners, crypto): "top" (2 px over the top, as always), "center" or "bottom"
 		self.__event_tracker = None
 		self.currentCrypto = ""
 		self.tuner_string = ""
@@ -436,9 +437,10 @@ class ServiceInfoBar(GUIAddon):
 					color=self.separatorLineColor, color_sel=self.separatorLineColor,
 					backcolor=self.separatorLineColor, backcolor_sel=self.separatorLineColor))
 			else:
+				valign = {"center": RT_VALIGN_CENTER, "bottom": RT_VALIGN_BOTTOM}.get(self.textValign, RT_VALIGN_TOP)
 				res.append(MultiContentEntryText(
-					pos=(xPos - width - 2, yPos - 2), size=(width + 2, height),
-					font=0, flags=RT_HALIGN_CENTER | RT_VALIGN_TOP,
+					pos=(xPos - width - 2, yPos if valign != RT_VALIGN_TOP else yPos - 2), size=(width + 2, height),
+					font=0, flags=RT_HALIGN_CENTER | valign,
 					text=data,
 					color=self.foreColor, color_sel=self.foreColor,
 					textBWidth=1, textBColor=0x000000,
@@ -505,7 +507,7 @@ class ServiceInfoBar(GUIAddon):
 			elif attrib == "elements":
 				self.elements = value.split(",")
 			elif attrib == "separatorLineColor":
-				self.foreColor = parseColor(value).argb()
+				self.separatorLineColor = parseColor(value).argb()
 			elif attrib == "separatorLineThickness":
 				self.separatorLineThickness = parseScale(value)
 			elif attrib == "autoresizeMode":
@@ -518,6 +520,8 @@ class ServiceInfoBar(GUIAddon):
 				self.foreColor = parseColor(value).argb()
 			elif attrib == "textBackColor":
 				self.textBackColor = parseColor(value).argb()
+			elif attrib == "textValign":
+				self.textValign = value
 			elif attrib == "permanent":
 				self.permanentIcons = value.split(",")
 			else:
