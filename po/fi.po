@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-17 13:20+0200\n"
-"PO-Revision-Date: 2026-11-18 15:56+0200\n"
+"POT-Creation-Date: 2026-11-29 01:41+0200\n"
+"PO-Revision-Date: 2026-11-29 11:48+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -7748,6 +7748,12 @@ msgstr "Jos asetettu vakioksi, numeronäppäimet sivu ylös/alas/vasemmalle/oike
 msgid "If set to 'yes' channels without EPG will not be shown."
 msgstr "'Kyllä' valinnalla kanavia ilman EPG:tä ei näytetä."
 
+msgid "If set to 'yes' it will show the 'PO' packages in browser."
+msgstr "'Kyllä' näyttää 'PO'-ohjelmapaketit lisäosissa."
+
+msgid "If set to 'yes' it will show the 'SRC' packages in browser."
+msgstr "'Kyllä' näyttää 'SRC'-ohjelmapaketit lisäosissa."
+
 msgid "If set to 'yes' shows a small TV screen in the EPG."
 msgstr "'Kyllä' valinnalla näytetään pieni TV-kuva EPG:ssä."
 
@@ -10314,6 +10320,9 @@ msgstr "Avaa 'Asenna lisäosia' -näyttö"
 msgid "Open 'Remove Plugins' screen"
 msgstr "Avaa 'Poista lisäosia' -näyttö"
 
+msgid "Open PluginBrowser setup screen"
+msgstr "Avaa Lisäosa-selaimen asetukset"
+
 msgid "Open RDS/RASS screen"
 msgstr "Avaa RDS/RASS näyttö"
 
@@ -11172,6 +11181,9 @@ msgstr "Lisäosa-selaimen toiminnot"
 
 msgid "Plugin browser"
 msgstr "Lisäosien valinta"
+
+msgid "Plugin browser settings"
+msgstr "Lisäosa-selaimen asetukset"
 
 msgid "Plugin install"
 msgstr "Lisäosan asentaminen"
@@ -12642,6 +12654,9 @@ msgstr "SWAP-tiedoston hallinnointi"
 msgid "SWAP name:"
 msgstr "SWAP-nimi:"
 
+msgid "SWAP partition enabled at startup"
+msgstr "SWAP-osio otettu käyttöön käynnistyksen yhteydessä"
+
 msgid "SWAP size:"
 msgstr "SWAP-koko:"
 
@@ -13814,6 +13829,9 @@ msgstr "Asetukset, tiedot ja lisää toimintoja"
 msgid "Setup"
 msgstr "Asetukset"
 
+msgid "Setup Actions"
+msgstr "Asetustoiminnot"
+
 msgid "Setup how to control the channel changing."
 msgstr "Määritä kanavanvaihdon toiminta."
 
@@ -14178,6 +14196,9 @@ msgstr "Näytä yhden kanavan ohjelmaopas"
 msgid "Show single epg for current channel"
 msgstr "Näytä nykyisen kanavan ohjelmatiedot"
 
+msgid "Show source packages"
+msgstr "Näytä lähdekoodipaketit"
+
 msgid "Show status icons in movie list"
 msgstr "Näytä tilakuvakkeet tallenneluettelossa"
 
@@ -14231,6 +14252,9 @@ msgstr "Näytä jäljellä oleva/kulunut aika *"
 
 msgid "Show timer list"
 msgstr "Näytä ajastusluettelo"
+
+msgid "Show translation packages"
+msgstr "Näytä käännöspaketit"
 
 msgid "Show transponder info"
 msgstr "Näytä transponderin tietoja"
@@ -15355,7 +15379,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 18.11.2026 ---\n"
+"--- 29.11.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
