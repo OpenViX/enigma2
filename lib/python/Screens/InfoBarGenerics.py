@@ -4383,7 +4383,7 @@ class InfoBarSubtitleSupport:
 		from Screens.SubtitleDisplay import HIDE_SCREEN_TYPE_YES, HIDE_SCREEN_TYPE_NO
 		subtitle = self.getCurrentServiceSubtitle()
 		subtitlelist = subtitle and subtitle.getSubtitleList()
-		if subtitlelist is None or len(subtitlelist) == 0:
+		if not subtitlelist:
 			self.subtitle_window.showSubtitles(_("No subtitles available"), HIDE_SCREEN_TYPE_YES)
 		elif self.selected_subtitle:
 			self.toggleenableSubtitle(None)
