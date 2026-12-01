@@ -3627,7 +3627,7 @@ class InfoBarSubserviceSelection:
 			if subservices and len(subservices) > 1 and (serviceRef.toString() in [x[1] for x in subservices] or service.subServices()):
 				try:
 					selection = [x[1] for x in subservices].index(serviceRef.toString())
-				except:
+				except ValueError:  # current service is not in the list
 					selection = 0
 
 				self.bouquets = self.servicelist and self.servicelist.getBouquetList()
@@ -3652,21 +3652,15 @@ class InfoBarSubserviceSelection:
 				from Screens.SubservicesQuickzap import SubservicesQuickzap
 				self.session.open(SubservicesQuickzap, service[2])
 			else:
-				try:
-					ref = eServiceReference(service[1])
-				except:
-					ref = None
-				if ref and ref.valid():
+				ref = eServiceReference(service[1])
+				if ref.valid():
 					self["SubserviceQuickzapAction"].setEnabled(True)
 					self.playSubservice(ref)
 
 	def addSubserviceToBouquetCallback(self, service):
 		if service and len(service) > 1:
-			try:
-				self.selectedSubservice = eServiceReference(service[1])
-			except:
-				self.selectedSubservice = None
-			if self.selectedSubservice is None or not self.selectedSubservice.valid() or self.bouquets is None:
+			self.selectedSubservice = eServiceReference(service[1])
+			if not self.selectedSubservice.valid() or self.bouquets is None:
 				self.bouquets = self.bsel = self.selectedSubservice = None
 				return
 			cnt = len(self.bouquets)
