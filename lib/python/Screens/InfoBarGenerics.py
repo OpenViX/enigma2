@@ -11,6 +11,7 @@ from Components.Sources.ServiceEvent import ServiceEvent
 from Components.Sources.Boolean import Boolean
 from Components.config import config, configfile, ConfigBoolean, ConfigClock, ConfigSelection, ACTIONKEY_RIGHT
 from Components.SystemInfo import SystemInfo
+from Components.Task import job_manager
 from Components.UsageConfig import preferredInstantRecordPath, defaultMoviePath
 from Components.VolumeControl import VolumeControl
 from Components.Pixmap import MovingPixmap, MultiPixmap
@@ -38,6 +39,7 @@ from Screens.MessageBox import MessageBox
 from Screens.MinuteInput import MinuteInput
 from Screens.TimerSelection import TimerSelection
 from Screens.PictureInPicture import PictureInPicture
+from Screens.PiPSetup import PiPSetup
 from Screens.PVRState import PVRState, TimeshiftState
 from Screens.SubtitleDisplay import SubtitleDisplay
 from Screens.RdsDisplay import RdsInfoDisplay, RassInteractive
@@ -50,6 +52,7 @@ from ServiceReference import ServiceReference, isPlayableForCur
 from RecordTimer import RecordTimerEntry, parseEvent, AFTEREVENT, findSafeRecordPath
 
 from Tools import Notifications
+from Tools.BoundFunction import boundFunction
 from Tools.Directories import pathExists, fileExists, fileReadLines, fileWriteLine
 from Tools.KeyBindings import getKeyDescription, getKeyBindingKeys
 
@@ -64,6 +67,7 @@ from os import listdir, path as ospath
 from sys import maxsize
 import itertools
 import datetime
+import inspect
 from pickle import load as pickle_load, dump as pickle_dump
 from gettext import dgettext
 from re import match
@@ -2931,9 +2935,6 @@ class InfoBarExtensions:
 			self.session.open(MessageBox, _("The DreamPlex plugin is not installed!\nPlease install it."), type=MessageBox.TYPE_INFO, timeout=10, simple=True)
 
 
-from Tools.BoundFunction import boundFunction  # noqa: E402
-import inspect  # noqa: E402
-
 # depends on InfoBarExtensions
 
 
@@ -3008,9 +3009,6 @@ class InfoBarPlugins:
 			plugin(session=self.session)
 
 
-from Components.Task import job_manager  # noqa: E402
-
-
 class InfoBarJobman:
 	def __init__(self):
 		self.addExtension(extension=self.getJobList, type=InfoBarExtensions.EXTENSION_LIST)
@@ -3036,9 +3034,6 @@ class InfoBarJobman:
 		job_manager.in_background = in_background
 
 # depends on InfoBarExtensions
-
-
-from Screens.PiPSetup import PiPSetup  # noqa: E402
 
 
 class InfoBarPiP:
