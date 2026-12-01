@@ -748,7 +748,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			x(False)
 
 	def resetAlpha(self):
-		if config.usage.show_infobar_do_dimming.value and self.lastResetAlpha is False:
+		if config.usage.show_infobar_do_dimming.value and not self.lastResetAlpha:
 			self.unDimmingTimer = eTimer()
 			self.unDimmingTimer.callback.append(self.unDimming)
 			self.unDimmingTimer.start(300, True)
@@ -921,7 +921,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			self.hideTimer.stop()
 
 	def unlockShow(self):
-		if config.usage.show_infobar_do_dimming.value and self.lastResetAlpha is False:
+		if config.usage.show_infobar_do_dimming.value and not self.lastResetAlpha:
 			self.doWriteAlpha(config.av.osd_alpha.value)
 		try:
 			self.__locked -= 1
@@ -3316,7 +3316,7 @@ class InfoBarInstantRecord:
 		recording = RecordTimerEntry(serviceref, begin, end, info["name"], info["description"], info["eventid"], dirname=preferredInstantRecordPath())
 		recording.dontSave = True
 
-		if event is None or limitEvent is False:
+		if event is None or not limitEvent:
 			recording.autoincrease = True
 			recording.setAutoincreaseEnd()
 
@@ -3391,7 +3391,7 @@ class InfoBarInstantRecord:
 			self.deleteRecording = True
 			self.stopAllCurrentRecordings(list)
 		elif answer[1] in ("indefinitely", "manualduration", "manualendtime", "event"):
-			self.startInstantRecording(limitEvent=answer[1] in ("manualduration", "manualendtime", "event") or False)
+			self.startInstantRecording(limitEvent=answer[1] in ("manualduration", "manualendtime", "event"))
 			if answer[1] == "manualduration":
 				self.changeDuration(len(self.recording) - 1)
 			elif answer[1] == "manualendtime":
@@ -3412,7 +3412,7 @@ class InfoBarInstantRecord:
 			# noinspection PyCallByClass
 			InfoBarTimeshift.saveTimeshiftEventPopup(self)
 
-		elif answer[1].startswith("pts_livebuffer") is True:
+		elif answer[1].startswith("pts_livebuffer"):
 			# print("[InfoBarGenerics]test2")
 			# noinspection PyCallByClass
 			InfoBarTimeshift.SaveTimeshift(self, timeshiftfile=answer[1])
@@ -4012,7 +4012,7 @@ class InfoBarCueSheetSupport:
 		if not hasattr(self, "resume_point"):
 			Notifications.AddPopup(text=_("Playback information missing\nPlayback aborted to avoid crash\nPlease retry"), type=MessageBox.TYPE_WARNING, timeout=8)
 			return
-		if answer is True and self.resume_point:
+		if answer and self.resume_point:
 			self.doSeek(self.resume_point)
 		self.hideAfterResume()
 
