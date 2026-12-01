@@ -71,6 +71,7 @@ import inspect
 from pickle import load as pickle_load, dump as pickle_dump
 from gettext import dgettext
 from re import match
+from traceback import print_exc
 
 # hack alert!
 from Screens.Menu import MainMenu, Menu, mdom
@@ -885,8 +886,8 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			self.hide()
 			try:
 				self.openEventView(True)
-			except:
-				pass
+			except Exception:
+				print_exc()
 			self.EventViewIsShown = True
 			self.startHideTimer()
 		else:
@@ -3209,7 +3210,7 @@ class InfoBarInstantRecord:
 # Don't crash on errors...the sub-handlers trap and re-raise errors...
 		try:
 			moveServiceFiles(entry.Filename, trash, entry.name, allowCopy=False)
-		except:
+		except Exception:  # already logged by moveServiceFiles()
 			pass
 
 	def stopCurrentRecording(self, entry=-1):
@@ -3259,8 +3260,8 @@ class InfoBarInstantRecord:
 					# note that this is not an eServiceReference object
 					iService = self.session.nav.getCurrentService()
 					event = iService and iService.info().getEvent(0)
-		except:
-			pass
+		except Exception:
+			print_exc()
 
 		info["serviceref"] = service
 		info["event"] = event
@@ -3843,8 +3844,8 @@ class InfoBarServiceNotifications:
 		# print("[InfoBarGenerics]service end!")
 		try:
 			self.setSeekState(self.SEEK_STATE_PLAY)
-		except:
-			pass
+		except Exception:
+			print_exc()
 
 
 class InfoBarCueSheetSupport:
