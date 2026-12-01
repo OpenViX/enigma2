@@ -234,7 +234,7 @@ def reload_subservice_groupslist(force=False):
 			if not ospath.isfile(groupedservices):
 				groupedservices = "/usr/share/enigma2/groupedservices"
 			subservice_groupslist = [list(g) for k, g in itertools.groupby([line.split('#')[0].strip() for line in fileReadLines(groupedservices, default=[])], lambda x: not x) if not k]
-		except:
+		except UnicodeDecodeError:  # fileReadLines() only catches OSError
 			subservice_groupslist = []
 
 
@@ -596,11 +596,7 @@ class SecondInfoBar(Screen, HelpableScreen, NowNext):
 		if event is None:
 			return
 		self.event = event
-		try:
-			name = event.getEventName()
-			self["channel"].setText(name)
-		except:
-			pass
+		self["channel"].setText(event.getEventName())
 		description = event.getShortDescription()
 		extended = event.getExtendedDescription()
 		if description and extended:
@@ -923,11 +919,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 	def unlockShow(self):
 		if config.usage.show_infobar_do_dimming.value and not self.lastResetAlpha:
 			self.doWriteAlpha(config.av.osd_alpha.value)
-		try:
-			self.__locked -= 1
-		except:
-			self.__locked = 0
-
+		self.__locked -= 1
 		if self.__locked < 0:
 			self.__locked = 0
 		if self.execing:
