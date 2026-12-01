@@ -4335,7 +4335,7 @@ class InfoBarSubtitleSupport:
 		from Screens.AudioSelection import AudioSelection
 		if callable(AudioSelection.fillSubtitleExt):
 			AudioSelection.fillSubtitleExt(subtitlelist)
-		if self.selected_subtitle or subtitlelist and len(subtitlelist) > 0:
+		if self.selected_subtitle or subtitlelist:
 			from Screens.AudioSelection import SubtitleSelection
 			self.session.open(SubtitleSelection, self)
 		else:
