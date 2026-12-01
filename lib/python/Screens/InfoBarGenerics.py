@@ -4495,16 +4495,12 @@ class InfoBarZoom:
 			zoomval = self.zoomrate
 		# print("[InfoBarGenerics]zoomRate:%s" % self.zoomrate)
 		# print("[InfoBarGenerics]zoomval:%s" % zoomval)
-		file = open("/proc/stb/vmpeg/0/zoomrate", "w")
-		file.write('%d' % int(zoomval))
-		file.close()
+		fileWriteLine("/proc/stb/vmpeg/0/zoomrate", "%d" % zoomval)
 
 	def ZoomOff(self):
 		self.zoomrate = 0
 		self.zoomin = 1
-		f = open("/proc/stb/vmpeg/0/zoomrate", "w")
-		f.write(str(0))
-		f.close()
+		fileWriteLine("/proc/stb/vmpeg/0/zoomrate", "0")
 
 
 class InfoBarHdmi:
