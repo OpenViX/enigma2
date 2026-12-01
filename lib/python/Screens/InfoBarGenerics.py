@@ -2822,7 +2822,6 @@ class InfoBarExtensions:
 				entry = self.extensionKeys[x]
 				extension = self.extensionsList[entry]
 				if extension[2]():
-					name = str(extension[0]())  # noqa: F841 variable 'name' assigned, not used
 					clist.append((extension[0](), extension))
 					keys.append(x)
 					extensionsList.remove(extension)
