@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 19:08+0000\n"
+"POT-Creation-Date: 2026-12-01 14:35+0000\n"
 "PO-Revision-Date: 2026-02-07 11:44+0200\n"
 "Last-Translator: xcentaurix\n"
 "Language-Team: AndyBlacburn, j-ot, Trial, xcentaurix\n"
@@ -1459,6 +1459,12 @@ msgstr ""
 "Eine Konfigurationsdatei (%s) wurde seit der Installation verändert.\n"
 "Diese Version behalten?"
 
+msgid "A control word arrived too late, playback cannot be delayed further"
+msgstr "Ein Entschlüsselungs-Key (CW) kam zu spät, die Wiedergabe kann nicht weiter verzögert werden."
+
+msgid "A control word arrived too late, playback is now delayed further"
+msgstr "Ein Entschlüsselungs-Key (CW) kam zu spät, die Wiedergabe wird jetzt weiter verzögert."
+
 #, python-format
 msgid ""
 "A finished powertimer wants to reboot your %s %s.\n"
@@ -1508,6 +1514,9 @@ msgstr ""
 
 msgid "A full image backup can be created at any time."
 msgstr "Ein Komplettbackup kann jederzeit erstellt werden."
+
+msgid "A full reboot is needed for this change. Reboot now?"
+msgstr "Für diese Änderung ist ein vollständiger Neustart nötig. Jetzt neu starten?"
 
 msgid "A highlight on the remote control image shows which button the help refers to. If more than one button performs the indicated function, more than one highlight will be shown. Text below the list indicates whether the function is for a long press of the button(s)."
 msgstr "Die betreffenden Tasten sind im Fernbedienungsbild hervorgehoben. Bei mehreren Tasten werden alle markiert. Der Text unter der Liste zeigt an, ob kurzer oder langer Tastendruck gemeint ist."
@@ -4849,11 +4858,11 @@ msgstr "Debug+ Logs"
 msgid "Decoder Release Strategy *"
 msgstr "Dekoder-Freigabe-Strategie *"
 
+msgid "Decoder Start Delay *"
+msgstr "Dekoder-Startverzögerung *"
+
 msgid "Decoder Start Timeout *"
 msgstr "Dekoder-Start-Timeout *"
-
-msgid "Decoder playback buffer *"
-msgstr "Dekoder-Wiedergabepuffer *"
 
 msgid "Decrement end time"
 msgstr "Verringere End-Zeit"
@@ -5067,6 +5076,9 @@ msgstr "HTTP Streams bei Empfang entschlüsseln"
 
 msgid "Descramble sending http streams"
 msgstr "HTTP Streams entschlüsselt senden"
+
+msgid "Descrambling of CSA-ALT services by the dmxcsa kernel module. Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. Enabling DmxCSA needs a full reboot; disabling it needs a restart of E2."
+msgstr "Entschlüsselung von CSA-ALT-Diensten durch das Kernelmodul dmxcsa. Nur eines von SoftCSA und DmxCSA kann aktiviert sein: Wird eines aktiviert, wird das andere deaktiviert. Das Aktivieren von DmxCSA erfordert einen vollständigen Neustart, das Deaktivieren einen Neustart von Enigma2."
 
 msgid "Description"
 msgstr "Beschreibung"
@@ -5826,6 +5838,9 @@ msgstr "Aktiviere Autostart"
 msgid "Enable Bluetooth Audio"
 msgstr "Aktiviere BlueTooth Audio"
 
+msgid "Enable DmxCSA *"
+msgstr "DmxCSA aktivieren *"
+
 msgid "Enable EIT EPG"
 msgstr "EIT EPG aktivieren"
 
@@ -5949,9 +5964,6 @@ msgstr "Aktiviere Startup"
 
 msgid "Enable teletext caching"
 msgstr "Aktiviere Videotext Cache"
-
-msgid "Enable the software implementation of the DVB Common Scrambling Algorithm, used when needed, to descramble transport stream packets."
-msgstr "Aktiviere die Software-Implementierung des DVB Common Scrambling Algorithmus für die Entschlüsselung von Transport Stream Paketen, falls erforderlich."
 
 msgid "Enable this setting if your aerial system needs power"
 msgstr "Aktiviere diesen Punkt, wenn dein Empfangssystem Strom braucht"
@@ -8587,6 +8599,10 @@ msgstr "Letterbox"
 msgid "Letterbox zoom"
 msgstr "Letterbox"
 
+#, python-format
+msgid "Libdvbcsa version:\t%s\n"
+msgstr "Libdvbcsa-Version:\t%s\n"
+
 msgid "Liberia"
 msgstr "Liberia"
 
@@ -9034,8 +9050,8 @@ msgstr "Maximale Anzahl von Backups, die gespeichert bleiben sollen. Ältere wer
 msgid "Maximum number of days"
 msgstr "Maximalanzahl von Tagen"
 
-msgid "Maximum time to wait for the incoming data and descrambling keys (CW) before starting decoder. Usually both arrive much faster and this is only for special cases. *Restart E2 for changes to take effect."
-msgstr "Wähle die maximale Wartezeit für empfangene Daten und Entschlüsselungs-Keys (CW), bevor der Dekoder gestartet wird. Normalerweise werden beide viel schneller empfangen. Start Enigma2 neu, um die Einstellung zu aktivieren."
+msgid "Maximum time to wait for the first descrambling key (CW) before starting the decoder. 'Disabled' starts the decoder immediately without waiting. Useful for boxes where waiting causes unnecessary delay. *Restart E2 for changes to take effect."
+msgstr "Maximale Wartezeit auf den ersten Entschlüsselungs-Key (CW), bevor der Dekoder gestartet wird. 'Deaktiviert' startet den Dekoder sofort, ohne zu warten. Nützlich für Boxen, bei denen das Warten eine unnötige Verzögerung verursacht. Starte Enigma2 neu, um die Änderung zu aktivieren."
 
 msgid "Maximum total space used (MB)"
 msgstr "Maximaler Speicherbedarf (MB)"
@@ -9813,6 +9829,9 @@ msgstr "Nein"
 
 msgid "No (supported) DVDROM found!"
 msgstr "Kein (unterstütztes) DVD-Laufwerk gefunden."
+
+msgid "No -check dmxcsa installation and Oscam status"
+msgstr "Nein - Installation von dmxcsa und Oscam-Status prüfen"
 
 msgid "No Category"
 msgstr ""
@@ -12628,6 +12647,9 @@ msgstr "SWAP-Manager"
 msgid "SWAP name:"
 msgstr "SWAP-Name:"
 
+msgid "SWAP partition enabled at startup"
+msgstr "SWAP-Partition beim Start aktiviert"
+
 msgid "SWAP size:"
 msgstr "SWAP-Größe:"
 
@@ -13868,6 +13890,9 @@ msgstr "CCcam-Info in Erweiterungsliste anzeigen?"
 msgid "Show CI messages"
 msgstr "Zeige CI Nachrichten"
 
+msgid "Show CW notifications"
+msgstr "CW-Meldungen anzeigen"
+
 msgid "Show Clients"
 msgstr "Zeige Clients"
 
@@ -14249,6 +14274,9 @@ msgstr "Zeige/Verstecke Infobar"
 msgid "Showbiz"
 msgstr ""
 
+msgid "Shows a short message on screen when a descrambling key (CW) arrives too late or does not open the channel. The details are always written to the debug log."
+msgstr "Zeigt eine kurze Meldung auf dem Bildschirm an, wenn ein Entschlüsselungs-Key (CW) zu spät eintrifft oder den Sender nicht öffnet. Die Details werden immer in das Debug-Log geschrieben."
+
 msgid "Shows live tv or informations on LCD."
 msgstr "Zeigt Live-TV oder Informationen auf Display."
 
@@ -14549,8 +14577,8 @@ msgstr ""
 msgid "Society & Culture"
 msgstr ""
 
-msgid "SoftCSA Settings"
-msgstr "SoftCSA-Einstellungen"
+msgid "SoftCSA / DmxCSA Settings"
+msgstr "SoftCSA-/DmxCSA-Einstellungen"
 
 msgid "Softcam Actions"
 msgstr "Softcam-Aktionen"
@@ -14591,9 +14619,12 @@ msgstr "Wähle Softcam-Skript"
 msgid "Software Update"
 msgstr "Software-Update"
 
+msgid "Software descrambling of CSA-ALT services by enigma2 (libdvbcsa). Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. *Restart E2 for changes to take effect."
+msgstr "Software-Entschlüsselung von CSA-ALT-Diensten durch Enigma2 (libdvbcsa). Nur eines von SoftCSA und DmxCSA kann aktiviert sein: Wird eines aktiviert, wird das andere deaktiviert. Starte Enigma2 neu, um die Änderung zu aktivieren."
+
 #, python-format
-msgid "Software descrambling version:\t%s %s\n"
-msgstr "SoftCSA Version:\t%s %s\n"
+msgid "Software descrambling:\t%s\n"
+msgstr "Software-Entschlüsselung:\t%s\n"
 
 msgid "Software update"
 msgstr "Software-Update"
@@ -15620,6 +15651,9 @@ msgstr "Der Befehl zum Aufwachen aus Standby wird mehrfach gesendet."
 
 msgid "The commit log cannot be retrieved at the moment - please try again later.\n"
 msgstr "Die Commit-Log-Datei kann im Moment nicht ermittelt werden - bitte später versuchen.\n"
+
+msgid "The control word received does not open this channel"
+msgstr "Der empfangene Entschlüsselungs-Key (CW) öffnet diesen Sender nicht."
 
 msgid "The current update may be unstable."
 msgstr "Das aktuelle Update könnte instabil sein."
