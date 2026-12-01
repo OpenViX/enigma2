@@ -40,7 +40,7 @@ class SoftCSANotify:
 				self.showPopup(_("The control word received does not open this channel"), MessageBox.TYPE_ERROR, self.BADKEY)
 
 	def showPopup(self, text, popupType, popupId):
-		if config.softcsa.notifications.value:
+		if config.misc.softcsa.notifications.value:
 			Notifications.AddPopup(text=text, type=popupType, timeout=self.SECONDS, id=popupId)
 
 

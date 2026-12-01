@@ -17,7 +17,7 @@ class eDVBServiceStream: public eDVBServiceBase, public sigc::trackable
 public:
 	eDVBServiceStream();
 	~eDVBServiceStream();
-	int start(const char *serviceref, int fd, bool isStreamRelay = false);
+	int start(const char *serviceref, int fd);
 	int stop();
 
 private:
@@ -37,7 +37,6 @@ private:
 
 	int m_target_fd;
 
-	bool m_is_streamrelay = false;
 
 	int doPrepare();
 	int doRecord();

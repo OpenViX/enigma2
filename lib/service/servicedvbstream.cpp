@@ -1,5 +1,4 @@
 #include <lib/service/servicedvbstream.h>
-#include <lib/base/esimpleconfig.h>
 #include <lib/dvb/demux.h>
 #include <lib/base/eerror.h>
 #include <lib/dvb/db.h>
@@ -74,11 +73,10 @@ void eDVBServiceStream::serviceEvent(int event)
 	}
 }
 
-int eDVBServiceStream::start(const char *serviceref, int fd, bool isStreamRelay)
+int eDVBServiceStream::start(const char *serviceref, int fd)
 {
 	if (m_state != stateIdle) return -1;
 
-	m_is_streamrelay = isStreamRelay;
 	m_ref = eServiceReferenceDVB(serviceref);
 	if (doPrepare() < 0) return -1;
 	m_target_fd = fd;
