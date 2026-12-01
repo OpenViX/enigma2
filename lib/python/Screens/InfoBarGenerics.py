@@ -3630,15 +3630,11 @@ class InfoBarSubserviceSelection:
 	def changeSubservice(self, direction):
 		serviceRef = self.session.nav.getCurrentlyPlayingServiceReference()
 		if serviceRef:
-			subservices = getActiveSubservicesForCurrentChannel(serviceRef.toString())
-			if subservices and len(subservices) > 1 and serviceRef.toString() in [x[1] for x in subservices]:
-				selection = [x[1] for x in subservices].index(serviceRef.toString())
-				selection += direction % len(subservices)
-				try:
-					newservice = eServiceReference(subservices[selection][0])
-				except:
-					newservice = None
-				if newservice and newservice.valid():
+			subservices = [x[1] for x in getActiveSubservicesForCurrentChannel(self.session.nav.getCurrentService())]
+			if len(subservices) > 1 and serviceRef.toString() in subservices:
+				selection = (subservices.index(serviceRef.toString()) + direction) % len(subservices)
+				newservice = eServiceReference(subservices[selection])
+				if newservice.valid():
 					self.playSubservice(newservice)
 
 	def subserviceSelection(self):
