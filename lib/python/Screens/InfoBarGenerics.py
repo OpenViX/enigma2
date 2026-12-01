@@ -3634,10 +3634,8 @@ class InfoBarSubserviceSelection:
 				self.bouquets = self.servicelist and self.servicelist.getBouquetList()
 				if self.bouquets and len(self.bouquets):
 					keys = ["red", "blue", "", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] + [""] * (len(subservices) - 10)
-					call_func_title = _("Add to favourites")
-					if config.usage.multibouquet.value:
-						call_func_title = _("Add to bouquet")
-						tlist = [(_("Quick zap"), "quickzap", subservices), (call_func_title, "CALLFUNC", self.addSubserviceToBouquetCallback), (ChoiceList.SPACER, "")] + subservices
+					call_func_title = _("Add to bouquet") if config.usage.multibouquet.value else _("Add to favourites")
+					tlist = [(_("Quick zap"), "quickzap", subservices), (call_func_title, "CALLFUNC", self.addSubserviceToBouquetCallback), (ChoiceList.SPACER, "")] + subservices
 					selection += 3
 				else:
 					tlist = [(_("Quick zap"), "quickzap", subservices), (ChoiceList.SPACER, "")] + subservices
