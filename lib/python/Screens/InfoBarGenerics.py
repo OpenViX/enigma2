@@ -3412,35 +3412,26 @@ class InfoBarInstantRecord:
 			elif x.dontSave and x.isRunning():
 				list.append((x, False))
 
+		def selectRecording(callback):  # only ask which recording if there is more than one
+			if len(self.recording) == 1:
+				callback(0)
+			else:
+				self.session.openWithCallback(callback, TimerSelection, list)
+
 		self.deleteRecording = False
 		if answer[1] == "changeduration":
-			if len(self.recording) == 1:
-				self.changeDuration(0)
-			else:
-				self.session.openWithCallback(self.changeDuration, TimerSelection, list)
+			selectRecording(self.changeDuration)
 		elif answer[1] == "addrecordingtime":
-			if len(self.recording) == 1:
-				self.addRecordingTime(0)
-			else:
-				self.session.openWithCallback(self.addRecordingTime, TimerSelection, list)
+			selectRecording(self.addRecordingTime)
 		elif answer[1] == "changeendtime":
-			if len(self.recording) == 1:
-				self.setEndtime(0)
-			else:
-				self.session.openWithCallback(self.setEndtime, TimerSelection, list)
+			selectRecording(self.setEndtime)
 		elif answer[1] == "timer":
 			self.session.open(TimerEditList)
 		elif answer[1] == "stop":
-			if len(self.recording) == 1:
-				self.stopCurrentRecording(0)
-			else:
-				self.session.openWithCallback(self.stopCurrentRecording, TimerSelection, list)
+			selectRecording(self.stopCurrentRecording)
 		elif answer[1] == "stopdelete":
 			self.deleteRecording = True
-			if len(self.recording) == 1:
-				self.stopCurrentRecording(0)
-			else:
-				self.session.openWithCallback(self.stopCurrentRecording, TimerSelection, list)
+			selectRecording(self.stopCurrentRecording)
 		elif answer[1] == "stopall":
 			self.stopAllCurrentRecordings(list)
 		elif answer[1] == "stopdeleteall":
