@@ -50,7 +50,7 @@ from ServiceReference import ServiceReference, isPlayableForCur
 from RecordTimer import RecordTimerEntry, parseEvent, AFTEREVENT, findSafeRecordPath
 
 from Tools import Notifications
-from Tools.Directories import pathExists, fileExists
+from Tools.Directories import pathExists, fileExists, fileReadLines, fileWriteLine
 from Tools.KeyBindings import getKeyDescription, getKeyBindingKeys
 
 import NavigationInstance
@@ -155,7 +155,7 @@ class whitelist:
 
 
 def reload_whitelist_vbi():
-	whitelist.vbi = [line.strip() for line in open('/etc/enigma2/whitelist_vbi', 'r').readlines()] if ospath.isfile('/etc/enigma2/whitelist_vbi') else []
+	whitelist.vbi = [line.strip() for line in fileReadLines('/etc/enigma2/whitelist_vbi', default=[])]
 
 
 reload_whitelist_vbi()
@@ -166,14 +166,14 @@ class InfoBarStreamRelay:
 	FILENAME = "/etc/enigma2/whitelist_streamrelay"
 
 	def __init__(self):
-		self.__srefs = self.__sanitizeData(open(self.FILENAME, 'r').readlines()) if ospath.isfile(self.FILENAME) else []
+		self.__srefs = self.__sanitizeData(fileReadLines(self.FILENAME, default=[]))
 
 	def __sanitizeData(self, data):
 		return list(set([line.strip() for line in data if line and isinstance(line, str) and match("^(?:[0-9A-F]+[:]){10}$", line.strip())])) if isinstance(data, list) else []
 
 	def __saveToFile(self):
 		self.__srefs.sort(key=lambda ref: (int((x := ref.split(":"))[6], 16), int(x[5], 16), int(x[4], 16), int(x[3], 16)))
-		open(self.FILENAME, 'w').write('\n'.join(self.__srefs))
+		fileWriteLine(self.FILENAME, '\n'.join(self.__srefs))
 
 	def splitref(self, ref):
 		ref = ref.split(":")
@@ -229,7 +229,7 @@ def reload_subservice_groupslist(force=False):
 			groupedservices = "/etc/enigma2/groupedservices"
 			if not ospath.isfile(groupedservices):
 				groupedservices = "/usr/share/enigma2/groupedservices"
-			subservice_groupslist = [list(g) for k, g in itertools.groupby([line.split('#')[0].strip() for line in open(groupedservices).readlines()], lambda x: not x) if not k]
+			subservice_groupslist = [list(g) for k, g in itertools.groupby([line.split('#')[0].strip() for line in fileReadLines(groupedservices, default=[])], lambda x: not x) if not k]
 		except:
 			subservice_groupslist = []
 
@@ -730,9 +730,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 
 	def doWriteAlpha(self, value):
 		if fileExists("/proc/stb/video/alpha"):
-			f = open("/proc/stb/video/alpha", "w")
-			f.write("%i" % (value))
-			f.close()
+			fileWriteLine("/proc/stb/video/alpha", "%i" % value)
 			if value == config.av.osd_alpha.value:
 				self.lastResetAlpha = True
 			else:
@@ -960,7 +958,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 				whitelist.vbi.remove(service)
 			else:
 				whitelist.vbi.append(service)
-			open('/etc/enigma2/whitelist_vbi', 'w').write('\n'.join(whitelist.vbi))
+			fileWriteLine('/etc/enigma2/whitelist_vbi', '\n'.join(whitelist.vbi))
 			self.showHideVBI()
 
 	def checkStreamrelay(self, service):
@@ -2247,13 +2245,9 @@ class InfoBarSeek:
 			self.activity = 0
 			hdd = 0
 		if ospath.exists("/proc/stb/lcd/symbol_hdd"):
-			file = open("/proc/stb/lcd/symbol_hdd", "w")
-			file.write('%d' % int(hdd))
-			file.close()
+			fileWriteLine("/proc/stb/lcd/symbol_hdd", "%d" % int(hdd))
 		if ospath.exists("/proc/stb/lcd/symbol_hddprogress"):
-			file = open("/proc/stb/lcd/symbol_hddprogress", "w")
-			file.write('%d' % int(self.activity))
-			file.close()
+			fileWriteLine("/proc/stb/lcd/symbol_hddprogress", "%d" % int(self.activity))
 
 	def __serviceStarted(self):
 		self.fast_winding_hint_message_showed = False
@@ -2675,14 +2669,8 @@ class InfoBarTimeshiftState(InfoBarPVRState):
 		self.pvrStateDialog.hide()
 
 	def __timeshiftEventName(self, state):
-		if ospath.exists("%spts_livebuffer_%s.meta" % (config.usage.timeshift_path.value, self.pts_currplaying)):
-			readmetafile = open("%spts_livebuffer_%s.meta" % (config.usage.timeshift_path.value, self.pts_currplaying), "r")
-			servicerefname = readmetafile.readline()[0:-1]  # noqa: F841 servicerefname assigned, not used
-			eventname = readmetafile.readline()[0:-1]
-			readmetafile.close()
-			self.pvrStateDialog["eventname"].setText(eventname)
-		else:
-			self.pvrStateDialog["eventname"].setText("")
+		lines = fileReadLines("%spts_livebuffer_%s.meta" % (config.usage.timeshift_path.value, self.pts_currplaying), default=[])
+		self.pvrStateDialog["eventname"].setText(lines[1] if len(lines) > 1 else "")
 
 
 class InfoBarShowMovies:
@@ -3137,9 +3125,7 @@ class InfoBarPiP:
 				del self.session.pip
 				if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 					print("[InfoBarGenerics] [LCDMiniTV] disable PIP")
-					f = open("/proc/stb/lcd/mode", "w")
-					f.write(config.lcd.minitvmode.value)
-					f.close()
+					fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvmode.value)
 				self.session.pipshown = False
 			if hasattr(self, "ScreenSaverTimerStart"):
 				self.ScreenSaverTimerStart()
@@ -3156,18 +3142,10 @@ class InfoBarPiP:
 					self.session.pip.servicePath = self.servicelist.getCurrentServicePath()
 					if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 						print("[InfoBarGenerics][LCDMiniTV] enable PIP")
-						f = open("/proc/stb/lcd/mode", "w")
-						f.write(config.lcd.minitvpipmode.value)
-						f.close()
-						f = open("/proc/stb/vmpeg/1/dst_width", "w")
-						f.write("0")
-						f.close()
-						f = open("/proc/stb/vmpeg/1/dst_height", "w")
-						f.write("0")
-						f.close()
-						f = open("/proc/stb/vmpeg/1/dst_apply", "w")
-						f.write("1")
-						f.close()
+						fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvpipmode.value)
+						fileWriteLine("/proc/stb/vmpeg/1/dst_width", "0")
+						fileWriteLine("/proc/stb/vmpeg/1/dst_height", "0")
+						fileWriteLine("/proc/stb/vmpeg/1/dst_apply", "1")
 				else:
 					newservice = self.session.nav.getCurrentlyPlayingServiceReference() or self.servicelist.servicelist.getCurrent()
 					if self.session.pip.playService(newservice):
@@ -3175,18 +3153,10 @@ class InfoBarPiP:
 						self.session.pip.servicePath = self.servicelist.getCurrentServicePath()
 						if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 							print("[InfoBarGenerics][LCDMiniTV] enable PIP")
-							f = open("/proc/stb/lcd/mode", "w")
-							f.write(config.lcd.minitvpipmode.value)
-							f.close()
-							f = open("/proc/stb/vmpeg/1/dst_width", "w")
-							f.write("0")
-							f.close()
-							f = open("/proc/stb/vmpeg/1/dst_height", "w")
-							f.write("0")
-							f.close()
-							f = open("/proc/stb/vmpeg/1/dst_apply", "w")
-							f.write("1")
-							f.close()
+							fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvpipmode.value)
+							fileWriteLine("/proc/stb/vmpeg/1/dst_width", "0")
+							fileWriteLine("/proc/stb/vmpeg/1/dst_height", "0")
+							fileWriteLine("/proc/stb/vmpeg/1/dst_apply", "1")
 					else:
 						self.lastPiPService = None
 						self.session.pipshown = False
