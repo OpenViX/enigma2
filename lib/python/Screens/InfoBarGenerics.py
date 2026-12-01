@@ -3641,7 +3641,7 @@ class InfoBarSubserviceSelection:
 					tlist = [(_("Quick zap"), "quickzap", subservices), (ChoiceList.SPACER, "")] + subservices
 					keys = ["red", "", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] + [""] * (len(subservices) - 10)
 					selection += 2
-				self.session.openWithCallback(self.subserviceSelected, ChoiceBox, title=_("Please select a sub service"), list=tlist, selection=selection, keys=keys, skin_name="SubserviceSelection")
+				self.subserviceChoiceBox = self.session.openWithCallback(self.subserviceSelected, ChoiceBox, title=_("Please select a sub service"), list=tlist, selection=selection, keys=keys, skin_name="SubserviceSelection")
 			else:
 				self.openTimerList()  # no sub services, so take default for Green
 
@@ -3656,7 +3656,9 @@ class InfoBarSubserviceSelection:
 					self["SubserviceQuickzapAction"].setEnabled(True)
 					self.playSubservice(ref)
 
-	def addSubserviceToBouquetCallback(self, service):
+	def addSubserviceToBouquetCallback(self, arg):  # ChoiceBox passes None, so add the highlighted sub service
+		current = self.subserviceChoiceBox["list"].getCurrent()
+		service = current and current[0]
 		if service and len(service) > 1:
 			self.selectedSubservice = eServiceReference(service[1])
 			if not self.selectedSubservice.valid() or self.bouquets is None:
