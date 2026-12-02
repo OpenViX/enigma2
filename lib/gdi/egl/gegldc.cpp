@@ -656,12 +656,22 @@ void gEGLDC::setGlScissor(const eRect& rect) {
 		return;
 	}
 
-	// Logical (top-down) rect -> physical (bottom-up) pixels. Rounded outwards
-	// so a scaled-down edge never loses its partially covered pixel row/column.
+	// Logical (top-down) rect -> physical (bottom-up) pixels. Horizontally rounded outwards
+	// so a scaled-down edge never loses its partially covered pixel column.
+	//
+	// Vertically to the nearest row (an edge exactly on a half row goes to the row above it): a quad is rasterised
+	// by pixel centres, so the pixel row that a shared edge cuts in half (a 25 px list row scaled by 1.5 is 37.5 px
+	// high: every second row edge lies in the middle of a pixel row) is drawn by the quad above the edge and only
+	// by it. Rounding outwards let the scissor of the row below reach into that pixel row as well: a selection bar
+	// or other image that is taller than its row and clipped to it (clipped by the scissor, not by its geometry)
+	// then left a one pixel line in the row above, which only a repaint of that row removes. A list showed a line
+	// at every second row after moving down the list and lost them again moving up.
 	int x0 = std::max(0, m_content_x + (int)std::floor(rect.x() * m_scale_x));
 	int x1 = std::min(m_phys_width, m_content_x + (int)std::ceil((rect.x() + rect.width()) * m_scale_x));
-	int y0 = std::max(0, m_content_y + (int)std::floor(rect.y() * m_scale_y));
-	int y1 = std::min(m_phys_height, m_content_y + (int)std::ceil((rect.y() + rect.height()) * m_scale_y));
+	int y0 = std::max(0, m_content_y + (int)std::floor(rect.y() * m_scale_y + 0.5f));
+	int y1 = std::min(m_phys_height, m_content_y + (int)std::floor((rect.y() + rect.height()) * m_scale_y + 0.5f));
+	if (rect.height() > 0 && y1 <= y0) // a scaled-down rect thinner than a pixel row keeps one row, as when rounding outwards
+		y1 = std::min(m_phys_height, y0 + 1);
 	glScissorCached(x0, m_phys_height - y1, std::max(0, x1 - x0), std::max(0, y1 - y0));
 }
 
