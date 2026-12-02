@@ -393,14 +393,14 @@ class VIXStartCam(Screen):
 				file = open("/tmp/SoftcamsScriptsRunning")
 				data = file.read()
 				file.close()
-				if data.find(startselectedcam) >= 0:
+				if startselectedcam in data.splitlines():
 					filewrite = open("/tmp/SoftcamsScriptsRunning.tmp", "w")
 					fileread = open("/tmp/SoftcamsScriptsRunning")
-					filewrite.writelines([cam for cam in fileread.readlines() if startselectedcam not in cam])
+					filewrite.writelines([cam for cam in fileread.readlines() if cam.strip() != startselectedcam])
 					fileread.close()
 					filewrite.close()
 					rename("/tmp/SoftcamsScriptsRunning.tmp", "/tmp/SoftcamsScriptsRunning")
-				elif data.find(startselectedcam) < 0:
+				elif startselectedcam not in data.splitlines():
 					fileout = open("/tmp/SoftcamsScriptsRunning", "a")
 					line = startselectedcam + "\n"
 					fileout.write(line)
@@ -421,14 +421,14 @@ class VIXStartCam(Screen):
 				file = open("/tmp/SoftcamsDisableCheck")
 				data = file.read()
 				file.close()
-				if data.find(startselectedcam) >= 0:
+				if startselectedcam in data.splitlines():
 					output = open("/tmp/cam.check.log", "a")
 					now = datetime.now()
 					output.write(now.strftime("%Y-%m-%d %H:%M") + ": Initialised timed check for " + stopselectedcam + "\n")
 					output.close()
 					fileread = open("/tmp/SoftcamsDisableCheck")
 					filewrite = open("/tmp/SoftcamsDisableCheck.tmp", "w")
-					filewrite.writelines([cam for cam in fileread.readlines() if startselectedcam not in cam])
+					filewrite.writelines([cam for cam in fileread.readlines() if cam.strip() != startselectedcam])
 					fileread.close()
 					filewrite.close()
 					rename("/tmp/SoftcamsDisableCheck.tmp", "/tmp/SoftcamsDisableCheck")
@@ -706,12 +706,12 @@ class SoftcamAutoPoller:
 					file.close()
 				else:
 					data = ""
-				if data.find(softcamcheck) < 0:
+				if softcamcheck not in data.splitlines():
 					if path.exists("/tmp/SoftcamsScriptsRunning"):
 						file = open("/tmp/SoftcamsScriptsRunning")
 						data = file.read()
 						file.close()
-						if data.find(softcamcheck) < 0:
+						if softcamcheck not in data.splitlines():
 							fileout = open("/tmp/SoftcamsScriptsRunning", "a")
 							line = softcamcheck + "\n"
 							fileout.write(line)
@@ -732,7 +732,7 @@ class SoftcamAutoPoller:
 					file.close()
 				else:
 					data = ""
-				if data.find(softcamcheck) < 0:
+				if softcamcheck not in data.splitlines():
 					import process
 
 					p = process.ProcessList()
