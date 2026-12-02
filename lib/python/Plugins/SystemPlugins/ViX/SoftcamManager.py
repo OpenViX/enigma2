@@ -29,6 +29,10 @@ config.softcammanager.showinextensions = ConfigYesNo(default=False)
 softcamautopoller = None
 
 
+def processName(cam):  # the kernel only keeps the first 15 characters of a process name
+	return cam[:15]
+
+
 def updateExtensions(configElement):
 	plugins.clearPluginList()
 	plugins.readPluginList(resolveFilename(SCOPE_PLUGINS))
@@ -137,6 +141,7 @@ class VIXSoftcamManager(Screen):
 		self["key_info"] = StaticText(_("INFO"))
 
 		self.currentactivecam = ""
+		self.activecams = []
 		self.activityTimer = eTimer()
 		self.activityTimer.timeout.get().append(self.getActivecam)
 		self.Console = Console()
@@ -171,11 +176,11 @@ class VIXSoftcamManager(Screen):
 			current = self["list"].getCurrent()[0]
 			selcam = current[0]
 			print("[SoftcamManager] Selectedcam: " + str(selcam))
-			if self.currentactivecam.find(selcam) < 0:
+			if not self.isActive(selcam):
 				self["key_green"].setText(_("Start"))
 			else:
 				self["key_green"].setText(_("Stop"))
-			if self.currentactivecam.find(selcam) < 0:
+			if not self.isActive(selcam):
 				self["key_yellow"].setText("")
 			else:
 				self["key_yellow"].setText(_("Restart"))
@@ -212,7 +217,7 @@ class VIXSoftcamManager(Screen):
 		self.activityTimer.stop()
 		active = []
 		for x in self["list"].list:
-			active.append(x[0][0])
+			active.append(processName(x[0][0]))
 		activelist = ",".join(active)
 		if activelist:
 			self.Console.ePopen("ps.procps -C " + activelist + " | grep -v 'CMD' | sed 's/</ /g' | awk '{print $4}' | awk '{a[$1] = $0} END { for (x in a) { print a[x] } }'", self.showActivecam2)
@@ -226,10 +231,12 @@ class VIXSoftcamManager(Screen):
 			self.currentactivecamtemp = result
 			self.currentactivecam = "".join([s for s in self.currentactivecamtemp.splitlines(True) if s.strip("\r\n")])
 			self.currentactivecam = self.currentactivecam.replace("\n", ", ")
+			self.activecams = [line.strip() for line in result.splitlines() if line.strip()]
 			if path.exists("/tmp/SoftcamsScriptsRunning"):
 				file = open("/tmp/SoftcamsScriptsRunning")
 				SoftcamsScriptsRunning = file.read()
 				file.close()
+				self.activecams += [line.strip() for line in SoftcamsScriptsRunning.splitlines() if line.strip()]
 				SoftcamsScriptsRunning = SoftcamsScriptsRunning.replace("\n", ", ")
 				self.currentactivecam += SoftcamsScriptsRunning
 			self["activecam"].setText(self.currentactivecam)
@@ -241,6 +248,9 @@ class VIXSoftcamManager(Screen):
 			print("[SoftcamManager] RESULT FAILED: " + str(result))
 		self.selectionChanged()
 
+	def isActive(self, cam):
+		return processName(cam) in self.activecams or cam in self.activecams
+
 	def keyStart(self):
 		cams = []
 		if path.exists("/usr/softcams/"):
@@ -248,7 +258,7 @@ class VIXSoftcamManager(Screen):
 		if cams:
 			self.sel = self["list"].getCurrent()[0]
 			selcam = self.sel[0]
-			if self.currentactivecam.find(selcam) < 0:
+			if not self.isActive(selcam):
 				if selcam.lower().startswith("cccam"):
 					if not path.exists("/etc/CCcam.cfg"):
 						self.session.open(MessageBox, _("No config files found, please setup CCcam first\nin /etc/CCcam.cfg."), MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
@@ -303,8 +313,7 @@ class VIXSoftcamManager(Screen):
 
 	def keyRestart(self, result, retval, extra_args):
 		selectedcam = extra_args
-		strpos = self.currentactivecam.find(selectedcam)
-		if strpos < 0:
+		if not self.isActive(selectedcam):
 			return
 		else:
 			if retval == 0:
@@ -727,7 +736,7 @@ class SoftcamAutoPoller:
 					import process
 
 					p = process.ProcessList()
-					softcamcheck_process = str(p.named(softcamcheck)).strip("[]")
+					softcamcheck_process = str(p.named(processName(softcamcheck))).strip("[]")
 					if softcamcheck_process != "":
 						if path.exists("/tmp/frozen"):
 							remove("/tmp/frozen")
