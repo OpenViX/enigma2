@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 13:57+0200\n"
-"PO-Revision-Date: 2026-11-30 14:25+0200\n"
+"POT-Creation-Date: 2026-12-02 12:13+0200\n"
+"PO-Revision-Date: 2026-12-02 19:19+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -7766,6 +7766,9 @@ msgstr "'Kyllä' valinnalla näytetään 'PO'-ohjelmapaketit lisäosissa."
 msgid "If set to 'yes' it will show the 'SRC' packages in browser."
 msgstr "'Kyllä' valinnalla näytetään 'SRC'-ohjelmapaketit lisäosissa."
 
+msgid "If set to 'yes' it will show the kernel module packages in browser."
+msgstr "'Kyllä' valinnalla näytetään ydinmoduulipaketit lisäosissa."
+
 msgid "If set to 'yes' shows a small TV screen in the EPG."
 msgstr "'Kyllä' valinnalla näytetään pieni TV-kuva EPG:ssä."
 
@@ -7791,16 +7794,16 @@ msgid "If set to 'yes' the same commands will be sent to the TV for deep standby
 msgstr "'Kyllä' valinnalla samat komennot lähetetään TV:lle virransäästötilasta kuin lähetetään tavallisesta valmiustilasta."
 
 msgid "If set to 'yes' you can preview channels in the EPG list."
-msgstr "EPG-listauksessa kanavien esikatselu."
+msgstr "'Kyllä' valinnalla voit esikatsella kanavia EPG-listassa."
 
 msgid "If set to 'yes' you can preview channels in the channel list. Press 'OK' to preview the selected channel, press a 2nd 'OK' to exit and zap to that channel, pressing 'EXIT' to return to the channel you started at."
-msgstr "Jos valinta on 'kyllä' voit esikatsella kanavia kanavalistassa. Esikatsele valittua kanavaa painamalla 'OK', toinen 'OK' painallus vaihtaa kanavalle ja sulkee listan, EXIT palaa takaisin kanavalle jota aiemmin katselit."
+msgstr "'Kyllä' valinnalla voit esikatsella kanavia kanavalistassa. Esikatsele valittua kanavaa painamalla 'OK', toinen 'OK' painallus vaihtaa kanavalle ja sulkee listan, EXIT palaa takaisin kanavalle jota aiemmin katselit."
 
 msgid "If set to 'yes', allows you to use the seekbar to jump to a point within the event."
 msgstr "'Kyllä' valinnalla voit käyttää hakupalkkia hypätäksesi tiettyyn kohtaan tallenteessa."
 
 msgid "If set to 'yes', allows you to use timeshift with alternative audio plugins."
-msgstr "'Kyllä' valittuna sallii käyttää ajansiirtoa vaihtoehtoisilla audio-lisäosilla."
+msgstr "'Kyllä' valinnalla voit käyttää ajansiirtoa vaihtoehtoisilla audio-lisäosilla."
 
 msgid "If set to 'yes', the infobar will be displayed when Fast Forwarding or Rewinding during media playback."
 msgstr "'Kyllä' valinnalla tietopalkki näytetään median toistossa pikakelausten aikana."
@@ -14119,6 +14122,9 @@ msgstr "Näytä tietopalkki kelauksien/hyppyjen aikana"
 msgid "Show job tasks in extensions"
 msgstr "Näytä tehtävät (job tasks) laajennusvalikossa"
 
+msgid "Show kernel modules"
+msgstr "Näytä ydinmoduulit"
+
 msgid "Show list of similar programs"
 msgstr "Näytä lista samankaltaisista ohjelmista"
 
@@ -15407,7 +15413,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 30.11.2026 ---\n"
+"--- 02.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
