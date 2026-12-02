@@ -228,17 +228,13 @@ class VIXSoftcamManager(Screen):
 
 	def showActivecam2(self, result, retval, extra_args):
 		if retval == 0:
-			self.currentactivecamtemp = result
-			self.currentactivecam = "".join([s for s in self.currentactivecamtemp.splitlines(True) if s.strip("\r\n")])
-			self.currentactivecam = self.currentactivecam.replace("\n", ", ")
 			self.activecams = [line.strip() for line in result.splitlines() if line.strip()]
 			if path.exists("/tmp/SoftcamsScriptsRunning"):
 				file = open("/tmp/SoftcamsScriptsRunning")
 				SoftcamsScriptsRunning = file.read()
 				file.close()
 				self.activecams += [line.strip() for line in SoftcamsScriptsRunning.splitlines() if line.strip()]
-				SoftcamsScriptsRunning = SoftcamsScriptsRunning.replace("\n", ", ")
-				self.currentactivecam += SoftcamsScriptsRunning
+			self.currentactivecam = ", ".join([x[0][0] for x in self["list"].list if self.isActive(x[0][0])])  # full names, ps only gives the first 15 characters
 			self["activecam"].setText(self.currentactivecam)
 			print("[SoftcamManager] Active:%s ScriptCam=%s" % (self.currentactivecam, config.misc.softcams.value))
 			if config.misc.softcams.value != "None":
