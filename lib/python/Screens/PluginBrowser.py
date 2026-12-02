@@ -30,6 +30,7 @@ config.misc.pluginbrowser = ConfigSubsection()
 config.misc.pluginbrowser.plugin_order = ConfigText(default="")
 config.misc.pluginbrowser.po = ConfigYesNo(default=False)
 config.misc.pluginbrowser.src = ConfigYesNo(default=False)
+config.misc.pluginbrowser.kernel_modules = ConfigYesNo(default=False)
 
 
 def languageChanged():
@@ -314,7 +315,7 @@ class PluginDownloadBrowser(Screen, HelpableScreen):
 			self.setTitle(_("Remove Plugins"))
 
 		enigma_plugin_categories = ["bootlogos", "display", "drivers", "extensions", "picons", "security", "settings", "skins", "softcams", "systemplugins"]
-		other_categories = ["kodi-addon-"]
+		other_categories = ["kodi-addon-"] + (["kernel-module-"] if config.misc.pluginbrowser.kernel_modules.value else [])
 		self.plugin_prefix_whitelist = tuple(prefix_whitelist) if prefix_whitelist else tuple([self.PLUGIN_PREFIX + x + "-" for x in enigma_plugin_categories] + other_categories)
 		self.plugin_suffix_blacklist = ("-dev", "-staticdev", "-dbg", "-doc", "-common", "-meta") + tuple(
 			"-" + suffix for suffix in ("po", "src") if not getattr(config.misc.pluginbrowser, suffix).value
