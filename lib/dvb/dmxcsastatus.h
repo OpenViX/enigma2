@@ -35,7 +35,8 @@ public:
 	/* Where the decoder of a service the module descrambles is fed from:
 	 * the descrambled stream of that service is on this demux. -1 = not known */
 	int adapter() const { return m_adapter; }
-	int shadowDemux() const { return m_shadow; }
+	/* The module picks its shadow demux per service (vuultimo4k: 11 or 12): read it each time */
+	int shadowDemux() const;
 	bool isActive(int demux) const { return demux >= 0 && demux < 32 && (m_active & (1u << demux)); }
 	sigc::signal<void()> activeChanged;
 	sigc::signal<void(int, int)> event;	/* demux, one of the events above */

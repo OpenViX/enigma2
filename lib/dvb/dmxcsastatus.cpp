@@ -140,4 +140,12 @@ void eDMXCSAStatus::readUevent(int)
 	}
 }
 
+int eDMXCSAStatus::shadowDemux() const
+{
+	int shadow = -1;
+	if (!isLoaded() || CFile::parseInt(&shadow, "/sys/module/dmxcsa/parameters/shadow") < 0)
+		return -1;
+	return shadow;
+}
+
 eAutoInitP0<eDMXCSAStatus> init_dmxcsastatus(eAutoInitNumbers::rc + 4, "software descrambler status");
