@@ -1,9 +1,9 @@
-from enigma import eListbox, eListboxPythonMultiContent, BT_ALIGN_CENTER, iPlayableService, iRecordableService, eServiceReference, iServiceInformation, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER, RT_VALIGN_TOP, RT_HALIGN_CENTER, eTimer, getDesktop, ePoint, eSize, eStreamServer
+from enigma import eListbox, eListboxPythonMultiContent, BT_ALIGN_CENTER, iPlayableService, iRecordableService, eServiceReference, iServiceInformation, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER, RT_VALIGN_TOP, RT_VALIGN_BOTTOM, RT_HALIGN_CENTER, eTimer, getDesktop, ePoint, eSize, eStreamServer
 from skin import parseScale, applySkinFactor, parseBoolean, parseColor, parseFont, parameters
 
 from Components.Addons.GUIAddon import GUIAddon
 from Components.config import config
-from Components.Converter.PliExtraInfo import createCurrentCaidLabel
+from Components.Converter.PliExtraInfo import createCurrentCaidLabel, scramblingState
 from Components.Converter.ServiceInfo import AUDIO_CHANNEL_LABELS, AUDIO_CODEC_INFO, VIDEO_CODEC_INFO, getCurrentAudioChannels, getCurrentAudioCodec, getCurrentVideoCodec, getVideoHeight
 from Components.Converter.VAudioInfo import StdAudioDesc
 from Components.Label import Label
@@ -22,6 +22,16 @@ import NavigationInstance
 import re
 
 from os.path import join
+
+
+# A DVB service played without a tuner is a stream from another box (fallback tuner). The other box sends it already
+# descrambled, unless this box is set to descramble received streams itself, so its PMT CA descriptors do not make it
+# encrypted here. Stream relay is descrambled on this box and keeps its icon.
+def isFallbackStream(service, ref):
+	if not ref or ref.getPath() or ref.getStreamRelay() or config.streaming.descramble_client.value:
+		return False
+	frontendInfo = service.frontendInfo()
+	return not (frontendInfo and frontendInfo.getFrontendData())
 
 
 class ServiceInfoBar(GUIAddon):
@@ -57,6 +67,7 @@ class ServiceInfoBar(GUIAddon):
 		self.autoresizeMode = "auto"  # possible values: auto, fixed, condensed
 		self.autoresizeWidth = False  # resize the widget to the width of the shown elements (keeps the right edge when alignment is right)
 		self.font = gFont("Regular", 18)
+		self.textValign = "top"  # the vertical alignment of the texts (tuners, crypto): "top" (2 px over the top, as always), "center" or "bottom"
 		self.__event_tracker = None
 		self.currentCrypto = ""
 		self.tuner_string = ""
@@ -85,6 +96,7 @@ class ServiceInfoBar(GUIAddon):
 					iPlayableService.evStart: self.scheduleAddonUpdate,
 					iPlayableService.evEnd: self.onServiceEnd,
 					iPlayableService.evUpdatedInfo: self.scheduleAddonUpdate,
+					iPlayableService.evUpdatedEventInfo: self.scheduleAddonUpdate,
 					iPlayableService.evVideoSizeChanged: self.updateAddon,
 					iPlayableService.evHBBTVInfo: self.scheduleAddonUpdate,
 					iPlayableService.evNewProgramInfo: self.scheduleAddonUpdate,
@@ -241,7 +253,7 @@ class ServiceInfoBar(GUIAddon):
 			elif key == "crypt" and not isRef:
 				if "%3a//" in pending_sref and pending_service_ref and not pending_service_ref.getStreamRelay():
 					return key + "_off"
-				if info.getInfo(iServiceInformation.sIsCrypted) == 1 and info.getInfo(iServiceInformation.sIsSoftCSA) != 1:
+				if info.getInfo(iServiceInformation.sIsCrypted) == 1 and info.getInfo(iServiceInformation.sIsSoftCSA) != 1 and scramblingState(info) != 0 and not isFallbackStream(service, pending_service_ref):
 					self.isCryptedDetected = True
 					return "IS_CRYPT"
 				if info.getInfo(iServiceInformation.sIsSoftCSA) == 1:
@@ -264,6 +276,10 @@ class ServiceInfoBar(GUIAddon):
 					return key
 			elif key == "hbbtv" and not isRef:
 				if info.getInfoString(iServiceInformation.sHBBTVUrl) != "":
+					return key
+			elif key == "pdc" and not isRef:
+				event = info.getEvent(0)  # now
+				if event and event.getPdcPil():
 					return key
 			elif key == "subservices" and not isRef:
 				if hasActiveSubservicesForCurrentChannel(service):
@@ -421,9 +437,10 @@ class ServiceInfoBar(GUIAddon):
 					color=self.separatorLineColor, color_sel=self.separatorLineColor,
 					backcolor=self.separatorLineColor, backcolor_sel=self.separatorLineColor))
 			else:
+				valign = {"center": RT_VALIGN_CENTER, "bottom": RT_VALIGN_BOTTOM}.get(self.textValign, RT_VALIGN_TOP)
 				res.append(MultiContentEntryText(
-					pos=(xPos - width - 2, yPos - 2), size=(width + 2, height),
-					font=0, flags=RT_HALIGN_CENTER | RT_VALIGN_TOP,
+					pos=(xPos - width - 2, yPos if valign != RT_VALIGN_TOP else yPos - 2), size=(width + 2, height),
+					font=0, flags=RT_HALIGN_CENTER | valign,
 					text=data,
 					color=self.foreColor, color_sel=self.foreColor,
 					textBWidth=1, textBColor=0x000000,
@@ -461,14 +478,13 @@ class ServiceInfoBar(GUIAddon):
 		instance.setSelectionEnable(False)
 		instance.setContent(self.l)
 		instance.allowNativeKeys(False)
-		instance.setEllipsis(0)
 
 	def applySkin(self, desktop, parent):
 		attribs = []
 		for (attrib, value) in self.skinAttributes[:]:
 			if attrib == "pixmaps":
 				self.pixmaps = {k: v for k, v in (item.split(':') for item in value.split(','))}
-			if attrib == "pixmapsDisabled":
+			elif attrib == "pixmapsDisabled":
 				self.pixmapsDisabled = {k: v for k, v in (item.split(':') for item in value.split(','))}
 			elif attrib == "audioCodecIconPath":
 				self.audioCodecIconPath = value
@@ -491,7 +507,7 @@ class ServiceInfoBar(GUIAddon):
 			elif attrib == "elements":
 				self.elements = value.split(",")
 			elif attrib == "separatorLineColor":
-				self.foreColor = parseColor(value).argb()
+				self.separatorLineColor = parseColor(value).argb()
 			elif attrib == "separatorLineThickness":
 				self.separatorLineThickness = parseScale(value)
 			elif attrib == "autoresizeMode":
@@ -504,6 +520,8 @@ class ServiceInfoBar(GUIAddon):
 				self.foreColor = parseColor(value).argb()
 			elif attrib == "textBackColor":
 				self.textBackColor = parseColor(value).argb()
+			elif attrib == "textValign":
+				self.textValign = value
 			elif attrib == "permanent":
 				self.permanentIcons = value.split(",")
 			else:

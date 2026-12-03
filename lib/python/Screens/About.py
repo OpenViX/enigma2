@@ -212,7 +212,7 @@ class About(AboutBase):
 		if ospath.exists('/sys/firmware/devicetree/base/bolt/tag'):
 			with open("/sys/firmware/devicetree/base/bolt/tag") as f:
 				bootLoader = f.read().replace('\x00', '').replace('\n', '')
-				if MODEL in ("gb7252, "):
+				if MODEL == "gb7252":
 					AboutText += _("Bolt:\t%s\n") % bootLoader
 				else:
 					AboutText += _("Bootloader:\t%s\n") % bootLoader
@@ -256,7 +256,7 @@ class About(AboutBase):
 			bootmode = SystemInfo["canMode12"] and (mode := GetCurrentImageMode()) and _("bootmode = %s") % str(mode) or ""
 			AboutText += (_("Image Slot:\t %s %s") % (part, bootmode)) + "\n"
 
-		if MACHINENAME in ("ET8500") and ospath.exists("/proc/mtd"):
+		if MACHINENAME == "ET8500" and ospath.exists("/proc/mtd"):
 			self.dualboot = self.dualBoot()
 			if self.dualboot:
 				AboutText += _("ET8500 Multiboot: Installed\n")
@@ -279,7 +279,10 @@ class About(AboutBase):
 		AboutText += _("Glibc version:\t%s\n") % getGlibcVersion()
 		AboutText += _("FFmpeg version:\t%s\n") % getVersionFromOpkg("ffmpeg")
 		if eDVBCSAEngine.isAvailable():
-			AboutText += _("Software descrambling version:\t%s %s\n") % (eDVBCSAEngine.getLibraryName(), eDVBCSAEngine.getLibraryVersion())
+			AboutText += _("Libdvbcsa version:\t%s\n") % (eDVBCSAEngine.getLibraryVersion())
+		if fileReadLine("/sys/module/dmxcsa/initstate") == "live":
+			dmxcsaVersion = fileReadLine("/sys/module/dmxcsa/version").title().replace("-", " ")
+			AboutText += _("Software descrambling:\t%s\n") % (f"DmxCSA {dmxcsaVersion}" if dmxcsaVersion else _("No -check dmxcsa installation and Oscam status"))
 		AboutText += _("OpenSSL version:\t%s\n") % getVersionFromOpkg("openssl")
 		if BoxInfo.getItem("rust"):
 			AboutText += _("Rust version:\t%s\n") % str(BoxInfo.getItem("rust"))

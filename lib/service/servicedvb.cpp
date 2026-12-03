@@ -2,6 +2,7 @@
 #include <lib/base/object.h>
 #include <string>
 #include <lib/service/servicedvb.h>
+#include <lib/dvb/dmxcsastatus.h>
 #include <lib/service/service.h>
 #include <lib/dvb/csasession.h>
 #include <lib/dvb/csaengine.h>
@@ -29,6 +30,7 @@
 #include <lib/dvb/tstools.h>
 #include <lib/python/python.h>
 #include <lib/base/nconfig.h> // access to python config
+#include <lib/dvb/demux.h>
 #include <lib/base/httpsstream.h>
 #include <lib/base/httpstream.h>
 #include <lib/service/servicedvbfcc.h>
@@ -68,6 +70,30 @@ using namespace std;
 #include <iomanip>
 
 bool m_is_streamx = false;
+
+static unsigned long s_streamrelay_session_id = 0;
+
+static bool isStreamRelayUrl(const std::string &url)
+{
+	if (url.compare(0, 7, "http://"))
+		return false;
+
+	/* ConfigIP reaches C++ as its Python list repr, e.g. "[127, 0, 0, 1]" */
+	std::string host;
+	for (char c : eConfigManager::getConfigValue("config.misc.softcam_streamrelay_url"))
+	{
+		if (c == ',')
+			host += '.';
+		else if (isdigit((unsigned char)c) || c == '.')
+			host += c;
+	}
+	if (host.empty())
+		host = "127.0.0.1";
+	const int port = eConfigManager::getConfigIntValue("config.misc.softcam_streamrelay_port", 17999);
+	const std::string relay = "http://" + host + ":" + std::to_string(port) + "/";
+
+	return url.compare(0, relay.size(), relay) == 0;
+}
 
 class eStaticServiceDVBInformation: public iStaticServiceInformation
 {
@@ -1107,6 +1133,7 @@ eDVBServicePlay::eDVBServicePlay(const eServiceReference &ref, eDVBService *serv
 	m_subtitle_sync_timer(eTimer::create(eApp)),
 	m_stream_corruption_detected(false),
 	m_soft_decoder_video_info_valid(false),
+	m_soft_descrambled(false),
 	m_nownext_timer(eTimer::create(eApp))
 {
 //	m_is_streamx = m_is_stream;	// sets to false if looking at fallback url at this point as m_is_stream(ref.path.find("://") is false.
@@ -1114,6 +1141,13 @@ eDVBServicePlay::eDVBServicePlay(const eServiceReference &ref, eDVBService *serv
 	eDebug("[servicedvb][eDVBServicePlay] now running: m_is_pvr set to; %d", m_is_pvr);
 	if (connect_event)
 		CONNECT(m_service_handler.serviceEvent, eDVBServicePlay::serviceEvent);
+	if (eDMXCSAStatus *status = eDMXCSAStatus::getInstance())
+	{
+		status->activeChanged.connect(sigc::mem_fun(*this, &eDVBServicePlay::softDescramblingChanged));
+		status->event.connect(sigc::mem_fun(*this, &eDVBServicePlay::softDescramblingEvent));
+	}
+	m_reader_hold_timer = eTimer::create(eApp);
+	CONNECT(m_reader_hold_timer->timeout, eDVBServicePlay::readerHoldTimeout);
 	CONNECT(m_service_handler_timeshift.serviceEvent, eDVBServicePlay::serviceEventTimeshift);
 	CONNECT(m_event_handler.m_eit_changed, eDVBServicePlay::gotNewEvent);
 	CONNECT(m_subtitle_sync_timer->timeout, eDVBServicePlay::checkSubtitleTiming);
@@ -1298,6 +1332,8 @@ void eDVBServicePlay::serviceEvent(int event)
 			}
 		}
 
+		if (!m_readers_ready && mayBeSoftDescrambled() && !m_reader_hold_timer->isActive())
+			m_reader_hold_timer->start(5000, true); /* dmxcsa did not take the service: read the live demux */
 		updateScrambleMonitor();
 
 		// Note: m_soft_decoder exists speculatively, but only blocks updateDecoder when session is active
@@ -1519,6 +1555,12 @@ RESULT eDVBServicePlay::start()
 
 		if(config_descramble_client)
 			scrambled = true;
+
+		if (m_reference.isStreamRelay || isStreamRelayUrl(service.path))
+		{
+			service.path += "?srsid=" + std::to_string(++s_streamrelay_session_id);
+			eDebug("[eDVBServicePlay] StreamRelay request: %s", service.path.c_str());
+		}
 
 		type = eDVBServicePMTHandler::streamclient;
 	}
@@ -2222,12 +2264,14 @@ int eDVBServicePlay::getInfo(int w)
 		if (no_program_info) return false;
 		return program.isCrypted();
 	case sIsSoftCSA:
-		return (m_csa_session && m_csa_session->isActive());
+		return (m_csa_session && m_csa_session->isActive()) || isSoftDescrambled();
 	case sIsScrambled:
 		if (m_is_pvr || m_is_stream || m_timeshift_active || m_scramble_failed)
 			return -1;
 		if (m_scramble_monitor)
 			return m_scramble_monitor->getState();
+		if (!m_readers_ready && mayBeSoftDescrambled())
+			return 2; /* being determined: held back, see mayBeSoftDescrambled() */
 		/* not tuned yet, or no program info yet: it will be known shortly, unless the PMT turned out to have nothing to watch */
 		return m_scramble_nopid ? -1 : 2;
 	case sVideoBitrate:
@@ -2563,13 +2607,16 @@ RESULT eDVBServicePlay::getTrackInfo(struct iAudioTrackInfo &info, unsigned int 
 				? static_cast<const void*>(m_soft_decoder.operator->())
 				: static_cast<const void*>(m_decode_demux.operator->());
 
-			if (!m_audio_channel_detector->matches(info.m_pid, codec, identity))
+			ePtr<iDVBDemux> probe_demux;
+			if (softcsa)
 			{
-				if (softcsa)
+				if (!m_audio_channel_detector->matches(info.m_pid, codec, identity))
 					m_audio_channel_detector->startSoftCSA(m_soft_decoder, info.m_pid, codec);
-				else if (m_decode_demux)
-					m_audio_channel_detector->start(m_decode_demux, info.m_pid, codec);
 			}
+			else if (getReaderDemux(probe_demux, true) || !probe_demux)
+				m_audio_channel_detector->stop(); /* held back or nothing to read, see mayBeSoftDescrambled() */
+			else if (!m_audio_channel_detector->matches(info.m_pid, codec, static_cast<const void*>(probe_demux.operator->())))
+				m_audio_channel_detector->start(probe_demux, info.m_pid, codec);
 
 			info.m_channels = m_audio_channel_detector->channels();
 
@@ -3002,6 +3049,10 @@ RESULT eDVBServicePlay::startTimeshift()
 
 			eDebug("[eDVBServicePlay] Attaching timeshift CSA session to recorder");
 			m_record->setDescrambler(static_cast<iServiceScrambled*>(m_timeshift_csa_session.operator->()));
+
+			/* An error would stay in the timeshift file, same as a recording. */
+			if (int delay = eConfigManager::getConfigIntValue("config.misc.softcsa.playbackDelay", eDVBRecordScrambledThread::AUTO_PLAYBACK_DELAY); delay != 0)
+				m_record->setPlaybackDelay(delay);
 		}
 		else
 		{
@@ -3188,6 +3239,9 @@ bool eDVBServicePlay::startTapToFD(int fd, const std::vector<int> &pids, int pac
 	{
 		m_tap_recorder->setDescrambler(static_cast<iServiceScrambled*>(m_csa_session.operator->()));
 		eDebug("[eServiceTap] CSA session attached to tap recorder (active=%d)", m_csa_session->isActive());
+
+		if (int delay = eConfigManager::getConfigIntValue("config.misc.softcsa.playbackDelay", eDVBRecordScrambledThread::AUTO_PLAYBACK_DELAY); delay != 0)
+			m_tap_recorder->setPlaybackDelay(delay);
 	}
 
 	for(auto i : pids)
@@ -3479,21 +3533,35 @@ void eDVBServicePlay::updateScrambleMonitor()
 		/* a real PMT (not the cached start) without video or audio: nothing to watch */
 		m_scramble_nopid = (pid <= 0 || pid >= 0x2000) && !program.isCached;
 	}
+	ePtr<iDVBDemux> demux;
+	int dres = getReaderDemux(demux, false);
+	if (dres > 0)
+	{
+		/* held back, see mayBeSoftDescrambled() */
+		m_scramble_monitor = 0;
+		m_scramble_pid = -1;
+		m_scramble_demux = nullptr;
+		return;
+	}
+	if (m_scramble_monitor && m_scramble_demux != demux.operator->())
+	{
+		m_scramble_monitor = 0;
+		m_scramble_pid = -1;
+	}
 	if (pid <= 0 || pid >= 0x2000 || (m_scramble_monitor && m_scramble_pid == pid))
 		return;
 
 	if (!m_scramble_monitor)
 	{
-		ePtr<iDVBDemux> demux;
-		int dres = m_service_handler.getDataDemux(demux);
 		int cres = (!dres && demux) ? demux->createScrambleMonitor(m_scramble_monitor) : -1;
 		if (dres || !demux || cres)
 		{
-			eDebug("[eDVBServicePlay] scramble monitor not created: getDataDemux=%d demux=%d createScrambleMonitor=%d", dres, demux ? 1 : 0, cres);
+			eDebug("[eDVBServicePlay] scramble monitor not created: getReaderDemux=%d demux=%d createScrambleMonitor=%d", dres, demux ? 1 : 0, cres);
 			m_scramble_monitor = 0;
 			m_scramble_failed = true;
 			return;
 		}
+		m_scramble_demux = demux.operator->();
 	}
 	m_scramble_pid = pid;
 	if (m_scramble_monitor->start(pid))
@@ -3571,7 +3639,7 @@ int eDVBServicePlay::getLiveBitrate(bool audio)
 {
 	ePtr<iDVBDemux> demux;
 	/* a DVB IPTV stream (m_is_stream) is fed through a PVR channel into a demux, like live TV, so it can be counted */
-	if (m_is_pvr || m_timeshift_active || m_service_handler.getDataDemux(demux) || !demux)
+	if (m_is_pvr || m_timeshift_active || getReaderDemux(demux, false) || !demux)
 	{
 		/* drop the counters: when this is live again the data demux may be another one */
 		releaseLiveBitrate();
@@ -4401,6 +4469,123 @@ void eDVBServicePlay::setAC3Delay(int delay)
 	}
 }
 
+bool eDVBServicePlay::isSoftDescrambled()
+{
+	const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
+	ePtr<iDVBDemux> demux;
+	uint8_t id = 0;
+
+	if (!status || m_is_pvr || m_is_stream || m_service_handler.getDataDemux(demux) || !demux)
+		return false;
+	demux->getCADemuxID(id);
+	return status->isActive(id);
+}
+
+void eDVBServicePlay::softDescramblingEvent(int demux, int what)
+{
+	ePtr<iDVBDemux> mine;
+	uint8_t id = 0;
+
+	if (m_is_pvr || m_is_stream || m_service_handler.getDataDemux(mine) || !mine)
+		return;
+	mine->getCADemuxID(id);
+	if (id != demux)
+		return;
+	switch (what)
+	{
+	case eDMXCSAStatus::evDelayRaised:
+		m_event((iPlayableService*)this, evDmxcsaDelayRaised);
+		break;
+	case eDMXCSAStatus::evDelayLimit:
+		m_event((iPlayableService*)this, evDmxcsaDelayLimit);
+		break;
+	case eDMXCSAStatus::evBadCw:
+		m_event((iPlayableService*)this, evDmxcsaBadCw);
+		break;
+	default:
+		break;
+	}
+}
+
+void eDVBServicePlay::softDescramblingChanged()
+{
+	bool now = isSoftDescrambled();
+
+	if (now != m_soft_descrambled)
+	{
+		m_soft_descrambled = now;
+		/* dmxcsa has taken the service or let it go: read where the stream now is */
+		m_readers_ready = true;
+		m_reader_hold_timer->stop();
+		restartLiveReaders();
+		m_event((iPlayableService*)this, evUpdatedInfo);
+	}
+}
+
+/* see servicedvb.h */
+bool eDVBServicePlay::mayBeSoftDescrambled()
+{
+	const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
+	if (!status || !status->isEnabled() || m_is_pvr || m_is_stream || m_timeshift_active)
+		return false;
+	eDVBServicePMTHandler::program program;
+	if (m_service_handler.getProgramInfo(program))
+		return false;
+	/* cached PIDs at zap time may not tell yet that the service is encrypted */
+	return program.isCached || program.isCrypted();
+}
+
+/* 0: read from demux, >0: hold back for now, <0: nothing to read from */
+int eDVBServicePlay::getReaderDemux(ePtr<iDVBDemux> &demux, bool decode)
+{
+	demux = nullptr;
+	if (mayBeSoftDescrambled())
+	{
+		if (isSoftDescrambled())
+		{
+			const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
+			if (status->shadowDemux() < 0)
+				return -1;
+			if (!m_shadow_demux)
+				m_shadow_demux = new eDVBDemux(status->adapter(), status->shadowDemux());
+			demux = m_shadow_demux;
+			return 0;
+		}
+		if (!m_readers_ready)
+			return 1;
+	}
+	if (decode)
+	{
+		demux = m_decode_demux;
+		return demux ? 0 : -1;
+	}
+	return (m_service_handler.getDataDemux(demux) || !demux) ? -1 : 0;
+}
+
+void eDVBServicePlay::restartLiveReaders()
+{
+	m_scramble_monitor = 0;
+	m_scramble_pid = -1;
+	m_scramble_demux = nullptr;
+	m_scramble_failed = false;
+	releaseLiveBitrate();
+	m_bitrate_failed = false;
+	/* a new probe, so that it starts again on the right demux */
+	if (m_audio_channel_detector)
+		m_audio_channel_detector->stop();
+	m_audio_channel_detector = nullptr;
+	updateScrambleMonitor();
+}
+
+void eDVBServicePlay::readerHoldTimeout()
+{
+	if (m_readers_ready)
+		return;
+	eDebug("[eDVBServicePlay] dmxcsa did not take the service, reading the live demux");
+	m_readers_ready = true;
+	restartLiveReaders();
+}
+
 void eDVBServicePlay::setPCMDelay(int delay)
 {
 	if (m_dvb_service)
@@ -4440,6 +4625,20 @@ void eDVBServicePlay::video_event(struct iTSMPEGDecoder::videoEvent event)
 			{
 				eDebug("[eDVBServicePlay] SoftCSA: First video size event, sending evUpdatedInfo to skin");
 				m_soft_decoder_video_info_valid = true;
+				m_event((iPlayableService*)this, evUpdatedInfo);
+			}
+			// The picture is there: dmxcsa has decided by now.
+			if (!m_readers_ready)
+			{
+				m_readers_ready = true;
+				m_reader_hold_timer->stop();
+				if (mayBeSoftDescrambled())
+					restartLiveReaders();
+			}
+			// The picture is there: say once more who descrambles it.
+			if (isSoftDescrambled())
+			{
+				m_soft_descrambled = true;
 				m_event((iPlayableService*)this, evUpdatedInfo);
 			}
 			/* First decoded frame — descrambling is now live.
@@ -4534,17 +4733,9 @@ void eDVBServicePlay::setupSpeculativeDescrambling()
 	if (m_is_pvr || m_is_stream)
 		return;
 
-	// libdvbcsa missing -> software descrambling not possible, skip all setup
+	// libdvbcsa missing or SoftCSA disabled -> skip all setup
 	if (!eDVBCSAEngine::isAvailable())
 		return;
-
-	int softcsaEnable = eConfigManager::getConfigIntValue("config.misc.softcsa.Enable_Disable", 0);
-	// Enabled (0) Disabled (1)
-	if (softcsaEnable == 1)
-	{
-		eWarning("[eDVBServicePlay] softcsa disabled)");
-		return;
-	}
 
 	eDebug("[eDVBServicePlay] Encrypted channel, creating speculative CSA session");
 
@@ -4840,9 +5031,18 @@ void eDVBServicePlay::startHDRDetection(int vpid)
 	bool isSoftCSA = (m_csa_session && m_csa_session->isActive());
 
 	ePtr<iDVBDemux> demuxA, demuxB;
-	m_service_handler.getDecodeDemux(demuxA);
-	if (!isSoftCSA)
-		m_service_handler.getDataDemux(demuxB);  /* fallback if decode demux has PID conflict */
+	if (mayBeSoftDescrambled())
+	{
+		/* dmxcsa: only its shadow demux carries the clear stream, see mayBeSoftDescrambled() */
+		if (getReaderDemux(demuxA, true) || !demuxA)
+			return; /* held back: the first picture starts the detection again */
+	}
+	else
+	{
+		m_service_handler.getDecodeDemux(demuxA);
+		if (!isSoftCSA)
+			m_service_handler.getDataDemux(demuxB);  /* fallback if decode demux has PID conflict */
+	}
 
 	m_hdr_detector = new eHDRStreamDetector();
 	m_hdr_detector->resultChanged.connect(

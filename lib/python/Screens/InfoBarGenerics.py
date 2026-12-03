@@ -11,6 +11,7 @@ from Components.Sources.ServiceEvent import ServiceEvent
 from Components.Sources.Boolean import Boolean
 from Components.config import config, configfile, ConfigBoolean, ConfigClock, ConfigSelection, ACTIONKEY_RIGHT
 from Components.SystemInfo import SystemInfo
+from Components.Task import job_manager
 from Components.UsageConfig import preferredInstantRecordPath, defaultMoviePath
 from Components.VolumeControl import VolumeControl
 from Components.Pixmap import MovingPixmap, MultiPixmap
@@ -38,6 +39,7 @@ from Screens.MessageBox import MessageBox
 from Screens.MinuteInput import MinuteInput
 from Screens.TimerSelection import TimerSelection
 from Screens.PictureInPicture import PictureInPicture
+from Screens.PiPSetup import PiPSetup
 from Screens.PVRState import PVRState, TimeshiftState
 from Screens.SubtitleDisplay import SubtitleDisplay
 from Screens.RdsDisplay import RdsInfoDisplay, RassInteractive
@@ -50,7 +52,8 @@ from ServiceReference import ServiceReference, isPlayableForCur
 from RecordTimer import RecordTimerEntry, parseEvent, AFTEREVENT, findSafeRecordPath
 
 from Tools import Notifications
-from Tools.Directories import pathExists, fileExists
+from Tools.BoundFunction import boundFunction
+from Tools.Directories import pathExists, fileExists, fileReadLines, fileWriteLine
 from Tools.KeyBindings import getKeyDescription, getKeyBindingKeys
 
 import NavigationInstance
@@ -64,9 +67,11 @@ from os import listdir, path as ospath
 from sys import maxsize
 import itertools
 import datetime
+import inspect
 from pickle import load as pickle_load, dump as pickle_dump
 from gettext import dgettext
 from re import match
+from traceback import print_exc
 
 # hack alert!
 from Screens.Menu import MainMenu, Menu, mdom
@@ -155,7 +160,7 @@ class whitelist:
 
 
 def reload_whitelist_vbi():
-	whitelist.vbi = [line.strip() for line in open('/etc/enigma2/whitelist_vbi', 'r').readlines()] if ospath.isfile('/etc/enigma2/whitelist_vbi') else []
+	whitelist.vbi = [line.strip() for line in fileReadLines('/etc/enigma2/whitelist_vbi', default=[])]
 
 
 reload_whitelist_vbi()
@@ -166,14 +171,14 @@ class InfoBarStreamRelay:
 	FILENAME = "/etc/enigma2/whitelist_streamrelay"
 
 	def __init__(self):
-		self.__srefs = self.__sanitizeData(open(self.FILENAME, 'r').readlines()) if ospath.isfile(self.FILENAME) else []
+		self.__srefs = self.__sanitizeData(fileReadLines(self.FILENAME, default=[]))
 
 	def __sanitizeData(self, data):
 		return list(set([line.strip() for line in data if line and isinstance(line, str) and match("^(?:[0-9A-F]+[:]){10}$", line.strip())])) if isinstance(data, list) else []
 
 	def __saveToFile(self):
 		self.__srefs.sort(key=lambda ref: (int((x := ref.split(":"))[6], 16), int(x[5], 16), int(x[4], 16), int(x[3], 16)))
-		open(self.FILENAME, 'w').write('\n'.join(self.__srefs))
+		fileWriteLine(self.FILENAME, '\n'.join(self.__srefs))
 
 	def splitref(self, ref):
 		ref = ref.split(":")
@@ -229,8 +234,8 @@ def reload_subservice_groupslist(force=False):
 			groupedservices = "/etc/enigma2/groupedservices"
 			if not ospath.isfile(groupedservices):
 				groupedservices = "/usr/share/enigma2/groupedservices"
-			subservice_groupslist = [list(g) for k, g in itertools.groupby([line.split('#')[0].strip() for line in open(groupedservices).readlines()], lambda x: not x) if not k]
-		except:
+			subservice_groupslist = [list(g) for k, g in itertools.groupby([line.split('#')[0].strip() for line in fileReadLines(groupedservices, default=[])], lambda x: not x) if not k]
+		except UnicodeDecodeError:  # fileReadLines() only catches OSError
 			subservice_groupslist = []
 
 
@@ -430,7 +435,33 @@ class HideVBILine(Screen):
 		Screen.__init__(self, session)
 
 
-class SecondInfoBar(Screen, HelpableScreen):
+class NowNext:  # now/next events of the current service, used by SecondInfoBar and InfoBarEPG
+	def getNowNext(self):
+		service = self.session.nav.getCurrentService()
+		info = service and service.info()
+		self.epglist = [event for event in (info.getEvent(0), info.getEvent(1)) if event] if info else []
+
+	def eventViewCallback(self, setEvent, setService, val):  # used for now/next displaying
+		epglist = self.epglist
+		if len(epglist) > 1:
+			epglist[0], epglist[1] = epglist[1], epglist[0]
+			setEvent(epglist[0])
+
+	def getNowNextOrEPG(self, ref):  # now/next from the service, or from the EPG cache if the service has none
+		self.getNowNext()
+		self.is_now_next = bool(self.epglist)
+		if not self.is_now_next:
+			epg = eEPGCache.getInstance()
+			ptr = ref and ref.valid() and epg.lookupEventTime(ref, -1)
+			if ptr:
+				self.epglist.append(ptr)
+				ptr = epg.lookupEventTime(ref, ptr.getBeginTime(), +1)
+				if ptr:
+					self.epglist.append(ptr)
+		return self.epglist
+
+
+class SecondInfoBar(Screen, HelpableScreen, NowNext):
 	ADD_TIMER = 0
 	REMOVE_TIMER = 1
 
@@ -486,19 +517,7 @@ class SecondInfoBar(Screen, HelpableScreen):
 		self["epg_description"].setText("")
 		self["channel"].setText("")
 		ref = self.session.nav.getCurrentlyPlayingServiceOrGroup()
-		self.getNowNext()
-		epglist = self.epglist
-		if not epglist:
-			self.is_now_next = False
-			epg = eEPGCache.getInstance()
-			ptr = ref and ref.valid() and epg.lookupEventTime(ref, -1)
-			if ptr:
-				epglist.append(ptr)
-				ptr = epg.lookupEventTime(ref, ptr.getBeginTime(), +1)
-				if ptr:
-					epglist.append(ptr)
-		else:
-			self.is_now_next = True
+		epglist = self.getNowNextOrEPG(ref)
 		if epglist:
 			Event = self.epglist[0]
 			Ref = ServiceReference(ref)
@@ -513,26 +532,6 @@ class SecondInfoBar(Screen, HelpableScreen):
 			else:
 				self["key_green"].setText(_("Add timer"))
 			self.setEvent(self.event)
-
-	def getNowNext(self):
-		epglist = []
-		service = self.session.nav.getCurrentService()
-		info = service and service.info()
-		ptr = info and info.getEvent(0)
-		if ptr:
-			epglist.append(ptr)
-		ptr = info and info.getEvent(1)
-		if ptr:
-			epglist.append(ptr)
-		self.epglist = epglist
-
-	def eventViewCallback(self, setEvent, setService, val):  # used for now/next displaying
-		epglist = self.epglist
-		if len(epglist) > 1:
-			tmp = epglist[0]
-			epglist[0] = epglist[1]
-			epglist[1] = tmp
-			setEvent(epglist[0])
 
 	def prevEvent(self):
 		if self.cbFunc is not None:
@@ -598,11 +597,7 @@ class SecondInfoBar(Screen, HelpableScreen):
 		if event is None:
 			return
 		self.event = event
-		try:
-			name = event.getEventName()
-			self["channel"].setText(name)
-		except:
-			pass
+		self["channel"].setText(event.getEventName())
 		description = event.getShortDescription()
 		extended = event.getExtendedDescription()
 		if description and extended:
@@ -715,6 +710,9 @@ class InfoBarShowHide(InfoBarScreenSaver):
 
 	def __onShow(self):
 		self.__state = self.STATE_SHOWN
+		if self.secondInfoBarScreen and self.secondInfoBarScreen.shown:  # never show both infobars
+			self.secondInfoBarScreen.hide()
+			self.secondInfoBarWasShown = False
 		for x in self.onShowHideNotifiers:
 			x(True)
 		self.startHideTimer()
@@ -734,9 +732,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 
 	def doWriteAlpha(self, value):
 		if fileExists("/proc/stb/video/alpha"):
-			f = open("/proc/stb/video/alpha", "w")
-			f.write("%i" % (value))
-			f.close()
+			fileWriteLine("/proc/stb/video/alpha", "%i" % value)
 			if value == config.av.osd_alpha.value:
 				self.lastResetAlpha = True
 			else:
@@ -749,7 +745,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			x(False)
 
 	def resetAlpha(self):
-		if config.usage.show_infobar_do_dimming.value and self.lastResetAlpha is False:
+		if config.usage.show_infobar_do_dimming.value and not self.lastResetAlpha:
 			self.unDimmingTimer = eTimer()
 			self.unDimmingTimer.callback.append(self.unDimming)
 			self.unDimmingTimer.start(300, True)
@@ -801,7 +797,10 @@ class InfoBarShowHide(InfoBarScreenSaver):
 	def serviceStarted(self):
 		if self.execing:
 			if config.usage.show_infobar_on_zap.value:
-				self.doShow()
+				if self.secondInfoBarScreen and self.secondInfoBarScreen.shown:
+					self.startHideTimer()  # CH+/- keep the second infobar open, it already shows the new channel
+				else:
+					self.doShow()
 		self.showHideVBI()
 
 	def startHideTimer(self):
@@ -852,10 +851,8 @@ class InfoBarShowHide(InfoBarScreenSaver):
 				self.secondInfoBarWasShown = False
 				self.resetAlpha()
 		elif self.__state == self.STATE_HIDDEN and self.EventViewIsShown:
-			try:
-				self.eventView.close()
-			except:
-				pass
+			if eventView := getattr(self, "eventView", None):
+				eventView.close()
 			self.EventViewIsShown = False
 		# elif hasattr(self, "pvrStateDialog"):
 		# 	if self.dimmed > 0:
@@ -889,8 +886,8 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			self.hide()
 			try:
 				self.openEventView(True)
-			except:
-				pass
+			except Exception:
+				print_exc()
 			self.EventViewIsShown = True
 			self.startHideTimer()
 		else:
@@ -898,10 +895,8 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			if self.secondInfoBarScreen and self.secondInfoBarScreen.shown:
 				self.secondInfoBarScreen.hide()
 			elif self.EventViewIsShown:
-				try:
-					self.eventView.close()
-				except:
-					pass
+				if eventView := getattr(self, "eventView", None):
+					eventView.close()
 				self.EventViewIsShown = False
 
 	def _helpToggleShowLong(self):
@@ -919,13 +914,9 @@ class InfoBarShowHide(InfoBarScreenSaver):
 			self.hideTimer.stop()
 
 	def unlockShow(self):
-		if config.usage.show_infobar_do_dimming.value and self.lastResetAlpha is False:
+		if config.usage.show_infobar_do_dimming.value and not self.lastResetAlpha:
 			self.doWriteAlpha(config.av.osd_alpha.value)
-		try:
-			self.__locked -= 1
-		except:
-			self.__locked = 0
-
+		self.__locked -= 1
 		if self.__locked < 0:
 			self.__locked = 0
 		if self.execing:
@@ -961,7 +952,7 @@ class InfoBarShowHide(InfoBarScreenSaver):
 				whitelist.vbi.remove(service)
 			else:
 				whitelist.vbi.append(service)
-			open('/etc/enigma2/whitelist_vbi', 'w').write('\n'.join(whitelist.vbi))
+			fileWriteLine('/etc/enigma2/whitelist_vbi', '\n'.join(whitelist.vbi))
 			self.showHideVBI()
 
 	def checkStreamrelay(self, service):
@@ -1595,7 +1586,7 @@ class SimpleServicelist:
 		return self.services[self.current]
 
 
-class InfoBarEPG:
+class InfoBarEPG(NowNext):
 	""" EPG - Opens an EPG list when the showEPGList action fires """
 
 	def __init__(self):
@@ -1799,9 +1790,10 @@ class InfoBarEPG:
 
 		def openEPG(open, bouquet, bouquets):
 			if open:
+				bouquetChosen = bouquet is not None  # chosen in the bouquet selection: the EPG opens on it, also without the playing service
 				bouquet = bouquet or self.servicelist.getRoot()
 				startRef = self.lastservice if isMoviePlayerInfoBar(self) else self.session.nav.getCurrentlyPlayingServiceOrGroup()
-				self.session.openWithCallback(self.epgClosed, type, self.zapToService, bouquet, startRef, bouquets)
+				self.session.openWithCallback(self.epgClosed, type, self.zapToService, bouquet, startRef, bouquets, bouquetChosen=bouquetChosen)
 
 		bouquets = self.servicelist.getEPGBouquetList()
 		bouquetCount = len(bouquets) if bouquets else 0
@@ -1856,18 +1848,6 @@ class InfoBarEPG:
 	def openSimilarList(self, eventId, refstr):
 		self.session.open(EPGSelectionSimilar, refstr, eventId=eventId)
 
-	def getNowNext(self):
-		epglist = []
-		service = self.session.nav.getCurrentService()
-		info = service and service.info()
-		ptr = info and info.getEvent(0)
-		if ptr:
-			epglist.append(ptr)
-		ptr = info and info.getEvent(1)
-		if ptr:
-			epglist.append(ptr)
-		self.epglist = epglist
-
 	def __evEventInfoChanged(self):
 		if self.is_now_next:
 			self.getNowNext()
@@ -1905,19 +1885,7 @@ class InfoBarEPG:
 		if self.servicelist is None:
 			return
 		ref = self.session.nav.getCurrentlyPlayingServiceOrGroup()
-		self.getNowNext()
-		epglist = self.epglist
-		if not epglist:
-			self.is_now_next = False
-			epg = eEPGCache.getInstance()
-			ptr = ref and ref.valid() and epg.lookupEventTime(ref, -1)
-			if ptr:
-				epglist.append(ptr)
-				ptr = epg.lookupEventTime(ref, ptr.getBeginTime(), +1)
-				if ptr:
-					epglist.append(ptr)
-		else:
-			self.is_now_next = True
+		epglist = self.getNowNextOrEPG(ref)
 		if epglist:
 			def eventViewClosed():
 				self.eventView = None
@@ -1926,14 +1894,6 @@ class InfoBarEPG:
 				self.eventView = self.session.openWithCallback(eventViewClosed, EventViewEPGSelect, epglist[0], ServiceReference(ref), self.eventViewCallback, self.openSingleServiceEPG, self.openMultiServiceEPG, self.openSimilarList)
 			else:
 				self.eventView = self.session.openWithCallback(eventViewClosed, EventViewSimple, epglist[0], ServiceReference(ref))
-
-	def eventViewCallback(self, setEvent, setService, val):  # used for now/next displaying
-		epglist = self.epglist
-		if len(epglist) > 1:
-			tmp = epglist[0]
-			epglist[0] = epglist[1]
-			epglist[1] = tmp
-			setEvent(epglist[0])
 
 
 class InfoBarRdsDecoder:
@@ -2267,13 +2227,9 @@ class InfoBarSeek:
 			self.activity = 0
 			hdd = 0
 		if ospath.exists("/proc/stb/lcd/symbol_hdd"):
-			file = open("/proc/stb/lcd/symbol_hdd", "w")
-			file.write('%d' % int(hdd))
-			file.close()
+			fileWriteLine("/proc/stb/lcd/symbol_hdd", "%d" % int(hdd))
 		if ospath.exists("/proc/stb/lcd/symbol_hddprogress"):
-			file = open("/proc/stb/lcd/symbol_hddprogress", "w")
-			file.write('%d' % int(self.activity))
-			file.close()
+			fileWriteLine("/proc/stb/lcd/symbol_hddprogress", "%d" % int(self.activity))
 
 	def __serviceStarted(self):
 		self.fast_winding_hint_message_showed = False
@@ -2533,12 +2489,8 @@ class InfoBarSeek:
 		seekable = self.getSeek()
 		if seekable is not None:
 			len = seekable.getLength()
-			try:
-				tmp = self.cueGetEndCutPosition()
-				if tmp:
-					len = (False, tmp)
-			except:
-				pass
+			if hasattr(self, "cueGetEndCutPosition") and (tmp := self.cueGetEndCutPosition()):  # needs InfoBarCueSheetSupport
+				len = (False, tmp)
 			pos = seekable.getPlayPosition()
 			speednom = self.seekstate[1] or 1
 			speedden = self.seekstate[2] or 1
@@ -2695,14 +2647,8 @@ class InfoBarTimeshiftState(InfoBarPVRState):
 		self.pvrStateDialog.hide()
 
 	def __timeshiftEventName(self, state):
-		if ospath.exists("%spts_livebuffer_%s.meta" % (config.usage.timeshift_path.value, self.pts_currplaying)):
-			readmetafile = open("%spts_livebuffer_%s.meta" % (config.usage.timeshift_path.value, self.pts_currplaying), "r")
-			servicerefname = readmetafile.readline()[0:-1]  # noqa: F841 servicerefname assigned, not used
-			eventname = readmetafile.readline()[0:-1]
-			readmetafile.close()
-			self.pvrStateDialog["eventname"].setText(eventname)
-		else:
-			self.pvrStateDialog["eventname"].setText("")
+		lines = fileReadLines("%spts_livebuffer_%s.meta" % (config.usage.timeshift_path.value, self.pts_currplaying), default=[])
+		self.pvrStateDialog["eventname"].setText(lines[1] if len(lines) > 1 else "")
 
 
 class InfoBarShowMovies:
@@ -2865,7 +2811,6 @@ class InfoBarExtensions:
 				entry = self.extensionKeys[x]
 				extension = self.extensionsList[entry]
 				if extension[2]():
-					name = str(extension[0]())  # noqa: F841 variable 'name' assigned, not used
 					clist.append((extension[0](), extension))
 					keys.append(x)
 					extensionsList.remove(extension)
@@ -2975,9 +2920,6 @@ class InfoBarExtensions:
 			self.session.open(MessageBox, _("The DreamPlex plugin is not installed!\nPlease install it."), type=MessageBox.TYPE_INFO, timeout=10, simple=True)
 
 
-from Tools.BoundFunction import boundFunction  # noqa: E402
-import inspect  # noqa: E402
-
 # depends on InfoBarExtensions
 
 
@@ -3052,9 +2994,6 @@ class InfoBarPlugins:
 			plugin(session=self.session)
 
 
-from Components.Task import job_manager  # noqa: E402
-
-
 class InfoBarJobman:
 	def __init__(self):
 		self.addExtension(extension=self.getJobList, type=InfoBarExtensions.EXTENSION_LIST)
@@ -3082,14 +3021,9 @@ class InfoBarJobman:
 # depends on InfoBarExtensions
 
 
-from Screens.PiPSetup import PiPSetup  # noqa: E402
-
-
 class InfoBarPiP:
 	def __init__(self):
-		try:
-			self.session.pipshown
-		except:
+		if not hasattr(self.session, "pipshown"):
 			self.session.pipshown = False
 
 		self.lastPiPService = None
@@ -3157,9 +3091,7 @@ class InfoBarPiP:
 				del self.session.pip
 				if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 					print("[InfoBarGenerics] [LCDMiniTV] disable PIP")
-					f = open("/proc/stb/lcd/mode", "w")
-					f.write(config.lcd.minitvmode.value)
-					f.close()
+					fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvmode.value)
 				self.session.pipshown = False
 			if hasattr(self, "ScreenSaverTimerStart"):
 				self.ScreenSaverTimerStart()
@@ -3176,18 +3108,10 @@ class InfoBarPiP:
 					self.session.pip.servicePath = self.servicelist.getCurrentServicePath()
 					if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 						print("[InfoBarGenerics][LCDMiniTV] enable PIP")
-						f = open("/proc/stb/lcd/mode", "w")
-						f.write(config.lcd.minitvpipmode.value)
-						f.close()
-						f = open("/proc/stb/vmpeg/1/dst_width", "w")
-						f.write("0")
-						f.close()
-						f = open("/proc/stb/vmpeg/1/dst_height", "w")
-						f.write("0")
-						f.close()
-						f = open("/proc/stb/vmpeg/1/dst_apply", "w")
-						f.write("1")
-						f.close()
+						fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvpipmode.value)
+						fileWriteLine("/proc/stb/vmpeg/1/dst_width", "0")
+						fileWriteLine("/proc/stb/vmpeg/1/dst_height", "0")
+						fileWriteLine("/proc/stb/vmpeg/1/dst_apply", "1")
 				else:
 					newservice = self.session.nav.getCurrentlyPlayingServiceReference() or self.servicelist.servicelist.getCurrent()
 					if self.session.pip.playService(newservice):
@@ -3195,18 +3119,10 @@ class InfoBarPiP:
 						self.session.pip.servicePath = self.servicelist.getCurrentServicePath()
 						if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 							print("[InfoBarGenerics][LCDMiniTV] enable PIP")
-							f = open("/proc/stb/lcd/mode", "w")
-							f.write(config.lcd.minitvpipmode.value)
-							f.close()
-							f = open("/proc/stb/vmpeg/1/dst_width", "w")
-							f.write("0")
-							f.close()
-							f = open("/proc/stb/vmpeg/1/dst_height", "w")
-							f.write("0")
-							f.close()
-							f = open("/proc/stb/vmpeg/1/dst_apply", "w")
-							f.write("1")
-							f.close()
+							fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvpipmode.value)
+							fileWriteLine("/proc/stb/vmpeg/1/dst_width", "0")
+							fileWriteLine("/proc/stb/vmpeg/1/dst_height", "0")
+							fileWriteLine("/proc/stb/vmpeg/1/dst_apply", "1")
 					else:
 						self.lastPiPService = None
 						self.session.pipshown = False
@@ -3294,7 +3210,7 @@ class InfoBarInstantRecord:
 # Don't crash on errors...the sub-handlers trap and re-raise errors...
 		try:
 			moveServiceFiles(entry.Filename, trash, entry.name, allowCopy=False)
-		except:
+		except Exception:  # already logged by moveServiceFiles()
 			pass
 
 	def stopCurrentRecording(self, entry=-1):
@@ -3344,8 +3260,8 @@ class InfoBarInstantRecord:
 					# note that this is not an eServiceReference object
 					iService = self.session.nav.getCurrentService()
 					event = iService and iService.info().getEvent(0)
-		except:
-			pass
+		except Exception:
+			print_exc()
 
 		info["serviceref"] = service
 		info["event"] = event
@@ -3383,7 +3299,7 @@ class InfoBarInstantRecord:
 		recording = RecordTimerEntry(serviceref, begin, end, info["name"], info["description"], info["eventid"], dirname=preferredInstantRecordPath())
 		recording.dontSave = True
 
-		if event is None or limitEvent is False:
+		if event is None or not limitEvent:
 			recording.autoincrease = True
 			recording.setAutoincreaseEnd()
 
@@ -3432,42 +3348,33 @@ class InfoBarInstantRecord:
 			elif x.dontSave and x.isRunning():
 				list.append((x, False))
 
+		def selectRecording(callback):  # only ask which recording if there is more than one
+			if len(self.recording) == 1:
+				callback(0)
+			else:
+				self.session.openWithCallback(callback, TimerSelection, list)
+
 		self.deleteRecording = False
 		if answer[1] == "changeduration":
-			if len(self.recording) == 1:
-				self.changeDuration(0)
-			else:
-				self.session.openWithCallback(self.changeDuration, TimerSelection, list)
+			selectRecording(self.changeDuration)
 		elif answer[1] == "addrecordingtime":
-			if len(self.recording) == 1:
-				self.addRecordingTime(0)
-			else:
-				self.session.openWithCallback(self.addRecordingTime, TimerSelection, list)
+			selectRecording(self.addRecordingTime)
 		elif answer[1] == "changeendtime":
-			if len(self.recording) == 1:
-				self.setEndtime(0)
-			else:
-				self.session.openWithCallback(self.setEndtime, TimerSelection, list)
+			selectRecording(self.setEndtime)
 		elif answer[1] == "timer":
 			self.session.open(TimerEditList)
 		elif answer[1] == "stop":
-			if len(self.recording) == 1:
-				self.stopCurrentRecording(0)
-			else:
-				self.session.openWithCallback(self.stopCurrentRecording, TimerSelection, list)
+			selectRecording(self.stopCurrentRecording)
 		elif answer[1] == "stopdelete":
 			self.deleteRecording = True
-			if len(self.recording) == 1:
-				self.stopCurrentRecording(0)
-			else:
-				self.session.openWithCallback(self.stopCurrentRecording, TimerSelection, list)
+			selectRecording(self.stopCurrentRecording)
 		elif answer[1] == "stopall":
 			self.stopAllCurrentRecordings(list)
 		elif answer[1] == "stopdeleteall":
 			self.deleteRecording = True
 			self.stopAllCurrentRecordings(list)
 		elif answer[1] in ("indefinitely", "manualduration", "manualendtime", "event"):
-			self.startInstantRecording(limitEvent=answer[1] in ("manualduration", "manualendtime", "event") or False)
+			self.startInstantRecording(limitEvent=answer[1] in ("manualduration", "manualendtime", "event"))
 			if answer[1] == "manualduration":
 				self.changeDuration(len(self.recording) - 1)
 			elif answer[1] == "manualendtime":
@@ -3488,7 +3395,7 @@ class InfoBarInstantRecord:
 			# noinspection PyCallByClass
 			InfoBarTimeshift.saveTimeshiftEventPopup(self)
 
-		elif answer[1].startswith("pts_livebuffer") is True:
+		elif answer[1].startswith("pts_livebuffer"):
 			# print("[InfoBarGenerics]test2")
 			# noinspection PyCallByClass
 			InfoBarTimeshift.SaveTimeshift(self, timeshiftfile=answer[1])
@@ -3706,15 +3613,11 @@ class InfoBarSubserviceSelection:
 	def changeSubservice(self, direction):
 		serviceRef = self.session.nav.getCurrentlyPlayingServiceReference()
 		if serviceRef:
-			subservices = getActiveSubservicesForCurrentChannel(serviceRef.toString())
-			if subservices and len(subservices) > 1 and serviceRef.toString() in [x[1] for x in subservices]:
-				selection = [x[1] for x in subservices].index(serviceRef.toString())
-				selection += direction % len(subservices)
-				try:
-					newservice = eServiceReference(subservices[selection][0])
-				except:
-					newservice = None
-				if newservice and newservice.valid():
+			subservices = [x[1] for x in getActiveSubservicesForCurrentChannel(self.session.nav.getCurrentService())]
+			if len(subservices) > 1 and serviceRef.toString() in subservices:
+				selection = (subservices.index(serviceRef.toString()) + direction) % len(subservices)
+				newservice = eServiceReference(subservices[selection])
+				if newservice.valid():
 					self.playSubservice(newservice)
 
 	def subserviceSelection(self):
@@ -3725,22 +3628,20 @@ class InfoBarSubserviceSelection:
 			if subservices and len(subservices) > 1 and (serviceRef.toString() in [x[1] for x in subservices] or service.subServices()):
 				try:
 					selection = [x[1] for x in subservices].index(serviceRef.toString())
-				except:
+				except ValueError:  # current service is not in the list
 					selection = 0
 
 				self.bouquets = self.servicelist and self.servicelist.getBouquetList()
 				if self.bouquets and len(self.bouquets):
 					keys = ["red", "blue", "", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] + [""] * (len(subservices) - 10)
-					call_func_title = _("Add to favourites")
-					if config.usage.multibouquet.value:
-						call_func_title = _("Add to bouquet")
-						tlist = [(_("Quick zap"), "quickzap", subservices), (call_func_title, "CALLFUNC", self.addSubserviceToBouquetCallback), (ChoiceList.SPACER, "")] + subservices
+					call_func_title = _("Add to bouquet") if config.usage.multibouquet.value else _("Add to favourites")
+					tlist = [(_("Quick zap"), "quickzap", subservices), (call_func_title, "CALLFUNC", self.addSubserviceToBouquetCallback), (ChoiceList.SPACER, "")] + subservices
 					selection += 3
 				else:
 					tlist = [(_("Quick zap"), "quickzap", subservices), (ChoiceList.SPACER, "")] + subservices
 					keys = ["red", "", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] + [""] * (len(subservices) - 10)
 					selection += 2
-				self.session.openWithCallback(self.subserviceSelected, ChoiceBox, title=_("Please select a sub service"), list=tlist, selection=selection, keys=keys, skin_name="SubserviceSelection")
+				self.subserviceChoiceBox = self.session.openWithCallback(self.subserviceSelected, ChoiceBox, title=_("Please select a sub service"), list=tlist, selection=selection, keys=keys, skin_name="SubserviceSelection")
 			else:
 				self.openTimerList()  # no sub services, so take default for Green
 
@@ -3750,21 +3651,17 @@ class InfoBarSubserviceSelection:
 				from Screens.SubservicesQuickzap import SubservicesQuickzap
 				self.session.open(SubservicesQuickzap, service[2])
 			else:
-				try:
-					ref = eServiceReference(service[1])
-				except:
-					ref = None
-				if ref and ref.valid():
+				ref = eServiceReference(service[1])
+				if ref.valid():
 					self["SubserviceQuickzapAction"].setEnabled(True)
 					self.playSubservice(ref)
 
-	def addSubserviceToBouquetCallback(self, service):
+	def addSubserviceToBouquetCallback(self, arg):  # ChoiceBox passes None, so add the highlighted sub service
+		current = self.subserviceChoiceBox["list"].getCurrent()
+		service = current and current[0]
 		if service and len(service) > 1:
-			try:
-				self.selectedSubservice = eServiceReference(service[1])
-			except:
-				self.selectedSubservice = None
-			if self.selectedSubservice is None or not self.selectedSubservice.valid() or self.bouquets is None:
+			self.selectedSubservice = eServiceReference(service[1])
+			if not self.selectedSubservice.valid() or self.bouquets is None:
 				self.bouquets = self.bsel = self.selectedSubservice = None
 				return
 			cnt = len(self.bouquets)
@@ -3947,8 +3844,8 @@ class InfoBarServiceNotifications:
 		# print("[InfoBarGenerics]service end!")
 		try:
 			self.setSeekState(self.SEEK_STATE_PLAY)
-		except:
-			pass
+		except Exception:
+			print_exc()
 
 
 class InfoBarCueSheetSupport:
@@ -4088,7 +3985,7 @@ class InfoBarCueSheetSupport:
 		if not hasattr(self, "resume_point"):
 			Notifications.AddPopup(text=_("Playback information missing\nPlayback aborted to avoid crash\nPlease retry"), type=MessageBox.TYPE_WARNING, timeout=8)
 			return
-		if answer is True and self.resume_point:
+		if answer and self.resume_point:
 			self.doSeek(self.resume_point)
 		self.hideAfterResume()
 
@@ -4411,7 +4308,7 @@ class InfoBarSubtitleSupport:
 		from Screens.AudioSelection import AudioSelection
 		if callable(AudioSelection.fillSubtitleExt):
 			AudioSelection.fillSubtitleExt(subtitlelist)
-		if self.selected_subtitle or subtitlelist and len(subtitlelist) > 0:
+		if self.selected_subtitle or subtitlelist:
 			from Screens.AudioSelection import SubtitleSelection
 			self.session.open(SubtitleSelection, self)
 		else:
@@ -4459,7 +4356,7 @@ class InfoBarSubtitleSupport:
 		from Screens.SubtitleDisplay import HIDE_SCREEN_TYPE_YES, HIDE_SCREEN_TYPE_NO
 		subtitle = self.getCurrentServiceSubtitle()
 		subtitlelist = subtitle and subtitle.getSubtitleList()
-		if subtitlelist is None or len(subtitlelist) == 0:
+		if not subtitlelist:
 			self.subtitle_window.showSubtitles(_("No subtitles available"), HIDE_SCREEN_TYPE_YES)
 		elif self.selected_subtitle:
 			self.toggleenableSubtitle(None)
@@ -4554,16 +4451,12 @@ class InfoBarZoom:
 			zoomval = self.zoomrate
 		# print("[InfoBarGenerics]zoomRate:%s" % self.zoomrate)
 		# print("[InfoBarGenerics]zoomval:%s" % zoomval)
-		file = open("/proc/stb/vmpeg/0/zoomrate", "w")
-		file.write('%d' % int(zoomval))
-		file.close()
+		fileWriteLine("/proc/stb/vmpeg/0/zoomrate", "%d" % zoomval)
 
 	def ZoomOff(self):
 		self.zoomrate = 0
 		self.zoomin = 1
-		f = open("/proc/stb/vmpeg/0/zoomrate", "w")
-		f.write(str(0))
-		f.close()
+		fileWriteLine("/proc/stb/vmpeg/0/zoomrate", "0")
 
 
 class InfoBarHdmi:

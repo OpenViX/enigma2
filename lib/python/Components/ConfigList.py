@@ -9,7 +9,7 @@ from Components.Sources.Boolean import Boolean
 from Components.Sources.StaticText import StaticText
 from Screens.ChoiceBox import ChoiceBox
 from Screens.MessageBox import MessageBox
-from Screens.Standby import QUIT_RESTART, TryQuitMainloop
+from Screens.Standby import QUIT_REBOOT, QUIT_RESTART, TryQuitMainloop
 from Screens.VirtualKeyBoard import VirtualKeyBoard
 
 
@@ -446,14 +446,25 @@ class ConfigListScreen:
 	def keySave(self):
 		for notifier in self.onSave:
 			notifier()
-		if self.saveAll():
-			self.session.openWithCallback(self.restartConfirm, MessageBox, self.restartMsg, default=True, type=MessageBox.TYPE_YESNO)
+		# A config element can say that its pending change needs a full reboot rather
+		# than a GUI restart: element.needsReboot(element) returns True for that change.
+		reboot = any(len(item) > 1 and item[1].isChanged() and callable(getattr(item[1], "needsReboot", None)) and item[1].needsReboot(item[1]) for item in set(self["config"].list + self.manipulatedItems))
+		if self.saveAll() or reboot:
+			if reboot:
+				self.session.openWithCallback(self.rebootConfirm, MessageBox, _("A full reboot is needed for this change. Reboot now?"), default=True, type=MessageBox.TYPE_YESNO)
+			else:
+				self.session.openWithCallback(self.restartConfirm, MessageBox, self.restartMsg, default=True, type=MessageBox.TYPE_YESNO)
 		else:
 			self.close()
 
 	def restartConfirm(self, result):
 		if result:
 			self.session.open(TryQuitMainloop, retvalue=QUIT_RESTART)
+			self.close()
+
+	def rebootConfirm(self, result):
+		if result:
+			self.session.open(TryQuitMainloop, retvalue=QUIT_REBOOT)
 			self.close()
 
 	def saveAll(self):

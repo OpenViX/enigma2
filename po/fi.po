@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-08 13:18+0200\n"
-"PO-Revision-Date: 2026-11-08 18:32+0200\n"
+"POT-Creation-Date: 2026-12-02 12:13+0200\n"
+"PO-Revision-Date: 2026-12-02 19:19+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -1460,6 +1460,12 @@ msgstr ""
 "Asetustiedostoa (%s) on muokattu asennuksen jälkeen.\n"
 "Haluatko säilyttää oman versiosi?"
 
+msgid "A control word arrived too late, playback cannot be delayed further"
+msgstr "Ohjaussana saapui liian myöhään, toistoa ei voida viivästyttää enää"
+
+msgid "A control word arrived too late, playback is now delayed further"
+msgstr "Ohjaussana saapui liian myöhään, toisto viivästyy nyt entisestään"
+
 #, python-format
 msgid ""
 "A finished powertimer wants to reboot your %s %s.\n"
@@ -1509,6 +1515,9 @@ msgstr ""
 
 msgid "A full image backup can be created at any time."
 msgstr "Koko imagen varmuuskopiointi voidaan luoda milloin tahansa."
+
+msgid "A full reboot is needed for this change. Reboot now?"
+msgstr "Tämä muutos edellyttää järjestelmän täydellistä uudelleenkäynnistystä. Käynnistetäänkö järjestelmä uudelleen nyt?"
 
 msgid "A highlight on the remote control image shows which button the help refers to. If more than one button performs the indicated function, more than one highlight will be shown. Text below the list indicates whether the function is for a long press of the button(s)."
 msgstr "Korostus kaukosäätimen kuvassa näyttää mihin ohje viittaa. Jos useampi näppäin suorittaa korostetun toiminnon, niin usempi korostus näytetään. Teksti kuvan alla näyttää tarvitaanko näppäimen/näppäinten pitkä painallus."
@@ -3097,6 +3106,9 @@ msgstr "CPU:\t%s %s %s\n"
 msgid "CVBS"
 msgstr "Komposiitti (CVBS)"
 
+msgid "CW Delay Compensation *"
+msgstr "CW-viiveen kompensointi *"
+
 msgid "CaID: "
 msgstr "CaID: "
 
@@ -3798,6 +3810,9 @@ msgstr "Comoros"
 
 msgid "Comparing against backup..."
 msgstr "Vertaillaan varmuuskopioon..."
+
+msgid "Compensates for descrambling keys (CW) that arrive too late by delaying playback. 'Automatic' starts at a tenth of a second and raises the delay when a key came too late, up to five seconds. A fixed value delays every channel switch by that much instead. *Restart E2 for changes to take effect."
+msgstr "Kompensoi liian myöhään saapuvia purkuavaimia (CW) viivästyttämällä toistoa. ”Automaattinen”-asetus aloittaa kymmenesosasekunnin viiveellä ja kasvattaa viivettä, jos avain saapuu liian myöhään – enintään viiteen sekuntiin saakka. Kiinteä arvo puolestaan ​​viivästyttää jokaista kanavanvaihtoa kyseisen ajan verran. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
 
 msgid "Complete"
 msgstr "Täysi"
@@ -4840,11 +4855,11 @@ msgstr "Debug+ lokit"
 msgid "Decoder Release Strategy *"
 msgstr "Dekooderin vapautusstrategia *"
 
+msgid "Decoder Start Delay *"
+msgstr "Dekooderin käynnistysviive *"
+
 msgid "Decoder Start Timeout *"
 msgstr "Dekooderin käynnistyksen aikakatkaisu *"
-
-msgid "Decoder playback buffer *"
-msgstr "Dekooderin toistopuskuri *"
 
 msgid "Decrement end time"
 msgstr "Vähennä loppuaikaa"
@@ -5058,6 +5073,9 @@ msgstr "Pura vastaanotettavat http-streamit"
 
 msgid "Descramble sending http streams"
 msgstr "Pura lähetettävät http-streamit"
+
+msgid "Descrambling of CSA-ALT services by the dmxcsa kernel module. Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. Enabling DmxCSA needs a full reboot; disabling it needs a restart of E2."
+msgstr "CSA-ALT-palveluiden dekoodaus dmxcsa-ytimen moduulin avulla. Vain joko SoftCSA tai DmxCSA voidaan ottaa käyttöön: toisen käyttöönotto poistaa toisen käytöstä. DmxCSA:n käyttöönotto vaatii täydellisen uudelleenkäynnistyksen; sen käytöstä poistaminen vaatii E2:n uudelleenkäynnistyksen."
 
 msgid "Description"
 msgstr "Kuvaus"
@@ -5819,6 +5837,9 @@ msgstr "Aut.käynnistys käyttöön"
 msgid "Enable Bluetooth Audio"
 msgstr "Ota Bluetooth-ääni käyttöön"
 
+msgid "Enable DmxCSA *"
+msgstr "Ota DmxCSA käyttöön *"
+
 msgid "Enable EIT EPG"
 msgstr "Ota käyttöön EIT EPG"
 
@@ -5942,9 +5963,6 @@ msgstr "Käynnistys päälle"
 
 msgid "Enable teletext caching"
 msgstr "Ota käyttöön teksti-tv:n välimuisti"
-
-msgid "Enable the software implementation of the DVB Common Scrambling Algorithm, used when needed, to descramble transport stream packets."
-msgstr "Ota käyttöön DVB Common Scrambling Algorithmin ohjelmistototeutus, jota käytetään tarvittaessa Transport Stream -pakettien salauksen purkamiseen."
 
 msgid "Enable this setting if your aerial system needs power"
 msgstr "Salli tämä asetus, jos antennijärjestelmäsi tarvitsee virtaa"
@@ -7742,6 +7760,15 @@ msgstr "Jos asetettu vakioksi, numeronäppäimet sivu ylös/alas/vasemmalle/oike
 msgid "If set to 'yes' channels without EPG will not be shown."
 msgstr "'Kyllä' valinnalla kanavia ilman EPG:tä ei näytetä."
 
+msgid "If set to 'yes' it will show the 'PO' packages in browser."
+msgstr "'Kyllä' valinnalla näytetään 'PO'-ohjelmapaketit lisäosissa."
+
+msgid "If set to 'yes' it will show the 'SRC' packages in browser."
+msgstr "'Kyllä' valinnalla näytetään 'SRC'-ohjelmapaketit lisäosissa."
+
+msgid "If set to 'yes' it will show the kernel module packages in browser."
+msgstr "'Kyllä' valinnalla näytetään ydinmoduulipaketit lisäosissa."
+
 msgid "If set to 'yes' shows a small TV screen in the EPG."
 msgstr "'Kyllä' valinnalla näytetään pieni TV-kuva EPG:ssä."
 
@@ -7767,16 +7794,16 @@ msgid "If set to 'yes' the same commands will be sent to the TV for deep standby
 msgstr "'Kyllä' valinnalla samat komennot lähetetään TV:lle virransäästötilasta kuin lähetetään tavallisesta valmiustilasta."
 
 msgid "If set to 'yes' you can preview channels in the EPG list."
-msgstr "EPG-listauksessa kanavien esikatselu."
+msgstr "'Kyllä' valinnalla voit esikatsella kanavia EPG-listassa."
 
 msgid "If set to 'yes' you can preview channels in the channel list. Press 'OK' to preview the selected channel, press a 2nd 'OK' to exit and zap to that channel, pressing 'EXIT' to return to the channel you started at."
-msgstr "Jos valinta on 'kyllä' voit esikatsella kanavia kanavalistassa. Esikatsele valittua kanavaa painamalla 'OK', toinen 'OK' painallus vaihtaa kanavalle ja sulkee listan, EXIT palaa takaisin kanavalle jota aiemmin katselit."
+msgstr "'Kyllä' valinnalla voit esikatsella kanavia kanavalistassa. Esikatsele valittua kanavaa painamalla 'OK', toinen 'OK' painallus vaihtaa kanavalle ja sulkee listan, EXIT palaa takaisin kanavalle jota aiemmin katselit."
 
 msgid "If set to 'yes', allows you to use the seekbar to jump to a point within the event."
 msgstr "'Kyllä' valinnalla voit käyttää hakupalkkia hypätäksesi tiettyyn kohtaan tallenteessa."
 
 msgid "If set to 'yes', allows you to use timeshift with alternative audio plugins."
-msgstr "'Kyllä' valittuna sallii käyttää ajansiirtoa vaihtoehtoisilla audio-lisäosilla."
+msgstr "'Kyllä' valinnalla voit käyttää ajansiirtoa vaihtoehtoisilla audio-lisäosilla."
 
 msgid "If set to 'yes', the infobar will be displayed when Fast Forwarding or Rewinding during media playback."
 msgstr "'Kyllä' valinnalla tietopalkki näytetään median toistossa pikakelausten aikana."
@@ -8577,6 +8604,10 @@ msgstr "Letterbox"
 msgid "Letterbox zoom"
 msgstr "Letterbox suurennus"
 
+#, python-format
+msgid "Libdvbcsa version:\t%s\n"
+msgstr "Libdvbcsa-versio:\t%s\n"
+
 msgid "Liberia"
 msgstr "Liberia"
 
@@ -9024,8 +9055,8 @@ msgstr "Säilytettävien varmuuskopioiden maksimimäärä. Vanhat varmuuskopiot 
 msgid "Maximum number of days"
 msgstr "Maksimi päivien lukumäärä"
 
-msgid "Maximum time to wait for the incoming data and descrambling keys (CW) before starting decoder. Usually both arrive much faster and this is only for special cases. *Restart E2 for changes to take effect."
-msgstr "Enimmäisaika, jonka voi odottaa saapuvia tietoja ja dekoodausavaimia (CW) ennen dekooderin käynnistämistä. Yleensä molemmat saapuvat paljon nopeammin, ja tämä koskee vain erityistapauksia. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
+msgid "Maximum time to wait for the first descrambling key (CW) before starting the decoder. 'Disabled' starts the decoder immediately without waiting. Useful for boxes where waiting causes unnecessary delay. *Restart E2 for changes to take effect."
+msgstr "Enimmäisaika, joka odotetaan ensimmäistä salauksenpurkuavainta (CW) ennen dekooderin käynnistämistä. 'Pois käytöstä' käynnistää dekooderin välittömästi odottamatta. Hyödyllinen laitteissa, joissa odottaminen aiheuttaa tarpeetonta viivettä. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
 
 msgid "Maximum total space used (MB)"
 msgstr "Maksimi tilankäyttö (MB)"
@@ -9808,6 +9839,9 @@ msgstr "Ei"
 msgid "No (supported) DVDROM found!"
 msgstr "DVDROM-asemaa ei löytynyt!"
 
+msgid "No -check dmxcsa installation and Oscam status"
+msgstr "Ei -tarkista dmxcsa:n asennus ja Oscamin tila"
+
 msgid "No Category"
 msgstr "Ei kategoriaa"
 
@@ -10307,6 +10341,9 @@ msgstr "Avaa 'Asenna lisäosia' -näyttö"
 
 msgid "Open 'Remove Plugins' screen"
 msgstr "Avaa 'Poista lisäosia' -näyttö"
+
+msgid "Open PluginBrowser setup screen"
+msgstr "Avaa Lisäosa-selaimen asetukset"
 
 msgid "Open RDS/RASS screen"
 msgstr "Avaa RDS/RASS näyttö"
@@ -11166,6 +11203,9 @@ msgstr "Lisäosa-selaimen toiminnot"
 
 msgid "Plugin browser"
 msgstr "Lisäosien valinta"
+
+msgid "Plugin browser settings"
+msgstr "Lisäosa-selaimen asetukset"
 
 msgid "Plugin install"
 msgstr "Lisäosan asentaminen"
@@ -12636,6 +12676,9 @@ msgstr "SWAP-tiedoston hallinnointi"
 msgid "SWAP name:"
 msgstr "SWAP-nimi:"
 
+msgid "SWAP partition enabled at startup"
+msgstr "SWAP-osio otettu käyttöön käynnistyksen yhteydessä"
+
 msgid "SWAP size:"
 msgstr "SWAP-koko:"
 
@@ -13808,6 +13851,9 @@ msgstr "Asetukset, tiedot ja lisää toimintoja"
 msgid "Setup"
 msgstr "Asetukset"
 
+msgid "Setup Actions"
+msgstr "Asetustoiminnot"
+
 msgid "Setup how to control the channel changing."
 msgstr "Määritä kanavanvaihdon toiminta."
 
@@ -13874,6 +13920,9 @@ msgstr "Näytä CCcam Info laajennusvalikossa?"
 
 msgid "Show CI messages"
 msgstr "Näytä CI:n ilmoitukset"
+
+msgid "Show CW notifications"
+msgstr "Näytä CW-ilmoitukset"
 
 msgid "Show Clients"
 msgstr "Näytä asiakkaat"
@@ -14073,6 +14122,9 @@ msgstr "Näytä tietopalkki kelauksien/hyppyjen aikana"
 msgid "Show job tasks in extensions"
 msgstr "Näytä tehtävät (job tasks) laajennusvalikossa"
 
+msgid "Show kernel modules"
+msgstr "Näytä ydinmoduulit"
+
 msgid "Show list of similar programs"
 msgstr "Näytä lista samankaltaisista ohjelmista"
 
@@ -14172,6 +14224,9 @@ msgstr "Näytä yhden kanavan ohjelmaopas"
 msgid "Show single epg for current channel"
 msgstr "Näytä nykyisen kanavan ohjelmatiedot"
 
+msgid "Show source packages"
+msgstr "Näytä lähdekoodipaketit"
+
 msgid "Show status icons in movie list"
 msgstr "Näytä tilakuvakkeet tallenneluettelossa"
 
@@ -14226,6 +14281,9 @@ msgstr "Näytä jäljellä oleva/kulunut aika *"
 msgid "Show timer list"
 msgstr "Näytä ajastusluettelo"
 
+msgid "Show translation packages"
+msgstr "Näytä käännöspaketit"
+
 msgid "Show transponder info"
 msgstr "Näytä transponderin tietoja"
 
@@ -14249,6 +14307,9 @@ msgstr "Näytä/Piilota tietopalkki"
 
 msgid "Showbiz"
 msgstr "Viihdeala"
+
+msgid "Shows a short message on screen when a descrambling key (CW) arrives too late or does not open the channel. The details are always written to the debug log."
+msgstr "Näyttää näytöllä lyhyen viestin, kun purkuavain (CW) saapuu liian myöhään tai ei avaa kanavaa. Tiedot kirjataan aina vianmäärityslokiin."
 
 msgid "Shows live tv or informations on LCD."
 msgstr "Näyttää tv:n tai tiedot etupaneelissa."
@@ -14550,8 +14611,8 @@ msgstr "Yhteiskunta"
 msgid "Society & Culture"
 msgstr "Yhteiskunta & Kulttuuri"
 
-msgid "SoftCSA Settings"
-msgstr "SoftCSA-asetukset"
+msgid "SoftCSA / DmxCSA Settings"
+msgstr "SoftCSA / DmxCSA-asetukset"
 
 msgid "Softcam Actions"
 msgstr "Softcam-asetukset"
@@ -14592,9 +14653,12 @@ msgstr "Softcam komentosarja, valitse cam-komentosarja"
 msgid "Software Update"
 msgstr "Ohjelmiston päivitys"
 
+msgid "Software descrambling of CSA-ALT services by enigma2 (libdvbcsa). Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. *Restart E2 for changes to take effect."
+msgstr "CSA-ALT-palveluiden ohjelmistopohjainen purku Enigma2:ssa (libdvbcsa). Vain joko SoftCSA tai DmxCSA voi olla käytössä; toisen aktivointi poistaa toisen käytöstä. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
+
 #, python-format
-msgid "Software descrambling version:\t%s %s\n"
-msgstr "Ohjelmiston salauksen purkuversio:\t%s %s\n"
+msgid "Software descrambling:\t%s\n"
+msgstr "Ohjelmistopohjainen purku:\t%s\n"
 
 msgid "Software update"
 msgstr "Ohjelmiston päivitys"
@@ -15349,7 +15413,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 08.11.2026 ---\n"
+"--- 02.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -15629,6 +15693,9 @@ msgstr "Herätyskomento valmiustilasta lähetetään useita kertoja."
 
 msgid "The commit log cannot be retrieved at the moment - please try again later.\n"
 msgstr "Lokia ei voi nyt noutaa, ole hyvä ja yritä myöhemmin uudelleen.\n"
+
+msgid "The control word received does not open this channel"
+msgstr "Vastaanotettu ohjaussana ei avaa tätä kanavaa."
 
 msgid "The current update may be unstable."
 msgstr "Nykyinen päivitys voi olla epästabiili."

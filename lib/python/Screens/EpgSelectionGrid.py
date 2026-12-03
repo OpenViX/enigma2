@@ -16,10 +16,10 @@ from Screens.UserDefinedButtons import UserDefinedButtons
 
 
 class EPGSelectionGrid(EPGSelectionBase, EPGBouquetSelection, EPGServiceNumberSelection, EPGServiceZap, UserDefinedButtons):
-	def __init__(self, session, zapFunc, startBouquet, startRef, bouquets, timeFocus=None, isInfobar=False):
+	def __init__(self, session, zapFunc, startBouquet, startRef, bouquets, timeFocus=None, isInfobar=False, bouquetChosen=False):
 		self.epgConfig = config.epgselection.infobar if isInfobar else config.epgselection.grid
 		UserDefinedButtons.__init__(self, self.epgConfig, epgActions, infoActions, okActions, recActions, channelDownActions, channelUpActions)
-		EPGSelectionBase.__init__(self, session, self.epgConfig, startBouquet, startRef, bouquets)
+		EPGSelectionBase.__init__(self, session, self.epgConfig, startBouquet, startRef, bouquets, bouquetChosen)
 		EPGServiceNumberSelection.__init__(self)
 		EPGServiceZap.__init__(self, zapFunc)
 

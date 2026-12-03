@@ -2,6 +2,7 @@
 #include <lib/components/file_eraser.h>
 #include <lib/dvb/decoder.h>
 #include <lib/dvb/csasession.h>
+#include <lib/dvb/csaengine.h>
 #include <lib/service/servicedvbsoftdecoder.h>
 #include <lib/base/nconfig.h>
 
@@ -571,6 +572,10 @@ void eDVBServiceFCCPlay::setupSpeculativeDescrambling()
 
 	// Only for Live-TV, not for PVR, streams
 	if (m_is_pvr || m_is_stream)
+		return;
+
+	// SoftCSA disabled (or DmxCSA enabled) or libdvbcsa missing -> skip all setup, as the base class does
+	if (!eDVBCSAEngine::isAvailable())
 		return;
 
 	eDebug("[eDVBServiceFCCPlay] Encrypted channel, creating CSA session for FCC");
