@@ -2197,6 +2197,7 @@ class ChannelSelectionBase(Screen, HelpableScreen):
 
 
 HISTORYSIZE = 20
+ageRatingRe = re.compile(r"\s*\(?\b(?:18|16|12|7|6|0)\+\)?")  # (18+), 16+ ... as a word of its own, not the end of 100+
 
 # config for lastservice
 config.tv = ConfigSubsection()
@@ -3217,7 +3218,7 @@ class HistoryZapSelector(Screen, HelpableScreen):
 					if eventName is None:
 						eventName = ""
 					else:
-						eventName = eventName.replace('(18+)', '').replace('18+', '').replace('(16+)', '').replace('16+', '').replace('(12+)', '').replace('12+', '').replace('(7+)', '').replace('7+', '').replace('(6+)', '').replace('6+', '').replace('(0+)', '').replace('0+', '')
+						eventName = ageRatingRe.sub("", eventName).strip()
 					# if config.plugins.SetupZapSelector.event.value == "2":
 					descriptionName = event.getShortDescription()
 					if descriptionName is None or descriptionName == "":
