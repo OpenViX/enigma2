@@ -2253,6 +2253,7 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 		self.onZapping = []
 
 	def __onClose(self):
+		config.usage.multibouquet.removeNotifier(self.multibouquet_config_changed)
 		# clear the instance value so the skin reloader works correctly
 		if type(self) is ChannelSelection:
 			ChannelSelection.instance = None
