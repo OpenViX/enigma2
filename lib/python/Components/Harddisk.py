@@ -413,8 +413,9 @@ class Harddisk:
 			dev = self.mount_device
 		else:
 			dev = self.partitionPath("1")  # Otherwise, assume there is one partition.
+		partType = None
 		for parts in getProcMounts():
-			if realpath(parts[0]).startswith(dev):
+			if realpath(parts[0]) == realpath(dev):
 				partType = parts[2]
 		if partType not in ("ext3", "ext4", "vfat", "nfs"):
 			partType = "ext4"
