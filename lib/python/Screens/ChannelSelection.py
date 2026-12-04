@@ -3047,6 +3047,7 @@ class ChannelSelectionRadio(ChannelSelectionEdit, ChannelSelectionBase, ChannelS
 		tmp = [x for x in config.radio.lastroot.value.split(';') if x != '']
 		current = [x.toString() for x in self.servicePath]
 		if tmp != current or self.rootChanged:
+			del self.servicePathRadio[:]
 			cnt = 0
 			for i in tmp:
 				self.servicePathRadio.append(eServiceReference(i))
