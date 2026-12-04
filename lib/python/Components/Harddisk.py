@@ -137,6 +137,21 @@ def getProcMountsNew():
 	return result
 
 
+def fstabMountPoint(device):  # the mount point of a device in fstab, also for UUID=, LABEL= etc.
+	device = realpath(device)
+	for line in fileReadLines("/etc/fstab", default=[]):
+		parts = line.split()
+		if len(parts) < 2 or parts[0].startswith("#"):
+			continue
+		spec = parts[0]
+		if "=" in spec:  # UUID=, LABEL=, PARTUUID=, PARTLABEL=
+			key, value = spec.split("=", 1)
+			spec = join("/dev/disk", f"by-{key.lower()}", value)
+		if realpath(spec) == device:
+			return parts[1].replace("\\040", " ")
+	return None
+
+
 def findMountPoint(path):
 	'Example: findMountPoint("/media/hdd/some/file") returns "/media/hdd"'
 	path = abspath(path)
@@ -371,16 +386,10 @@ class Harddisk:
 		else:
 			dev = self.mount_device  # If previously mounted, use the same spot.
 			print("[Harddisk][mount] mounting2: not in fstab", dev)
-		try:
-			with open("/etc/fstab", "r") as fd:
-				for line in fd.readlines():
-					parts = line.strip().split(" ")
-					fspath = realpath(parts[0])
-					if fspath == dev:
-						print("[Harddisk] mounting3:dev, fspath", dev, "   ", fspath)
-						return runCommand(f"mount -t auto {fspath}")
-		except (IOError, OSError):
-			return -1
+		mountPoint = fstabMountPoint(dev)
+		if mountPoint:
+			print("[Harddisk] mounting3:dev, mountPoint", dev, "   ", mountPoint)
+			return runCommand(f"mount '{mountPoint}'")
 		print("[Harddisk][mount] mounting4: not in fstab", dev)
 		exitCode = runCommand(f"hdparm -z {self.disk_path}")  # Device is not in fstab. We can let udev do the job, re-read the partition table.
 		sleep(3)  # Give udev some time to make the mount, which it will do asynchronously.
@@ -598,18 +607,12 @@ class MountTask(LoggingTask):
 		else:
 			dev = self.hdd.mount_device  # If previously mounted, use the same spot.
 			print("[Harddisk][MountTask][prepare] mounting2: not in fstab", dev)
-		try:
-			with open("/etc/fstab", "r") as fd:
-				for line in fd.readlines():
-					parts = line.strip().split(" ")
-					fspath = realpath(parts[0])
-					print("[Harddisk][MountTask][prepare] mounting3:dev, fspath", dev, "   ", fspath)
-					if fspath == dev:
-						self.setCmdline(f"mount -t auto {fspath}")
-						self.postconditions.append(ReturncodePostcondition())
-						return
-		except (IOError, OSError) as err:
-			print("[Harddisk][prepa MountTask - Error: Failed to read '/etc/fstab' file:", err)
+		mountPoint = fstabMountPoint(dev)
+		if mountPoint:
+			print("[Harddisk][MountTask][prepare] mounting3:dev, mountPoint", dev, "   ", mountPoint)
+			self.setCmdline(f"mount '{mountPoint}'")
+			self.postconditions.append(ReturncodePostcondition())
+			return
 		# Device is not in fstab.
 		# We can let udev do the job, re-read the partition table.
 		# Sorry for the sleep 2 hack...
