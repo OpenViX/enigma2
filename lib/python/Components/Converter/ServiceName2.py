@@ -602,7 +602,7 @@ class ServiceName2(Converter):
 		name = ref and (info.getName(ref) or 'N/A') or (info.getName() or 'N/A')
 		if self.ref:
 			name += " (alter)"
-		return name.replace('\xc2\x86', '').replace('\xc2\x87', '')
+		return name.replace('\x86', '').replace('\x87', '')
 
 	def numberText(self, info, ref, refstr):
 		try:

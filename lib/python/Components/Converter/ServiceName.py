@@ -169,7 +169,7 @@ class ServiceName(Converter):
 			if not ref:
 				name = info.getName()
 
-		return name.replace('\xc2\x86', '').replace('\xc2\x87', '').replace('_', ' ')
+		return name.replace('\x86', '').replace('\x87', '').replace('_', ' ')
 
 	def getNumber(self):
 		numservice = hasattr(self.source, "serviceref") and self.source.serviceref
