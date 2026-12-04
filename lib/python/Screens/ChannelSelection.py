@@ -54,7 +54,7 @@ import Tools.Transponder
 try:
 	from Plugins.SystemPlugins.PiPServiceRelation.plugin import getRelationDict
 	plugin_PiPServiceRelation_installed = True
-except:
+except ImportError:
 	plugin_PiPServiceRelation_installed = False
 
 profile("ChannelSelection.py after imports")
@@ -899,7 +899,7 @@ class SelectionEventInfo:
 		try:
 			service.newService(cur)
 			self["Event"].newEvent(service.event)
-		except:
+		except Exception:
 			pass
 
 
@@ -2414,7 +2414,7 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 		ref = self.getCurrentSelection()
 		try:
 			doClose = not config.usage.servicelistpreview_mode.value or ref == self.session.nav.getCurrentlyPlayingServiceOrGroup()
-		except:
+		except Exception:
 			doClose = False
 
 		if self.startServiceRef is None and not doClose:
