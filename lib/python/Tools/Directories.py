@@ -320,11 +320,7 @@ def comparePaths(leftPath, rightPath):
 	if rightPath.endswith(sep):
 		rightPath = rightPath[:-1]
 	left = leftPath.split(sep)
-	right = rightPath.split(sep)
-	for segment in range(len(left)):
-		if left[segment] != right[segment]:
-			return False
-	return True
+	return rightPath.split(sep)[:len(left)] == left
 
 
 def bestRecordingLocation(candidates):
