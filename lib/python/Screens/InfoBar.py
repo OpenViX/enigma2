@@ -483,7 +483,7 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 					self.leavePlayerConfirmed([True, "loop"])
 				else:
 					self.leavePlayerConfirmed([True, "quit"])
-		elif answer in "repeatcurrent":
+		elif answer == "repeatcurrent":
 			(next_service, item, length) = self.getPlaylistServiceInfo(self.cur_service)
 			if config.usage.next_movie_msg.value and length:  # only when playing a playlist
 				self.displayPlayedName(self.cur_service, item, length)
