@@ -378,15 +378,13 @@ class Harddisk:
 					fspath = realpath(parts[0])
 					if fspath == dev:
 						print("[Harddisk] mounting3:dev, fspath", dev, "   ", fspath)
-						exitCode = runCommand(f"mount -t auto {fspath}")
-						return exitCode >> 8
+						return runCommand(f"mount -t auto {fspath}")
 		except (IOError, OSError):
 			return -1
 		print("[Harddisk][mount] mounting4: not in fstab", dev)
-		exitCode = -1  # Device is not in fstab.
-		exitCode = runCommand(f"hdparm -z {self.disk_path}")  # We can let udev do the job, re-read the partition table.
+		exitCode = runCommand(f"hdparm -z {self.disk_path}")  # Device is not in fstab. We can let udev do the job, re-read the partition table.
 		sleep(3)  # Give udev some time to make the mount, which it will do asynchronously.
-		return exitCode >> 8
+		return exitCode
 
 	def killPartitionTable(self):
 		zero = 512 * b"\0"
