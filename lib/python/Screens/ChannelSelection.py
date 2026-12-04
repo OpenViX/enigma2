@@ -1206,7 +1206,7 @@ class ChannelSelectionEdit:
 				else:
 					print("[ChannelSelection] get mutable list for new created alternatives failed")
 			else:
-				print("[ChannelSelection] add", str, "to", cur_root.getServiceName(), "failed")
+				print("[ChannelSelection] add", new_ref.ref.toString(), "to", cur_root.getServiceName(), "failed")
 		else:
 			print("[ChannelSelection] bouquetlist is not editable")
 
@@ -1242,7 +1242,7 @@ class ChannelSelectionEdit:
 					self.servicelist.addService(new_bouquet_ref)
 					self.servicelist.resetRoot()
 			else:
-				print("[ChannelSelection] add", str, "to bouquets failed")
+				print("[ChannelSelection] add", new_bouquet_ref.toString(), "to bouquets failed")
 		else:
 			print("[ChannelSelection] bouquetlist is not editable")
 
