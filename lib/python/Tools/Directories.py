@@ -242,6 +242,8 @@ def resolveFilename(scope, base="", path_prefix=None):
 	else:
 		path, flags = defaultPaths[scope]
 		path = pathJoin(path, base)
+	if path is None:  # SCOPE_PLUGIN_ABSOLUTE or SCOPE_PLUGIN_RELATIVE not called from a plugin
+		return None
 	path = pathNormpath(path)
 	if pathIsdir(path) and not path.endswith(sep):  # If the path is a directory then ensure that it ends with a "/".
 		path = "%s%s" % (path, sep)
