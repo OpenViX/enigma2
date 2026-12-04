@@ -729,7 +729,7 @@ class HarddiskManager:
 			except Exception:
 				continue
 		if devices:
-			devices.sort(key=lambda x: (x["SORT"], x["ID_PART_ENTRY_SIZE"]))
+			devices.sort(key=lambda x: (x["SORT"], int(x.get("ID_PART_ENTRY_SIZE") or 0)))
 			mounts = getProcMounts()
 			devmounts = [x[0] for x in mounts]
 			mounts = [x[1] for x in mounts if x[1].startswith("/media/")]
@@ -738,7 +738,7 @@ class HarddiskManager:
 			possibleMountPoints = [f"/media/{x}" for x in ("usb8", "usb7", "usb6", "usb5", "usb4", "usb3", "usb2", "usb", "data", "hdd") if f"/media/{x}" not in mounts and not (x == "hdd" and fstabReservesMediaHDD)]
 
 			for device in devices:
-				if device["DEVNAME"] not in devmounts or "/media/hdd" in possibleMountPoints:
+				if device.get("ID_FS_UUID") and possibleMountPoints and (device["DEVNAME"] not in devmounts or "/media/hdd" in possibleMountPoints):
 					device["MOUNT"] = possibleMountPoints.pop()
 
 			knownDevices = fileReadLines("/etc/udev/known_devices", default=[])
@@ -746,6 +746,9 @@ class HarddiskManager:
 			for device in devices:
 				ID_FS_UUID = device.get("ID_FS_UUID")
 				DEVNAME = device.get("DEVNAME")
+				if not ID_FS_UUID:
+					print(f"[Harddisk] Add hotplug device: {DEVNAME} ignored because it has no file system")
+					continue
 				if [x for x in newFstab if DEVNAME in x]:
 					print(f"[Harddisk] Add hotplug device: {DEVNAME} ignored because device is already in fstab")
 					continue
