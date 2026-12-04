@@ -389,7 +389,7 @@ class Harddisk:
 		mountPoint = fstabMountPoint(dev)
 		if mountPoint:
 			print("[Harddisk] mounting3:dev, mountPoint", dev, "   ", mountPoint)
-			return runCommand(f"mount '{mountPoint}'")
+			return runCommand(f"mkdir -p '{mountPoint}' && mount '{mountPoint}'")
 		print("[Harddisk][mount] mounting4: not in fstab", dev)
 		exitCode = runCommand(f"hdparm -z {self.disk_path}")  # Device is not in fstab. We can let udev do the job, re-read the partition table.
 		sleep(3)  # Give udev some time to make the mount, which it will do asynchronously.
@@ -610,7 +610,7 @@ class MountTask(LoggingTask):
 		mountPoint = fstabMountPoint(dev)
 		if mountPoint:
 			print("[Harddisk][MountTask][prepare] mounting3:dev, mountPoint", dev, "   ", mountPoint)
-			self.setCmdline(f"mount '{mountPoint}'")
+			self.setCmdline(f"mkdir -p '{mountPoint}' && mount '{mountPoint}'")  # UnmountTask removed the mount point
 			self.postconditions.append(ReturncodePostcondition())
 			return
 		# Device is not in fstab.
