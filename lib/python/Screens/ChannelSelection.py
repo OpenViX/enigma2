@@ -2270,6 +2270,7 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 		self.lastChannelRootTimer.callback.append(self.__onCreate)
 		self.lastChannelRootTimer.start(100, True)
 		self.pipzaptimer = eTimer()
+		self.pipzaptimer.callback.append(self.hidePipzapMessage)
 		self.onClose.append(self.__onClose)
 		self.onZapping = []
 
@@ -2489,14 +2490,11 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 	def showPipzapMessage(self):
 		time = int(config.usage.infobar_timeout.value)
 		if time:
-			self.pipzaptimer.callback.append(self.hidePipzapMessage)
 			self.pipzaptimer.startLongTimer(time)
 		self.session.pip.active()
 
 	def hidePipzapMessage(self):
-		if self.pipzaptimer.isActive():
-			self.pipzaptimer.callback.remove(self.hidePipzapMessage)
-			self.pipzaptimer.stop()
+		self.pipzaptimer.stop()
 		self.session.pip.inactive()
 
 	# called from infoBar and channelSelected
