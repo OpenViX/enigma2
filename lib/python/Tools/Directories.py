@@ -134,8 +134,8 @@ def resolveFilename(scope, base="", path_prefix=None):
 		elif base.endswith(".svg"):
 			baseList.append("%s%s" % (base[:-3], "png"))
 		for item in resolveList:
-			for base in baseList:
-				file = pathJoin(item, base)
+			for name in baseList:
+				file = pathJoin(item, name)
 				if pathExists(file):
 					return file
 		return base
