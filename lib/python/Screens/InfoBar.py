@@ -412,6 +412,9 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 		if answer:
 			self.leavePlayerConfirmed((True, "deleteandmovielistconfirmed"))
 
+	def deleteFailedMovielist(self, *args):
+		self.movielistAgain()
+
 	def movielistAgain(self):
 		from Screens.MovieSelection import playlist
 		del playlist[:]
@@ -452,9 +455,7 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 			elif answer in ("quitanddeleteconfirmed", "deleteandmovielistconfirmed"):
 				offline = serviceHandler.offlineOperations(ref)
 				if offline.deleteFromDisk(0):
-					self.session.openWithCallback(self.close, MessageBox, _("You cannot delete this!"), MessageBox.TYPE_ERROR)
-					if answer == "deleteandmovielistconfirmed":
-						self.movielistAgain()
+					self.session.openWithCallback(self.close if answer == "quitanddeleteconfirmed" else self.deleteFailedMovielist, MessageBox, _("You cannot delete this!"), MessageBox.TYPE_ERROR)
 					return
 
 		if answer in ("quit", "quitanddeleteconfirmed"):
