@@ -382,7 +382,7 @@ class ChannelContextMenu(Screen):
 						if config.ParentalControl.hideBlacklist.value and not parentalControl.sessionPinCached and config.ParentalControl.storeservicepin.value != "never":
 							_append_when_current_valid(current, menu, actions, (_("Unhide parental control services"), self.unhideParentalServices), level=0, key="bullet")
 				else:
-					if 'FROM SATELLITES' in current_root.getPath() and current and _("Services") in eServiceCenter.getInstance().info(current).getName(current):
+					if 'FROM SATELLITES' in current_root.getPath() and (info := eServiceCenter.getInstance().info(current)) and _("Services") in info.getName(current):
 						unsigned_orbpos = current.getUnsignedData(4) >> 16
 						if unsigned_orbpos == 0xFFFF:
 							_append_when_current_valid(current, menu, actions, (_("Remove cable services"), self.removeSatelliteServices), level=0, key="bullet")
