@@ -1039,7 +1039,7 @@ class HarddiskManager:
 		print("[Harddsk][removeHotplugPartition] Evaluating hotplug disconnected device...")
 		device = device.replace("/dev/", "")
 		hddDev, part = self.splitDeviceName(device)  # Separate the device from the partition.
-		for partition in self.partitions:
+		for partition in self.partitions[:]:
 			if partition.device is None:
 				continue
 			pDevice = partition.device
