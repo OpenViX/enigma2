@@ -209,15 +209,6 @@ def removed_userbouquets_available():
 	return False
 
 
-from Screens.Screen import ScreenSummary
-
-
-class BouquetSelectionBoxSummary(ScreenSummary):
-	def __init__(self, session, parent):
-		ScreenSummary.__init__(self, session, parent)
-		self.skinName = ["ScreenSummary"]
-
-
 class BouquetSelectionBox(Screen):
 	def __init__(self, session, title=None, onlyDeleted=False, greenText=None):
 		Screen.__init__(self, session)
@@ -238,9 +229,6 @@ class BouquetSelectionBox(Screen):
 		}, -2)
 
 		self.setTitle(self.title)
-
-	def createSummary(self):
-		return BouquetSelectionBoxSummary
 
 	def keySave(self):
 		self.close([x[0][1] for x in self["config"].list if x[0][3]])
