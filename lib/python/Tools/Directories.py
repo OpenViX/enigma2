@@ -306,8 +306,7 @@ def fileWriteLines(filename, lines, *args, **kwargs):
 	try:
 		with open(filename, "w") as fd:
 			if isinstance(lines, list):
-				lines.append("")
-				lines = "\n".join(lines)
+				lines = "\n".join(lines + [""])  # without changing the list of the caller
 			fd.write(lines)
 		return 1
 	except (IOError, OSError):
