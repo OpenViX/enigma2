@@ -151,6 +151,12 @@ GbquadWindowProvider::~GbquadWindowProvider() {
 	cleanup();
 }
 
+// nxserver is started once at boot by the platform-util init script. If it is
+// still coming up, the join fails at once with "unable to connect to ipc
+// server", so give it a few seconds before giving up on the OSD.
+static const int JOIN_ATTEMPTS = 10;
+static const useconds_t JOIN_RETRY_US = 500 * 1000;
+
 bool GbquadWindowProvider::init(int width, int height) {
 	// 1. Join the already-running Nexus server (started at boot, outside
 	// enigma2) - every EGL call below aborts with a Broadcom "memory
@@ -162,6 +168,11 @@ bool GbquadWindowProvider::init(int width, int height) {
 	// Kodi's runtime NXPL init (stb-kodi 0029-vuplus-arm-runtime-nxpl.patch) uses the
 	// same NULL-settings join as its fallback when NxClient_Join is unavailable.
 	NEXUS_Error join_rc = NEXUS_Platform_AuthenticatedJoin(nullptr);
+	for (int attempt = 1; join_rc != NEXUS_SUCCESS && attempt < JOIN_ATTEMPTS; ++attempt) {
+		eDebug("[GbquadWindowProvider] Nexus server not reachable (rc=%d), retrying (%d/%d)", (int)join_rc, attempt, JOIN_ATTEMPTS - 1);
+		usleep(JOIN_RETRY_US);
+		join_rc = NEXUS_Platform_AuthenticatedJoin(nullptr);
+	}
 	if (join_rc != NEXUS_SUCCESS) {
 		eDebug("[GbquadWindowProvider] NEXUS_Platform_AuthenticatedJoin failed, rc=%d", (int)join_rc);
 		return false;
@@ -170,6 +181,11 @@ bool GbquadWindowProvider::init(int width, int height) {
 	NxClient_JoinSettings joinSettings;
 	NxClient_GetDefaultJoinSettings(&joinSettings);
 	NEXUS_Error join_rc = NxClient_Join(&joinSettings);
+	for (int attempt = 1; join_rc != NEXUS_SUCCESS && attempt < JOIN_ATTEMPTS; ++attempt) {
+		eDebug("[GbquadWindowProvider] nxserver not reachable (rc=%d), retrying (%d/%d)", (int)join_rc, attempt, JOIN_ATTEMPTS - 1);
+		usleep(JOIN_RETRY_US);
+		join_rc = NxClient_Join(&joinSettings);
+	}
 	if (join_rc != NEXUS_SUCCESS) {
 		eDebug("[GbquadWindowProvider] NxClient_Join failed, rc=%d", (int)join_rc);
 		return false;
