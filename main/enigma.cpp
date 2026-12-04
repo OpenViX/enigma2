@@ -265,6 +265,14 @@ int main(int argc, char **argv)
 
 	ePtr<gMainDC> my_dc;
 	gMainDC::getInstance(my_dc);
+	if (!my_dc)
+	{
+		// No OSD display was created (on Nexus boxes: nxserver not reachable).
+		// Everything below draws on it, so stop here with a clear message
+		// instead of a segfault.
+		eWarning("[Enigma2] no OSD display available (EGL boxes: is nxserver running?), exiting");
+		return 1;
+	}
 
 	//int double_buffer = my_dc->haveDoubleBuffering();
 
