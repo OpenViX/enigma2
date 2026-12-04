@@ -1158,10 +1158,10 @@ class ChannelSelectionEdit:
 	def addMarker(self, name):
 		current = self.servicelist.getCurrent()
 		mutableList = self.getMutableList()
-		cnt = 0
-		while mutableList:
-			str = '1:64:%d:0:0:0:0:0:0:0::%s' % (cnt, name)
-			ref = eServiceReference(str)
+		if not mutableList:
+			return
+		for cnt in range(65536):  # the number makes the marker unique in the bouquet
+			ref = eServiceReference('1:64:%d:0:0:0:0:0:0:0::%s' % (cnt, name))
 			if current and current.valid():
 				if not mutableList.addService(ref, current):
 					self.servicelist.addService(ref, True)
@@ -1171,7 +1171,8 @@ class ChannelSelectionEdit:
 				self.servicelist.addService(ref, True)
 				mutableList.flushChanges()
 				break
-			cnt += 1
+		else:
+			print("[ChannelSelection] add marker", name, "failed")
 
 	def addAlternativeServices(self):
 		cur_service = ServiceReference(self.getCurrentSelection())
