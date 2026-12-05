@@ -1962,7 +1962,7 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 		self.selectMovieLocation(title=_("Please select the movie path..."), callback=self.gotFilename)
 
 	def can_addbookmark(self, item):
-		self.list.countMarked() == 0
+		return self.list.countMarked() == 0
 
 	def exist_bookmark(self):
 		path = config.movielist.last_videodir.value
