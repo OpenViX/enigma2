@@ -79,7 +79,7 @@ def getMultibootslots():
 		# print(f"[multiboot][getMultibootslots]1 bootargs?: {path.exists('/sys/firmware/devicetree/base/chosen/bootargs')}")
 		SystemInfo["MBbootdevice"] = resolveDevice(device)  # used in SystemInfo
 		SystemInfo["BootDevice"] = SystemInfo["MBbootdevice"].rsplit("/", 1)[1]  # used by About
-		if device and cachedDevice and device != cachedDevice:  # only write when changed, to avoid a flash write on every boot
+		if device != cachedDevice:  # only write when changed, to avoid a flash write on every boot
 			saveBootDevice(device)  # the (unresolved) MbootList entry that matched, cached by saveBootDevice
 		print(f"[Multiboot][[getMultibootslots]2 *** Bootdevice found: {SystemInfo['BootDevice']} CHKROOTMB:{CHKROOTMB} MBbootdevice:{SystemInfo['MBbootdevice']} device:{device}")
 		if path.exists("/sys/firmware/devicetree/base/chosen/bootargs") or CHKROOTMB:  # check validity for multiboot
