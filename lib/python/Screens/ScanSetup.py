@@ -678,7 +678,6 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 		self.TerrestrialCompleteEntry = None
 		self.is_id_boolEntry = None
 		self.t2mi_plp_id_boolEntry = None
-		indent = "- "
 		nim = nimmanager.nim_slots[index_to_scan]
 		if self.DVB_type.value == "DVB-S":
 			self.typeOfScanEntry = getConfigListEntry(_("Type of scan"), self.scan_type, _("Choose whether to scan a single transponder, one satellite or multiple satellites."))
@@ -705,154 +704,144 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 
 		self.scan_networkScan.value = False
 		if self.DVB_type.value == "DVB-S":
-			if self.scan_type.value == "single_transponder":
-				self.updateSatList()
-				if nim.isCompatible("DVB-S2"):
-					self.systemEntry = getConfigListEntry(_('System'), self.scan_sat.system)
-					self.list.append(self.systemEntry)
-				else:
-					# downgrade to dvb-s, in case a -s2 config was active
-					self.scan_sat.system.value = eDVBFrontendParametersSatellite.System_DVB_S
-				self.list.append(getConfigListEntry(_('Satellite'), self.scan_satselection[index_to_scan], _("Select which satellite to scan.")))
-				self.list.append(getConfigListEntry(_('Frequency'), self.scan_sat.frequency))
-				self.list.append(getConfigListEntry(_('Inversion'), self.scan_sat.inversion))
-				self.list.append(getConfigListEntry(_('Symbol rate'), self.scan_sat.symbolrate))
-				self.list.append(getConfigListEntry(_('Polarization'), self.scan_sat.polarization))
-				if self.scan_sat.system.value == eDVBFrontendParametersSatellite.System_DVB_S:
-					self.list.append(getConfigListEntry(_("FEC"), self.scan_sat.fec))
-				elif self.scan_sat.system.value == eDVBFrontendParametersSatellite.System_DVB_S2:
-					self.list.append(getConfigListEntry(_("FEC"), self.scan_sat.fec_s2))
-					self.modulationEntry = getConfigListEntry(_('Modulation'), self.scan_sat.modulation)
-					self.list.append(self.modulationEntry)
-					self.list.append(getConfigListEntry(_('Roll-off'), self.scan_sat.rolloff))
-					self.list.append(getConfigListEntry(_('Pilot'), self.scan_sat.pilot))
-					if nim.isMultistream():
-						self.is_id_boolEntry = getConfigListEntry(_('Transport Stream Type'), self.scan_sat.is_id_bool)
-						self.list.append(self.is_id_boolEntry)
-						if self.scan_sat.is_id_bool.value:
-							self.list.append(getConfigListEntry("%s%s" % (indent, _('Input Stream ID')), self.scan_sat.is_id))
-							self.list.append(getConfigListEntry("%s%s" % (indent, _('PLS Mode')), self.scan_sat.pls_mode))
-							self.list.append(getConfigListEntry("%s%s" % (indent, _('PLS Code')), self.scan_sat.pls_code))
-					else:
-						self.scan_sat.is_id.value = eDVBFrontendParametersSatellite.No_Stream_Id_Filter
-						self.scan_sat.pls_mode.value = eDVBFrontendParametersSatellite.PLS_Gold
-						self.scan_sat.pls_code.value = eDVBFrontendParametersSatellite.PLS_Default_Gold_Code
-					if nim.isT2MI():
-						self.t2mi_plp_id_boolEntry = getConfigListEntry(_('T2MI PLP'), self.scan_sat.t2mi_plp_id_bool)
-						self.list.append(self.t2mi_plp_id_boolEntry)
-						if self.scan_sat.t2mi_plp_id_bool.value:
-							self.list.append(getConfigListEntry("%s%s" % (indent, _('T2MI PLP ID')), self.scan_sat.t2mi_plp_id))
-							self.list.append(getConfigListEntry("%s%s" % (indent, _('T2MI PID')), self.scan_sat.t2mi_pid))
-					else:
-						self.scan_sat.t2mi_plp_id.value = eDVBFrontendParametersSatellite.No_T2MI_PLP_Id
-						self.scan_sat.t2mi_pid.value = eDVBFrontendParametersSatellite.T2MI_Default_Pid
-			elif self.scan_type.value == "predefined_transponder" and self.satList[index_to_scan]:
-				self.updateSatList()
-				self.preDefSatList = getConfigListEntry(_('Satellite'), self.scan_satselection[index_to_scan], _("Select which satellite to scan."))
-				self.list.append(self.preDefSatList)
-				sat = self.satList[index_to_scan][self.scan_satselection[index_to_scan].index]
-				self.predefinedTranspondersList(sat[0])
-				self.list.append(getConfigListEntry(_('Transponder'), self.preDefTransponders, _("Select which transponder to scan.")))
-			elif self.scan_type.value == "single_satellite":
-				self.updateSatList()
-				print(self.scan_satselection[index_to_scan])
-				self.list.append(getConfigListEntry(_("Satellite"), self.scan_satselection[index_to_scan], _("Select which satellite to scan.")))
-				self.scan_networkScan.value = True
-			elif "multisat" in self.scan_type.value:
-				tlist = []
-				SatList = nimmanager.getSatListForNim(index_to_scan)
-				for x in SatList:
-					if self.Satexists(tlist, x[0]) == 0:
-						tlist.append(x[0])
-						sat = ConfigEnableDisable(default="_yes" in self.scan_type.value and True or False)
-						configEntry = getConfigListEntry(nimmanager.getSatDescription(x[0]), sat)
-						self.list.append(configEntry)
-						self.multiscanlist.append((x[0], sat))
-				self.scan_networkScan.value = True
+			self.createDVBSSetup(index_to_scan, nim)
 		elif self.DVB_type.value == "DVB-C":
-			if self.scan_typecable.value == "single_transponder":
-				self.list.append(getConfigListEntry(_("Frequency (kHz)"), self.scan_cab.frequency))
-				self.list.append(getConfigListEntry(_("Inversion"), self.scan_cab.inversion))
-				self.list.append(getConfigListEntry(_("Symbol rate"), self.scan_cab.symbolrate))
-				self.list.append(getConfigListEntry(_("Modulation"), self.scan_cab.modulation))
-				self.list.append(getConfigListEntry(_("FEC"), self.scan_cab.fec))
-			elif self.scan_typecable.value == "predefined_transponder":
-				self.predefinedCabTranspondersList()
-				self.list.append(getConfigListEntry(_('Transponder'), self.CableTransponders, _("Select which transponder to scan.")))
-			if config.Nims[index_to_scan].cable.scan_networkid.value:
-				self.networkid = config.Nims[index_to_scan].cable.scan_networkid.value
-				self.scan_networkScan.value = True
+			self.createDVBCSetup(index_to_scan, nim)
 		elif self.DVB_type.value == "DVB-T":
-			if self.scan_typeterrestrial.value == "single_transponder":
-				if nim.canBeCompatible("DVB-T2"):
-					self.systemEntry = getConfigListEntry(_('System'), self.scan_ter.system)
-					self.list.append(self.systemEntry)
-				else:
-					self.scan_ter.system.value = eDVBFrontendParametersTerrestrial.System_DVB_T
-				if self.ter_channel_input and self.scan_input_as.value == "channel":
-					channel = getChannelNumber(self.scan_ter.frequency.value * 1000, self.ter_tnumber)
-					if channel:
-						self.scan_ter.channel.value = int(channel.replace("+", "").replace("-", ""))
-					self.list.append(getConfigListEntry(_("Channel"), self.scan_ter.channel))
-				else:
-					prev_val = self.scan_ter.frequency.value
-					self.scan_ter.frequency.value = channel2frequency(self.scan_ter.channel.value, self.ter_tnumber) // 1000
-					if self.scan_ter.frequency.value == 474000:
-						self.scan_ter.frequency.value = prev_val
-					self.list.append(getConfigListEntry(_("Frequency (kHz)"), self.scan_ter.frequency))
-				self.list.append(getConfigListEntry(_("Inversion"), self.scan_ter.inversion))
-				self.list.append(getConfigListEntry(_("Bandwidth"), self.scan_ter.bandwidth))
-				self.list.append(getConfigListEntry(_("Code rate HP"), self.scan_ter.fechigh))
-				self.list.append(getConfigListEntry(_("Code rate LP"), self.scan_ter.feclow))
-				self.list.append(getConfigListEntry(_("Modulation"), self.scan_ter.modulation))
-				self.list.append(getConfigListEntry(_("Transmission mode"), self.scan_ter.transmission))
-				self.list.append(getConfigListEntry(_("Guard interval"), self.scan_ter.guard))
-				self.list.append(getConfigListEntry(_("Hierarchy info"), self.scan_ter.hierarchy))
-				if self.scan_ter.system.value == eDVBFrontendParametersTerrestrial.System_DVB_T2:
-					self.list.append(getConfigListEntry(_('PLP ID'), self.scan_ter.plp_id))
-			elif self.scan_typeterrestrial.value == "predefined_transponder":
-				if nim.canBeCompatible("DVB-T2"):
-					self.systemEntry = getConfigListEntry(_('System'), self.scan_ter.system)
-					self.list.append(self.systemEntry)
-				else:
-					self.scan_ter.system.value = eDVBFrontendParametersTerrestrial.System_DVB_T
-				self.TerrestrialRegion = nim.config.terrestrial
-				self.TerrestrialRegionEntry = getConfigListEntry(_('Region'), self.TerrestrialRegion)
-				self.list.append(self.TerrestrialRegionEntry)
-				self.predefinedTerrTranspondersList()
-				self.list.append(getConfigListEntry(_('Transponder'), self.TerrestrialTransponders, _("Select which transponder to scan.")))
-			elif self.scan_typeterrestrial.value == "complete":
-				self.TerrestrialRegion = nim.config.terrestrial
-				if nimmanager.getNimName(nim.slot).startswith("Sundtek"):
-					self.TerrestrialCompleteEntry = getConfigListEntry(_('Scan options'), self.scan_ter_complete_type)
-					self.list.append(self.TerrestrialCompleteEntry)
-				elif SystemInfo["Blindscan_t2_available"] and nim.isCompatible("DVB-T2") and len(self.terrestrialTransponderGetCmd(nim.slot)):
-					self.list.append(getConfigListEntry(_('Blindscan'), self.scan_terrestrial_binary_scan))
-				if self.TerrestrialCompleteEntry is None or self.scan_ter_complete_type.value == "extended":
-					if nim.canBeCompatible("DVB-T2"):
-						self.systemEntry = getConfigListEntry(_('System'), self.scan_ter.complete_system)
-						self.list.append(self.systemEntry)
-					else:
-						self.scan_ter.complete_system.value = eDVBFrontendParametersTerrestrial.System_DVB_T
-					self.TerrestrialRegionEntry = getConfigListEntry(_('Region'), self.TerrestrialRegion)
-					self.list.append(self.TerrestrialRegionEntry)
+			self.createDVBTSetup(index_to_scan, nim)
 		elif self.DVB_type.value == "ATSC":
-			if self.scan_type_atsc.value == "single_transponder":
-				self.systemEntry = getConfigListEntry(_("System"), self.scan_ats.system)
-				self.list.append(self.systemEntry)
-				self.list.append(getConfigListEntry(_("Frequency"), self.scan_ats.frequency))
-				self.list.append(getConfigListEntry(_("Inversion"), self.scan_ats.inversion))
-				self.list.append(getConfigListEntry(_("Modulation"), self.scan_ats.modulation))
-			elif self.scan_type_atsc.value == "predefined_transponder":
-				# FIXME add region
-				self.predefinedATSCTranspondersList()
-				self.list.append(getConfigListEntry(_('Transponder'), self.ATSCTransponders, _("Select which transponder to scan.")))
-			elif self.scan_type_atsc.value == "complete":
-				pass  # FIXME
+			self.createATSCSetup(index_to_scan, nim)
 		self.list.append(getConfigListEntry(_("Network scan"), self.scan_networkScan, _("Scan using transponders on NIT table? 'No' will use transponders in xml file.")))
 		self.list.append(getConfigListEntry(_("Clear before scan"), self.scan_clearallservices, _("Remove the services on scanned transponders before re-adding services?")))
 		self.list.append(getConfigListEntry(_("Only free scan"), self.scan_onlyfree, _("Choose whether to scan for free services only or whether to include paid/encrypted services too.")))
 		self["config"].list = self.list
+
+	def addEntries(self, entries):
+		for label, element in entries:
+			self.list.append(getConfigListEntry(label, element))
+
+	def createDVBSSetup(self, index_to_scan, nim):
+		indent = "- "
+		if self.scan_type.value == "single_transponder":
+			self.updateSatList()
+			if nim.isCompatible("DVB-S2"):
+				self.systemEntry = getConfigListEntry(_('System'), self.scan_sat.system)
+				self.list.append(self.systemEntry)
+			else:
+				# downgrade to dvb-s, in case a -s2 config was active
+				self.scan_sat.system.value = eDVBFrontendParametersSatellite.System_DVB_S
+			self.list.append(getConfigListEntry(_('Satellite'), self.scan_satselection[index_to_scan], _("Select which satellite to scan.")))
+			self.addEntries(((_('Frequency'), self.scan_sat.frequency), (_('Inversion'), self.scan_sat.inversion), (_('Symbol rate'), self.scan_sat.symbolrate), (_('Polarization'), self.scan_sat.polarization)))
+			if self.scan_sat.system.value == eDVBFrontendParametersSatellite.System_DVB_S:
+				self.list.append(getConfigListEntry(_("FEC"), self.scan_sat.fec))
+			elif self.scan_sat.system.value == eDVBFrontendParametersSatellite.System_DVB_S2:
+				self.list.append(getConfigListEntry(_("FEC"), self.scan_sat.fec_s2))
+				self.modulationEntry = getConfigListEntry(_('Modulation'), self.scan_sat.modulation)
+				self.list.append(self.modulationEntry)
+				self.addEntries(((_('Roll-off'), self.scan_sat.rolloff), (_('Pilot'), self.scan_sat.pilot)))
+				if nim.isMultistream():
+					self.is_id_boolEntry = getConfigListEntry(_('Transport Stream Type'), self.scan_sat.is_id_bool)
+					self.list.append(self.is_id_boolEntry)
+					if self.scan_sat.is_id_bool.value:
+						self.addEntries(((indent + _('Input Stream ID'), self.scan_sat.is_id), (indent + _('PLS Mode'), self.scan_sat.pls_mode), (indent + _('PLS Code'), self.scan_sat.pls_code)))
+				else:
+					self.scan_sat.is_id.value = eDVBFrontendParametersSatellite.No_Stream_Id_Filter
+					self.scan_sat.pls_mode.value = eDVBFrontendParametersSatellite.PLS_Gold
+					self.scan_sat.pls_code.value = eDVBFrontendParametersSatellite.PLS_Default_Gold_Code
+				if nim.isT2MI():
+					self.t2mi_plp_id_boolEntry = getConfigListEntry(_('T2MI PLP'), self.scan_sat.t2mi_plp_id_bool)
+					self.list.append(self.t2mi_plp_id_boolEntry)
+					if self.scan_sat.t2mi_plp_id_bool.value:
+						self.addEntries(((indent + _('T2MI PLP ID'), self.scan_sat.t2mi_plp_id), (indent + _('T2MI PID'), self.scan_sat.t2mi_pid)))
+				else:
+					self.scan_sat.t2mi_plp_id.value = eDVBFrontendParametersSatellite.No_T2MI_PLP_Id
+					self.scan_sat.t2mi_pid.value = eDVBFrontendParametersSatellite.T2MI_Default_Pid
+		elif self.scan_type.value == "predefined_transponder" and self.satList[index_to_scan]:
+			self.updateSatList()
+			self.preDefSatList = getConfigListEntry(_('Satellite'), self.scan_satselection[index_to_scan], _("Select which satellite to scan."))
+			self.list.append(self.preDefSatList)
+			sat = self.satList[index_to_scan][self.scan_satselection[index_to_scan].index]
+			self.predefinedTranspondersList(sat[0])
+			self.list.append(getConfigListEntry(_('Transponder'), self.preDefTransponders, _("Select which transponder to scan.")))
+		elif self.scan_type.value == "single_satellite":
+			self.updateSatList()
+			print(self.scan_satselection[index_to_scan])
+			self.list.append(getConfigListEntry(_("Satellite"), self.scan_satselection[index_to_scan], _("Select which satellite to scan.")))
+			self.scan_networkScan.value = True
+		elif "multisat" in self.scan_type.value:
+			orbitalPositions = []
+			for x in nimmanager.getSatListForNim(index_to_scan):
+				if x[0] not in orbitalPositions:
+					orbitalPositions.append(x[0])
+					sat = ConfigEnableDisable(default="_yes" in self.scan_type.value)
+					self.list.append(getConfigListEntry(nimmanager.getSatDescription(x[0]), sat))
+					self.multiscanlist.append((x[0], sat))
+			self.scan_networkScan.value = True
+
+	def createDVBCSetup(self, index_to_scan, nim):
+		if self.scan_typecable.value == "single_transponder":
+			self.addEntries(((_("Frequency (kHz)"), self.scan_cab.frequency), (_("Inversion"), self.scan_cab.inversion), (_("Symbol rate"), self.scan_cab.symbolrate), (_("Modulation"), self.scan_cab.modulation), (_("FEC"), self.scan_cab.fec)))
+		elif self.scan_typecable.value == "predefined_transponder":
+			self.predefinedCabTranspondersList()
+			self.list.append(getConfigListEntry(_('Transponder'), self.CableTransponders, _("Select which transponder to scan.")))
+		if config.Nims[index_to_scan].cable.scan_networkid.value:
+			self.networkid = config.Nims[index_to_scan].cable.scan_networkid.value
+			self.scan_networkScan.value = True
+
+	def addTerrestrialSystemEntry(self, nim, system):
+		if nim.canBeCompatible("DVB-T2"):
+			self.systemEntry = getConfigListEntry(_('System'), system)
+			self.list.append(self.systemEntry)
+		else:
+			system.value = eDVBFrontendParametersTerrestrial.System_DVB_T
+
+	def createDVBTSetup(self, index_to_scan, nim):
+		if self.scan_typeterrestrial.value == "single_transponder":
+			self.addTerrestrialSystemEntry(nim, self.scan_ter.system)
+			if self.ter_channel_input and self.scan_input_as.value == "channel":
+				channel = getChannelNumber(self.scan_ter.frequency.value * 1000, self.ter_tnumber)
+				if channel:
+					self.scan_ter.channel.value = int(channel.replace("+", "").replace("-", ""))
+				self.list.append(getConfigListEntry(_("Channel"), self.scan_ter.channel))
+			else:
+				prev_val = self.scan_ter.frequency.value
+				self.scan_ter.frequency.value = channel2frequency(self.scan_ter.channel.value, self.ter_tnumber) // 1000
+				if self.scan_ter.frequency.value == 474000:
+					self.scan_ter.frequency.value = prev_val
+				self.list.append(getConfigListEntry(_("Frequency (kHz)"), self.scan_ter.frequency))
+			self.addEntries(((_("Inversion"), self.scan_ter.inversion), (_("Bandwidth"), self.scan_ter.bandwidth), (_("Code rate HP"), self.scan_ter.fechigh), (_("Code rate LP"), self.scan_ter.feclow),
+				(_("Modulation"), self.scan_ter.modulation), (_("Transmission mode"), self.scan_ter.transmission), (_("Guard interval"), self.scan_ter.guard), (_("Hierarchy info"), self.scan_ter.hierarchy)))
+			if self.scan_ter.system.value == eDVBFrontendParametersTerrestrial.System_DVB_T2:
+				self.list.append(getConfigListEntry(_('PLP ID'), self.scan_ter.plp_id))
+		elif self.scan_typeterrestrial.value == "predefined_transponder":
+			self.addTerrestrialSystemEntry(nim, self.scan_ter.system)
+			self.TerrestrialRegion = nim.config.terrestrial
+			self.TerrestrialRegionEntry = getConfigListEntry(_('Region'), self.TerrestrialRegion)
+			self.list.append(self.TerrestrialRegionEntry)
+			self.predefinedTerrTranspondersList()
+			self.list.append(getConfigListEntry(_('Transponder'), self.TerrestrialTransponders, _("Select which transponder to scan.")))
+		elif self.scan_typeterrestrial.value == "complete":
+			self.TerrestrialRegion = nim.config.terrestrial
+			if nimmanager.getNimName(nim.slot).startswith("Sundtek"):
+				self.TerrestrialCompleteEntry = getConfigListEntry(_('Scan options'), self.scan_ter_complete_type)
+				self.list.append(self.TerrestrialCompleteEntry)
+			elif SystemInfo["Blindscan_t2_available"] and nim.isCompatible("DVB-T2") and len(self.terrestrialTransponderGetCmd(nim.slot)):
+				self.list.append(getConfigListEntry(_('Blindscan'), self.scan_terrestrial_binary_scan))
+			if self.TerrestrialCompleteEntry is None or self.scan_ter_complete_type.value == "extended":
+				self.addTerrestrialSystemEntry(nim, self.scan_ter.complete_system)
+				self.TerrestrialRegionEntry = getConfigListEntry(_('Region'), self.TerrestrialRegion)
+				self.list.append(self.TerrestrialRegionEntry)
+
+	def createATSCSetup(self, index_to_scan, nim):
+		if self.scan_type_atsc.value == "single_transponder":
+			self.systemEntry = getConfigListEntry(_("System"), self.scan_ats.system)
+			self.list.append(self.systemEntry)
+			self.addEntries(((_("Frequency"), self.scan_ats.frequency), (_("Inversion"), self.scan_ats.inversion), (_("Modulation"), self.scan_ats.modulation)))
+		elif self.scan_type_atsc.value == "predefined_transponder":
+			# FIXME add region
+			self.predefinedATSCTranspondersList()
+			self.list.append(getConfigListEntry(_('Transponder'), self.ATSCTransponders, _("Select which transponder to scan.")))
+		# FIXME "complete" is not handled yet
 
 	def Satexists(self, tlist, pos):
 		for x in tlist:
