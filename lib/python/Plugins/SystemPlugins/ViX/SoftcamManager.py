@@ -655,258 +655,157 @@ class SoftcamAutoPoller:
 
 		return job
 
-	def JobStart(self):
-		self.autostartcams = config.softcammanager.softcams_autostart.value
-		self.Console = Console()
-		if path.exists("/tmp/cam.check.log"):
-			if path.getsize("/tmp/cam.check.log") > 40000:
-				fh = open("/tmp/cam.check.log", "rb+")
+	def camLog(self, text):
+		with open("/tmp/cam.check.log", "a") as output:
+			output.write(datetime.now().strftime("%Y-%m-%d %H:%M") + ": " + text + "\n")
+
+	def trimLog(self, logFile):
+		# keep the last 40000 bytes
+		if path.exists(logFile) and path.getsize(logFile) > 40000:
+			with open(logFile, "rb+") as fh:
 				fh.seek(-40000, 2)
 				data = fh.read()
 				fh.seek(0)  # rewind
 				fh.write(data)
 				fh.truncate()
-				fh.close()
+
+	def readList(self, listFile):
+		if path.exists(listFile):
+			with open(listFile) as file:
+				return file.read().splitlines()
+		return []
+
+	def isResponding(self, url, outFile):
+		self.Console.ePopen("wget -T 1 " + url + " -O " + outFile + " &> /tmp/frozen")
+		sleep(2)
+		with open("/tmp/frozen") as f:
+			frozen = f.read()
+		return any(text in frozen for text in ("Unauthorized", "Authorization Required", "Forbidden", "Connection refused", "100%")) or path.exists(outFile)
+
+	def stopCCcam(self, checkFile, ignoreCase):
+		# stop CCcam if it is running alongside oscam or ncam
+		self.Console.ePopen("ps.procps | grep softcams | grep -v grep | awk 'NR==1' | awk '{print $5}'| awk  -F'[/]' '{print $4}' > " + checkFile)
+		sleep(2)
+		with open(checkFile) as file:
+			cccamcheck_process = file.read().replace("\n", "")
+		if ("cccam" in cccamcheck_process.lower()) if ignoreCase else ("cccam" in cccamcheck_process or "CCcam" in cccamcheck_process):
+			try:
+				print("[SoftcamManager] Stopping ", cccamcheck_process)
+				self.camLog("AutoStopping: " + cccamcheck_process)
+				self.Console.ePopen("killall -9 /usr/softcams/" + str(cccamcheck_process))
+			except Exception:
+				pass
+
+	def JobStart(self):
+		self.autostartcams = config.softcammanager.softcams_autostart.value
+		self.Console = Console()
+		self.trimLog("/tmp/cam.check.log")
 
 		if path.exists("/etc/CCcam.cfg"):
-			f = open("/etc/CCcam.cfg", "r")
 			logwarn = ""
-			for line in f.readlines():
-				if line.find("LOG WARNINGS") != -1:
-					parts = line.strip().split()
-					logwarn = parts[2]
-					if logwarn.find(":") >= 0:
-						logwarn = logwarn.replace(":", "")
-					if logwarn == "":
-						logwarn = parts[3]
-					break
-			if path.exists(logwarn):
-				if path.getsize(logwarn) > 40000:
-					fh = open(logwarn, "rb+")
-					fh.seek(-40000, 2)
-					data = fh.read()
-					fh.seek(0)  # rewind
-					fh.write(data)
-					fh.truncate()
-					fh.close()
-			f.close()
+			with open("/etc/CCcam.cfg") as f:
+				for line in f.readlines():
+					if line.find("LOG WARNINGS") != -1:
+						parts = line.strip().split()
+						logwarn = parts[2].replace(":", "")
+						if logwarn == "":
+							logwarn = parts[3]
+						break
+			self.trimLog(logwarn)
 
 		for softcamcheck in self.autostartcams:
-			softcamcheck = softcamcheck.replace("/usr/softcams/", "")
-			softcamcheck = softcamcheck.replace("\n", "")
+			softcamcheck = softcamcheck.replace("/usr/softcams/", "").replace("\n", "")
+			if softcamcheck in self.readList("/tmp/SoftcamsDisableCheck"):
+				continue
+			camName = softcamcheck.lower()
 			if softcamcheck.endswith(".sh"):
-				if path.exists("/tmp/SoftcamsDisableCheck"):
-					file = open("/tmp/SoftcamsDisableCheck")
-					data = file.read()
-					file.close()
-				else:
-					data = ""
-				if softcamcheck not in data.splitlines():
-					if path.exists("/tmp/SoftcamsScriptsRunning"):
-						file = open("/tmp/SoftcamsScriptsRunning")
-						data = file.read()
-						file.close()
-						if softcamcheck not in data.splitlines():
-							fileout = open("/tmp/SoftcamsScriptsRunning", "a")
-							line = softcamcheck + "\n"
-							fileout.write(line)
-							fileout.close()
-							print("[SoftcamManager] Starting " + softcamcheck)
-							self.Console.ePopen("/usr/softcams/" + softcamcheck + " start")
+				if softcamcheck not in self.readList("/tmp/SoftcamsScriptsRunning"):
+					with open("/tmp/SoftcamsScriptsRunning", "a") as fileout:
+						fileout.write(softcamcheck + "\n")
+					print("[SoftcamManager] Starting " + softcamcheck)
+					self.Console.ePopen("/usr/softcams/" + softcamcheck + " start")
+				continue
+
+			import process
+			p = process.ProcessList()
+			softcamcheck_process = str(p.named(processName(softcamcheck))).strip("[]")
+			if softcamcheck_process != "":
+				for tmpFile in ("/tmp/frozen", "/tmp/status.html", "/tmp/index.html"):
+					if path.exists(tmpFile):
+						remove(tmpFile)
+				print("[SoftcamManager] " + softcamcheck + " already running")
+				self.camLog(softcamcheck + " running OK")
+				if camName.startswith(("oscam", "ncam")):
+					camType = "oscam" if camName.startswith("oscam") else "ncam"
+					camconf = "/etc/tuxbox/config/%s.conf" % camType
+					if not path.exists(camconf):
+						print("[SoftcamManager] oscam.conf or ncam.conf not defined")
+						continue
+					port = ""
+					with open(camconf) as f:
+						for line in f.readlines():
+							if line.find("httpport") != -1:
+								port = re.sub(r"\D", "", line)
+					print("[SoftcamManager] Checking if " + softcamcheck + " is frozen")
+					if self.isResponding("http://127.0.0.1:" + (port or "16000") + "/status.html", "/tmp/status.html"):
+						print("[SoftcamManager] " + softcamcheck + " is responding like it should")
+						self.camLog(softcamcheck + " is responding like it should")
 					else:
-						fileout = open("/tmp/SoftcamsScriptsRunning", "w")
-						line = softcamcheck + "\n"
-						fileout.write(line)
-						fileout.close()
+						print("[SoftcamManager] " + softcamcheck + " is frozen, Restarting...")
+						self.camLog(softcamcheck + " is frozen, Restarting...")
+						print("[SoftcamManager] Stopping " + softcamcheck)
+						self.camLog("AutoStopping: " + softcamcheck)
+						self.Console.ePopen("killall -9 " + softcamcheck)
+						sleep(1)
+						self.stopCCcam("/tmp/%sRuningCheck.tmp" % camType, True)
 						print("[SoftcamManager] Starting " + softcamcheck)
-						self.Console.ePopen("/usr/softcams/" + softcamcheck + " start")
-			else:
-				if path.exists("/tmp/SoftcamsDisableCheck"):
-					file = open("/tmp/SoftcamsDisableCheck")
-					data = file.read()
-					file.close()
-				else:
-					data = ""
-				if softcamcheck not in data.splitlines():
-					import process
+						self.camLog("AutoStarting: " + softcamcheck)
+						self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck + " -b")
+						sleep(10)
 
-					p = process.ProcessList()
-					softcamcheck_process = str(p.named(processName(softcamcheck))).strip("[]")
-					if softcamcheck_process != "":
-						if path.exists("/tmp/frozen"):
-							remove("/tmp/frozen")
-						if path.exists("/tmp/status.html"):
-							remove("/tmp/status.html")
-						if path.exists("/tmp/index.html"):
-							remove("/tmp/index.html")
-						print("[SoftcamManager] " + softcamcheck + " already running")
-						output = open("/tmp/cam.check.log", "a")
-						now = datetime.now()
-						output.write(now.strftime("%Y-%m-%d %H:%M") + ": " + softcamcheck + " running OK\n")
-						output.close()
-						if softcamcheck.lower().startswith(("oscam", "ncam")):
-							if path.exists("/tmp/status.html"):
-								remove("/tmp/status.html")
-							camconf = port = ""
-							if softcamcheck.lower().startswith("oscam"):
-								if path.exists("/etc/tuxbox/config/oscam.conf"):
-									camconf = "/etc/tuxbox/config/oscam.conf"
-							elif softcamcheck.lower().startswith("ncam"):
-								if path.exists("/etc/tuxbox/config/ncam.conf"):
-									camconf = "/etc/tuxbox/config/ncam.conf"
-							if not camconf:
-								print("[SoftcamManager] oscam.conf or ncam.conf not defined")
-								continue
-							f = open(camconf, "r")
-							for line in f.readlines():
-								if line.find("httpport") != -1:
-									port = re.sub(r"\D", "", line)
-							f.close()
-							print("[SoftcamManager] Checking if " + softcamcheck + " is frozen")
-							if port == "":
-								port = "16000"
-							self.Console.ePopen("wget -T 1 http://127.0.0.1:" + port + "/status.html -O /tmp/status.html &> /tmp/frozen")
-							sleep(2)
-							f = open("/tmp/frozen")
-							frozen = f.read()
-							f.close()
-							if frozen.find("Unauthorized") != -1 or frozen.find("Authorization Required") != -1 or frozen.find("Forbidden") != -1 or frozen.find("Connection refused") != -1 or frozen.find("100%") != -1 or path.exists("/tmp/status.html"):
-								print("[SoftcamManager] " + softcamcheck + " is responding like it should")
-								output = open("/tmp/cam.check.log", "a")
-								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ": " + softcamcheck + " is responding like it should\n")
-								output.close()
-							else:
-								print("[SoftcamManager] " + softcamcheck + " is frozen, Restarting...")
-								output = open("/tmp/cam.check.log", "a")
-								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ": " + softcamcheck + " is frozen, Restarting...\n")
-								output.close()
-								print("[SoftcamManager] Stopping " + softcamcheck)
-								output = open("/tmp/cam.check.log", "a")
-								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ": AutoStopping: " + softcamcheck + "\n")
-								output.close()
-								self.Console.ePopen("killall -9 " + softcamcheck)
-								sleep(1)
-								if softcamcheck.lower().startswith("oscam"):
-									self.Console.ePopen("ps.procps | grep softcams | grep -v grep | awk 'NR==1' | awk '{print $5}'| awk  -F'[/]' '{print $4}' > /tmp/oscamRuningCheck.tmp")
-									sleep(2)
-									file = open("/tmp/oscamRuningCheck.tmp")
-								elif softcamcheck.lower().startswith("ncam"):
-									self.Console.ePopen("ps.procps | grep softcams | grep -v grep | awk 'NR==1' | awk '{print $5}'| awk  -F'[/]' '{print $4}' > /tmp/ncamRuningCheck.tmp")
-									sleep(2)
-									file = open("/tmp/ncamRuningCheck.tmp")
-								cccamcheck_process = file.read()
-								file.close()
-								cccamcheck_process = cccamcheck_process.replace("\n", "")
-								if cccamcheck_process.lower().find("cccam") != -1:
-									try:
-										print("[SoftcamManager] Stopping ", cccamcheck_process)
-										output = open("/tmp/cam.check.log", "a")
-										now = datetime.now()
-										output.write(now.strftime("%Y-%m-%d %H:%M") + ": AutoStopping: " + cccamcheck_process + "\n")
-										output.close()
-										self.Console.ePopen("killall -9 /usr/softcams/" + str(cccamcheck_process))
-									except:
-										pass
-								print("[SoftcamManager] Starting " + softcamcheck)
-								output = open("/tmp/cam.check.log", "a")
-								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ": AutoStarting: " + softcamcheck + "\n")
-								output.close()
-								self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck + " -b")
-								sleep(10)
-
-						elif softcamcheck.lower().startswith("cccam"):
-							if path.exists("/tmp/index.html"):
-								remove("/tmp/index.html")
-							allow = "no"
-							port = ""
-							f = open("/etc/CCcam.cfg", "r")
-							for line in f.readlines():
-								if line.find("ALLOW WEBINFO") != -1:
-									if not line.startswith("#"):
-										parts = line.replace("ALLOW WEBINFO", "")
-										parts = parts.replace(":", "")
-										parts = parts.replace(" ", "")
-										parts = parts.strip().split()
-										if parts[0].startswith("yes"):
-											allow = parts[0]
-								if line.find("WEBINFO LISTEN PORT") != -1:
-									port = re.sub(r"\D", "", line)
-							f.close()
-							if allow.lower().find("yes") != -1:
-								print("[SoftcamManager] Checking if " + softcamcheck + " is frozen")
-								if port == "":
-									port = "16001"
-								self.Console.ePopen("wget -T 1 http://127.0.0.1:" + port + " -O /tmp/index.html &> /tmp/frozen")
-								sleep(2)
-								f = open("/tmp/frozen")
-								frozen = f.read()
-								f.close()
-								if frozen.find("Unauthorized") != -1 or frozen.find("Authorization Required") != -1 or frozen.find("Forbidden") != -1 or frozen.find("Connection refused") != -1 or frozen.find("100%") != -1 or path.exists("/tmp/index.html"):
-									print("[SoftcamManager] " + softcamcheck + " is responding like it should")
-									output = open("/tmp/cam.check.log", "a")
-									now = datetime.now()
-									output.write(now.strftime("%Y-%m-%d %H:%M") + ": " + softcamcheck + " is responding like it should\n")
-									output.close()
-								else:
-									print("[SoftcamManager] " + softcamcheck + " is frozen, Restarting...")
-									output = open("/tmp/cam.check.log", "a")
-									now = datetime.now()
-									output.write(now.strftime("%Y-%m-%d %H:%M") + ": " + softcamcheck + " is frozen, Restarting...\n")
-									output.close()
-									print("[SoftcamManager] Stopping " + softcamcheck)
-									self.Console.ePopen("killall -9 " + softcamcheck)
-									sleep(1)
-									print("[SoftcamManager] Starting " + softcamcheck)
-									self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck)
-							elif allow.lower().find("no") != -1:
-								print("[SoftcamManager] Webinfo not allowed, can not check if frozen")
-								output = open("/tmp/cam.check.log", "a")
-								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ": Webinfo not allowed, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'\n")
-								output.close()
-							else:
-								print("[SoftcamManager] Webinfo not set up, can not check if frozen")
-								output = open("/tmp/cam.check.log", "a")
-								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ": Webinfo not set up, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'\n")
-								output.close()
-
-					elif softcamcheck_process == "":
-						print("[SoftcamManager] Couldn't find " + softcamcheck + " running, Starting " + softcamcheck)
-						output = open("/tmp/cam.check.log", "a")
-						now = datetime.now()
-						output.write(now.strftime("%Y-%m-%d %H:%M") + ": Couldn't find " + softcamcheck + " running, Starting " + softcamcheck + "\n")
-						output.close()
-						if softcamcheck.lower().startswith(("oscam", "ncam")):
-							self.Console.ePopen("ps.procps | grep softcams | grep -v grep | awk 'NR==1' | awk '{print $5}'| awk  -F'[/]' '{print $4}' > /tmp/softcamRuningCheck.tmp")
-							sleep(2)
-							file = open("/tmp/softcamRuningCheck.tmp")
-							cccamcheck_process = file.read()
-							cccamcheck_process = cccamcheck_process.replace("\n", "")
-							file.close()
-							if cccamcheck_process.find("cccam") >= 0 or cccamcheck_process.find("CCcam") >= 0:
-								try:
-									print("[SoftcamManager] Stopping ", cccamcheck_process)
-									output = open("/tmp/cam.check.log", "a")
-									now = datetime.now()
-									output.write(now.strftime("%Y-%m-%d %H:%M") + ": AutoStopping: " + cccamcheck_process + "\n")
-									output.close()
-									self.Console.ePopen("killall -9 /usr/softcams/" + str(cccamcheck_process))
-								except:
-									pass
-							self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck + " -b")
-							sleep(10)
-							remove("/tmp/softcamRuningCheck.tmp")
-						elif softcamcheck.lower().startswith("sbox"):
-							self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck)
-							sleep(7)
-						elif softcamcheck.lower().startswith("gbox"):
-							self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck)
-							sleep(3)
-							self.Console.ePopen("start-stop-daemon --start --quiet --background --exec /usr/bin/gbox")
+				elif camName.startswith("cccam"):
+					allow = "no"
+					port = ""
+					with open("/etc/CCcam.cfg") as f:
+						for line in f.readlines():
+							if line.find("ALLOW WEBINFO") != -1 and not line.startswith("#"):
+								parts = line.replace("ALLOW WEBINFO", "").replace(":", "").replace(" ", "").strip().split()
+								if parts[0].startswith("yes"):
+									allow = parts[0]
+							if line.find("WEBINFO LISTEN PORT") != -1:
+								port = re.sub(r"\D", "", line)
+					if allow.lower().find("yes") != -1:
+						print("[SoftcamManager] Checking if " + softcamcheck + " is frozen")
+						if self.isResponding("http://127.0.0.1:" + (port or "16001"), "/tmp/index.html"):
+							print("[SoftcamManager] " + softcamcheck + " is responding like it should")
+							self.camLog(softcamcheck + " is responding like it should")
 						else:
+							print("[SoftcamManager] " + softcamcheck + " is frozen, Restarting...")
+							self.camLog(softcamcheck + " is frozen, Restarting...")
+							print("[SoftcamManager] Stopping " + softcamcheck)
+							self.Console.ePopen("killall -9 " + softcamcheck)
+							sleep(1)
+							print("[SoftcamManager] Starting " + softcamcheck)
 							self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck)
+					elif allow.lower().find("no") != -1:
+						print("[SoftcamManager] Webinfo not allowed, can not check if frozen")
+						self.camLog("Webinfo not allowed, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'")
+					else:
+						print("[SoftcamManager] Webinfo not set up, can not check if frozen")
+						self.camLog("Webinfo not set up, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'")
+
+			else:
+				print("[SoftcamManager] Couldn't find " + softcamcheck + " running, Starting " + softcamcheck)
+				self.camLog("Couldn't find " + softcamcheck + " running, Starting " + softcamcheck)
+				if camName.startswith(("oscam", "ncam")):
+					self.stopCCcam("/tmp/softcamRuningCheck.tmp", False)
+					self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck + " -b")
+					sleep(10)
+					remove("/tmp/softcamRuningCheck.tmp")
+				else:
+					self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck)
+					if camName.startswith("sbox"):
+						sleep(7)
+					elif camName.startswith("gbox"):
+						sleep(3)
+						self.Console.ePopen("start-stop-daemon --start --quiet --background --exec /usr/bin/gbox")
