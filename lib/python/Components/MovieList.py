@@ -949,6 +949,7 @@ class MovieList(GUIComponent):
 		# Adding the realtags to the tag list
 		for tag in realtags:
 			self.tags[tag] = {tag}
+
 	def getSortPrimaryGroup(self, x):
 		if x[0].flags & eServiceReference.mustDescent:
 			txt = getattr(x[3], "txt", None)
