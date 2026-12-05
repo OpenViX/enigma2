@@ -952,7 +952,7 @@ class DVDJob(Job):
 			if output == "dvd":
 				self.name = _("Burn DVD")
 				tool = "growisofs"
-				burnargs = ["-Z", "/dev/" + harddiskmanager.getCD(), "-dvd-compat"]
+				burnargs = ["-Z", harddiskmanager.getCD(), "-dvd-compat"]
 				if self.project.size / (1024 * 1024) > self.project.MAX_SL:
 					burnargs += ["-use-the-force-luke=4gms", "-speed=1", "-R"]
 			elif output == "iso":
@@ -993,7 +993,7 @@ class DVDdataJob(Job):
 		tool = "growisofs"
 		if output == "dvd":
 			self.name = _("Burn DVD")
-			burnargs = ["-Z", "/dev/" + harddiskmanager.getCD(), "-dvd-compat"]
+			burnargs = ["-Z", harddiskmanager.getCD(), "-dvd-compat"]
 			if self.project.size / (1024 * 1024) > self.project.MAX_SL:
 				burnargs += ["-use-the-force-luke=4gms", "-speed=1", "-R"]
 		elif output == "iso":
@@ -1020,13 +1020,13 @@ class DVDisoJob(Job):
 		from Tools.Directories import getSize
 		if imagepath.endswith(".iso"):
 			PreviewTask(self, imagepath)
-			burnargs = ["-Z", "/dev/" + harddiskmanager.getCD() + '=' + imagepath, "-dvd-compat"]
+			burnargs = ["-Z", harddiskmanager.getCD() + '=' + imagepath, "-dvd-compat"]
 			if getSize(imagepath) / (1024 * 1024) > self.project.MAX_SL:
 				burnargs += ["-use-the-force-luke=4gms", "-speed=1", "-R"]
 		else:
 			PreviewTask(self, imagepath + "/VIDEO_TS/")
 			volName = self.project.settings.name.value
-			burnargs = ["-Z", "/dev/" + harddiskmanager.getCD(), "-dvd-compat"]
+			burnargs = ["-Z", harddiskmanager.getCD(), "-dvd-compat"]
 			if getSize(imagepath) / (1024 * 1024) > self.project.MAX_SL:
 				burnargs += ["-use-the-force-luke=4gms", "-speed=1", "-R"]
 			burnargs += ["-dvd-video", "-publisher", "Dreambox", "-V", volName, imagepath]
