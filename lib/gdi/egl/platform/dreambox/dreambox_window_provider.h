@@ -43,6 +43,10 @@ public:
 	// boot-size fb and render any larger/smaller skin canvas (1440p) scaled into
 	// it - see gEGLDC::updatePhysicalSize().
 	bool canResizeWindow() override { return false; }
+	// dm900/dm920: each live texture holds a file descriptor of enigma2 (a dmabuf),
+	// and without a ceiling the GUI reaches the limit of 1024 open files long
+	// before the driver runs out of memory.
+	int textureBudgetMB() const override { return 32; }
 	int getPageCount() const override { return m_page_count; }
 	void* getNativePixmap(int page) override;
 	void presentPixmap(int page) override;
