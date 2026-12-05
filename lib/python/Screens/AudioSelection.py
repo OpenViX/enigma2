@@ -111,6 +111,26 @@ class AudioSelection(ConfigListScreen, Screen):
 	def saveAVDict(self):
 		eDVBDB.getInstance().saveIptvServicelist()
 
+	def addAudioSetting(self, conflist, name, label, choices, procFile, notifier):
+		# name is the config.av setting the entry is based on, procFile lists the choices the hardware supports
+		if procFile and SystemInfo["CanProc"]:
+			choices = self.readChoices(f"/proc/stb/audio/{procFile}", choices)
+		setting = ConfigSelection(choices=choices, default=getattr(config.av, name).value)
+		setattr(self.settings, name, setting)
+		setting.addNotifier(notifier, initial_call=False)
+		conflist.append(getConfigListEntry(label, setting, None))
+
+	def languageName(self, lang):
+		if lang == "":
+			return _("Not Defined")
+		if lang in originalAudioTracks:
+			return _("Original Language")
+		if lang in LanguageCodes:
+			return _(LanguageCodes[lang][0])
+		if lang in visuallyImpairedCommentary:
+			return _("Narration")
+		return lang
+
 	def readChoices(self, procx, choices):
 		choice_list = choices
 		with open(procx, "r") as myfile:
@@ -149,161 +169,59 @@ class AudioSelection(ConfigListScreen, Screen):
 			n = audio and audio.getNumberOfTracks() or 0
 			if self.subtitlelist:
 				conflist.append(getConfigListEntry(_("To Subtitle Selection"), self.settings.menupage))
+			downmix = [("downmix", _("Downmix")), ("passthrough", _("Passthrough"))]
+			outputs = [("none", _("Off")), ("hdmi", _("HDMI")), ("spdif", _("SPDIF")), ("dac", _("DAC"))]
+			shortLabels = SystemInfo["model"] in ("gb7252", "vuduo4klite")
 			if SystemInfo["CanDownmixAC3"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/ac3_choices", choice_list)
-				self.settings.downmix_ac3 = ConfigSelection(choices=choice_list, default=config.av.downmix_ac3.value)
-				self.settings.downmix_ac3.addNotifier(self.changeAC3Downmix, initial_call=False)
-				if SystemInfo["model"] not in ("gb7252", "vuduo4klite"):
-					conflist.append(getConfigListEntry(_("AC3 / AC3+ Downmix"), self.settings.downmix_ac3, None))
-				else:
-					conflist.append(getConfigListEntry(_("AC3 Downmix"), self.settings.downmix_ac3, None))
-
+				self.addAudioSetting(conflist, "downmix_ac3", _("AC3 Downmix") if shortLabels else _("AC3 / AC3+ Downmix"), downmix, "ac3_choices", self.changeAC3Downmix)
 			if SystemInfo["CanDownmixAC3Plus"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/ac3plus_choices", choice_list)
-				self.settings.downmix_ac3plus = ConfigSelection(choices=choice_list, default=config.av.downmix_ac3plus.value)
-				self.settings.downmix_ac3plus.addNotifier(self.changeAC3DownmixPlus, initial_call=False)
-				conflist.append(getConfigListEntry(_("AC3+ Downmix"), self.settings.downmix_ac3plus, None))
-
+				self.addAudioSetting(conflist, "downmix_ac3plus", _("AC3+ Downmix"), downmix, "ac3plus_choices", self.changeAC3DownmixPlus)
 			if SystemInfo["CanDownmixAAC"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/aac_choices", choice_list)
-				self.settings.downmix_aac = ConfigSelection(choices=choice_list, default=config.av.downmix_aac.value)
-				self.settings.downmix_aac.addNotifier(self.changeAACDownmix, initial_call=False)
-				if SystemInfo["model"] not in ("gb7252", "vuduo4klite"):
-					conflist.append(getConfigListEntry(_("AAC / AAC+ Downmix"), self.settings.downmix_aac, None))
-				else:
-					conflist.append(getConfigListEntry(_("AAC Downmix"), self.settings.downmix_aac, None))
-
+				self.addAudioSetting(conflist, "downmix_aac", _("AAC Downmix") if shortLabels else _("AAC / AAC+ Downmix"), downmix, "aac_choices", self.changeAACDownmix)
 			if SystemInfo["CanDownmixAACPlus"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough")),
+				self.addAudioSetting(conflist, "downmix_aacplus", _("AAC+ Downmix"), downmix + [
 					("multichannel", _("Convert to Multi-Channel PCM")),
 					("force_ac3", _("Convert to AC3")),
 					("force_dts", _("Convert to DTS")),
 					("use_hdmi_caps", _("Use Best / Controlled by HDMI"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/aacplus_choices", choice_list)
-				self.settings.downmix_aacplus = ConfigSelection(choices=choice_list, default=config.av.downmix_aacplus.value)
-				self.settings.downmix_aacplus.addNotifier(self.changeAACDownmixPlus, initial_call=False)
-				conflist.append(getConfigListEntry(_("AAC+ Downmix"), self.settings.downmix_aacplus, None))
-
+				], "aacplus_choices", self.changeAACDownmixPlus)
 			if SystemInfo["CanDownmixDTS"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/dts_choices", choice_list)
-				self.settings.downmix_dts = ConfigSelection(choices=choice_list, default=config.av.downmix_dts.value)
-				self.settings.downmix_dts.addNotifier(self.changeDTSDownmix, initial_call=False)
-				conflist.append(getConfigListEntry(_("DTS Downmix"), self.settings.downmix_dts, None))
-
+				self.addAudioSetting(conflist, "downmix_dts", _("DTS Downmix"), downmix, "dts_choices", self.changeDTSDownmix)
 			if SystemInfo["CanDTSHD"]:
-				choice_list = [
+				self.addAudioSetting(conflist, "dtshd", _("DTS-HD MA/HR Downmix"), [
 					("downmix", _("Downmix")),
 					("force_dts", _("Convert to DTS")),
 					("use_hdmi_caps", _("Controlled by HDMI")),
 					("multichannel", _("Convert to Multi-Channel PCM")),
 					("hdmi_best", _("Passthrough"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/dtshd_choices", choice_list)
-				self.settings.dtshd = ConfigSelection(choices=choice_list, default=config.av.dtshd.value)
-				self.settings.dtshd.addNotifier(self.changeDTSHD, initial_call=False)
-				conflist.append(getConfigListEntry(_("DTS-HD MA/HR Downmix"), self.settings.dtshd, None))
-
+				], "dtshd_choices", self.changeDTSHD)
 			if SystemInfo["CanWMAPRO"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough")),
+				self.addAudioSetting(conflist, "wmapro", _("WMA Pro Downmix"), downmix + [
 					("multichannel", _("Convert to Multi-Channel PCM")),
 					("hdmi_best", _("Use Best / Controlled by HDMI"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/wmapro_choices", choice_list)
-				self.settings.wmapro = ConfigSelection(choices=choice_list, default=config.av.wmapro.value)
-				self.settings.wmapro.addNotifier(self.changeWMAPro, initial_call=False)
-				conflist.append(getConfigListEntry(_("WMA Pro Downmix"), self.settings.wmapro, None))
+				], "wmapro_choices", self.changeWMAPro)
 
 			conflist.append(getConfigListEntry(_("DTS / DTS-HD Transcoding"), config.av.dts_playback, None))
 			conflist.append(getConfigListEntry(_("Dolby TrueHD Transcoding"), config.av.truehd_playback, None))
 
 			if SystemInfo["CanAACTranscode"]:
-				choice_list = [
-					("off", _("Off")),
-					("ac3", _("AC3")),
-					("dts", _("DTS"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/aac_transcode_choices", choice_list)
-				self.settings.transcodeaac = ConfigSelection(choices=choice_list, default=config.av.transcodeaac.value)
-				self.settings.transcodeaac.addNotifier(self.setAACTranscode, initial_call=False)
-				conflist.append(getConfigListEntry(_("AAC Transcoding"), self.settings.transcodeaac, None))
-
+				self.addAudioSetting(conflist, "transcodeaac", _("AAC Transcoding"), [("off", _("Off")), ("ac3", _("AC3")), ("dts", _("DTS"))], "aac_transcode_choices", self.setAACTranscode)
 			if SystemInfo["CanPcmMultichannel"]:
 				self.settings.pcm_multichannel = ConfigOnOff(default=config.av.pcm_multichannel.value)
 				self.settings.pcm_multichannel.addNotifier(self.changePCMMultichannel, initial_call=False)
 				conflist.append(getConfigListEntry(_("PCM Multichannel"), self.settings.pcm_multichannel, None))
-
 			if SystemInfo["CanBTAudio"]:
-				choice_list = [("off", _("Off")), ("on", _("On"))]
-				self.settings.btaudio = ConfigSelection(choices=choice_list, default=config.av.btaudio.value)
-				self.settings.btaudio.addNotifier(self.changeBTAudio, initial_call=False)
-				conflist.append(getConfigListEntry(_("Enable Bluetooth Audio"), self.settings.btaudio, None))
-
+				self.addAudioSetting(conflist, "btaudio", _("Enable Bluetooth Audio"), [("off", _("Off")), ("on", _("On"))], None, self.changeBTAudio)
 			if SystemInfo["Can3DSurround"]:
-				choice_list = [
-					("none", _("Off")),
-					("hdmi", _("HDMI")),
-					("spdif", _("SPDIF")),
-					("dac", _("DAC"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/3d_surround_choices", choice_list)
-				self.settings.surround_3d = ConfigSelection(choices=choice_list, default=config.av.surround_3d.value)
-				self.settings.surround_3d.addNotifier(self.change3DSurround, initial_call=False)
-				conflist.append(getConfigListEntry(_("3D Surround"), self.settings.surround_3d, None))
-
+				self.addAudioSetting(conflist, "surround_3d", _("3D Surround"), outputs, "3d_surround_choices", self.change3DSurround)
 			if SystemInfo["Can3DSpeaker"] and config.av.surround_3d.value != "none":
-				choice_list = [
+				self.addAudioSetting(conflist, "surround_3d_speaker", _("3D Surround Speaker Position"), [
 					("center", _("Center")),
 					("wide", _("Wide")),
 					("extrawide", _("Extra Wide"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/3d_surround_speaker_position_choices", choice_list)
-				self.settings.surround_3d_speaker = ConfigSelection(choices=choice_list, default=config.av.surround_3d_speaker.value)
-				self.settings.surround_3d_speaker.addNotifier(self.change3DSurroundSpeaker, initial_call=False)
-				conflist.append(getConfigListEntry(_("3D Surround Speaker Position"), self.settings.surround_3d_speaker, None))
-
+				], "3d_surround_speaker_position_choices", self.change3DSurroundSpeaker)
 			if SystemInfo["CanAutoVolume"]:
-				choice_list = [
-					("none", _("Off")),
-					("hdmi", _("HDMI")),
-					("spdif", _("SPDIF")),
-					("dac", _("DAC"))
-				]
-				if SystemInfo["CanProc"]:
-					choice_list = self.readChoices("/proc/stb/audio/avl_choices", choice_list)
-				self.settings.autovolume = ConfigSelection(choices=choice_list, default=config.av.autovolume.value)
-				self.settings.autovolume.addNotifier(self.changeAutoVolume, initial_call=False)
-				conflist.append(getConfigListEntry(_("Auto Volume Level"), self.settings.autovolume, None))
+				self.addAudioSetting(conflist, "autovolume", _("Auto Volume Level"), outputs, "avl_choices", self.changeAutoVolume)
 
 			if n > 0:
 				self.audioChannel = service.audioChannel()
@@ -323,25 +241,10 @@ class AudioSelection(ConfigListScreen, Screen):
 					languages = i.getLanguage().split('/')
 					description = StdAudioDesc(i.getDescription())
 					selected = ""
-					language = ""
 					if selectedAudio == x:
 						selected = "X"
 						selectedidx = x
-					cnt = 0
-					for lang in languages:
-						if cnt:
-							language += " / "
-						if lang == "":
-							language += _("Not Defined")
-						elif lang in originalAudioTracks:
-							language += _("Original Language")
-						elif lang in LanguageCodes:
-							language += _(LanguageCodes[lang][0])
-						elif lang in visuallyImpairedCommentary:
-							language += _("Narration")
-						else:
-							language += lang
-						cnt += 1
+					language = " / ".join(self.languageName(lang) for lang in languages)
 					streams.append((x, "", number, description, language, selected, selectionpng if selected == "X" else None))
 			else:
 				conflist.append(("",))
@@ -358,11 +261,9 @@ class AudioSelection(ConfigListScreen, Screen):
 					def __call__(self, *args, **kwargs):
 						self.fnc(*self.args)
 
-				Plugins = [(p.name, PluginCaller(self.infobar.runPlugin, p)) for p in plugins.getPlugins(where=PluginDescriptor.WHERE_AUDIOMENU)]
-				if len(Plugins):
-					for x in Plugins:
-						if x[0] != "AudioEffect":  # Always make AudioEffect Blue button.
-							conflist.append(getConfigListEntry(x[0], ConfigNothing(), x[1]))
+				for p in plugins.getPlugins(where=PluginDescriptor.WHERE_AUDIOMENU):
+					if p.name != "AudioEffect":  # Always make AudioEffect Blue button.
+						conflist.append(getConfigListEntry(p.name, ConfigNothing(), PluginCaller(self.infobar.runPlugin, p)))
 
 		elif self.settings.menupage.value == PAGE_SUBTITLES:
 			self.setTitle(_("Subtitle Selection"))
@@ -389,7 +290,7 @@ class AudioSelection(ConfigListScreen, Screen):
 						number = "%x" % (x[1])
 					elif x[0] == 1:
 						description = "teletext"
-						number = "%x%02x" % (x[3] and x[3] or 8, x[2])
+						number = "%x%02x" % (x[3] or 8, x[2])
 					elif x[0] == 2:
 						types = (_("unknown"), _("embedded"), "SSA", "ASS", "SRT", "VOB", "PGS")
 						try:
