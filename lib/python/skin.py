@@ -1813,28 +1813,19 @@ def readSkin(screen, skin, names, desktop):
 
 	stackOrder = 0
 
-	def proccesStackAddition(widget, stack, target):
+	stackAlignments = (  # The position keywords for a horizontal (layout 0) and a vertical stack, in order of priority.
+		(("left", eWidget.eStackAlignLeft), ("right", eWidget.eStackAlignRight), ("center", eWidget.eStackAlignCenter)),
+		(("top", eWidget.eStackAlignTop), ("bottom", eWidget.eStackAlignBottom), ("center", eWidget.eStackAlignCenter))
+	)
+
+	def processStackAddition(widget, stack, target):
 		nonlocal stackOrder
 		if stack:
 			target.stackIndex = stack.index
 			target.stackOrder = stackOrder  # Children must be stacked in skin (XML) order.
 			stackOrder += 1
 			pos = widget.attrib.get("position", "")
-			align = eWidget.eStackAlignNone
-			if stack.layout == 0:  # horizontal
-				if "left" in pos:
-					align = eWidget.eStackAlignLeft
-				elif "right" in pos:
-					align = eWidget.eStackAlignRight
-				elif "center" in pos:
-					align = eWidget.eStackAlignCenter
-			else:
-				if "top" in pos:
-					align = eWidget.eStackAlignTop
-				elif "bottom" in pos:
-					align = eWidget.eStackAlignBottom
-				elif "center" in pos:
-					align = eWidget.eStackAlignCenter
+			align = next((align for keyword, align in stackAlignments[0 if stack.layout == 0 else 1] if keyword in pos), eWidget.eStackAlignNone)
 			target.skinAttributes.append(("align", align))
 		return target
 
@@ -1862,7 +1853,7 @@ def readSkin(screen, skin, names, desktop):
 				raise SkinError("Component with name '%s' was not found in skin of screen '%s'" % (wname, name))
 			# assert screen[wname] is not Source
 			collectAttributes(attributes, widget, context, skinPath, ignore=("name",))
-			screen[wname] = proccesStackAddition(widget, stack, screen[wname])
+			screen[wname] = processStackAddition(widget, stack, screen[wname])
 		elif wsource:
 			# print("[Skin] DEBUG: Widget source='%s'." % wsource)
 			while True:  # Get corresponding source until we found a non-obsolete source.
@@ -1926,7 +1917,7 @@ def readSkin(screen, skin, names, desktop):
 				renderer.connect(source)  # Connect to source.
 			attributes = renderer.skinAttributes = []
 			collectAttributes(attributes, widget, context, skinPath, ignore=("render", "source"))
-			renderer = proccesStackAddition(widget, stack, renderer)
+			renderer = processStackAddition(widget, stack, renderer)
 			screen.renderer.append(renderer)
 		elif wclass:
 			try:
@@ -1949,7 +1940,7 @@ def readSkin(screen, skin, names, desktop):
 			screen[wclassname].connectRelatedElement(wconnection, screen)
 			attributes = screen[wclassname].skinAttributes = []
 			collectAttributes(attributes, widget, context, skinPath, ignore=("addon",))
-			screen[wclassname] = proccesStackAddition(widget, stack, screen[wclassname])
+			screen[wclassname] = processStackAddition(widget, stack, screen[wclassname])
 
 	def processApplet(widget, context, stack=None):
 		try:
@@ -1970,7 +1961,7 @@ def readSkin(screen, skin, names, desktop):
 		item.widget = widgetClass
 		item.skinAttributes = []
 		collectAttributes(item.skinAttributes, widget, context, skinPath, ignore=("name",))
-		item = proccesStackAddition(widget, stack, item)
+		item = processStackAddition(widget, stack, item)
 		screen.additionalWidgets.append(item)
 		if stack:
 			stack.children.append(item)
@@ -2042,7 +2033,7 @@ def readSkin(screen, skin, names, desktop):
 			item.skinAttributes.append(("size", (contextScreen.w, contextScreen.h)))
 			item.skinAttributes.append(("position", (contextScreen.x, contextScreen.y)))
 			item.skinAttributes.append(("spacing", contextScreen.spacing))
-			item = proccesStackAddition(widget, stack, item)
+			item = processStackAddition(widget, stack, item)
 			screen.stacks.append(item)
 		except Exception as err:
 			raise SkinError(f"Failed to create skin context (position='{widget.attrib.get('position')}', size='{widget.attrib.get('size')}', font='{widget.attrib.get('font')}') in context '{context}': {err}")
