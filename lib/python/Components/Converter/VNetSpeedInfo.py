@@ -75,7 +75,10 @@ class VNetSpeedInfo(Poll, Converter):
 		self.receive = 0
 		self.transmittotal = 0
 		self.transmit = 0
+		self.receivetotalout = 0
+		self.transmittotalout = 0
 		self.receivemb = 0
+		self.transmitmb = 0
 		self.nettyp = "NONE"
 		self.error_lanreceive = 0
 		self.drop_lanreceive = 0
@@ -247,6 +250,8 @@ class VNetSpeedInfo(Poll, Converter):
 			self.transmit = self.lantransmit
 			self.receivetotal = self.lanreceivetotal
 			self.transmittotal = self.lantransmittotal
+			self.receivetotalout = self.lanreceivetotalout
+			self.transmittotalout = self.lantransmittotalout
 			if flagwlan == 1:
 				self.nettyp = "LAN+WLAN"
 			else:
@@ -256,6 +261,8 @@ class VNetSpeedInfo(Poll, Converter):
 			self.transmit = self.wlantransmit
 			self.receivetotal = self.wlanreceivetotal
 			self.transmittotal = self.wlantransmittotal
+			self.receivetotalout = self.wlanreceivetotalout
+			self.transmittotalout = self.wlantransmittotalout
 			self.nettyp = "WLAN"
 		if (flaglan == 1) or (flagwlan == 1):
 			self.receivemb = self.receive / 8
