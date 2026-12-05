@@ -132,195 +132,13 @@ class NimSetup(Setup, ServiceStopScreen):
 				self.nimConfig.configMode.value = "enabled"
 
 		if self.nim.isCompatible("DVB-S") or (self.nim.isCombined() and self.nim.canBeCompatible("DVB-S")):
-			if self.nim.isCombined():
-				self.configModeDVBS = getConfigListEntry(_("Configure DVB-S"), self.nimConfig.configModeDVBS, _("Select 'Yes' when you want to configure this tuner for DVB-S"))
-				self.list.append(self.configModeDVBS)
-			if (not self.nim.isMultiType() or self.nimConfig.configMode.value != "nothing") and (not self.nim.isCombined() or self.nimConfig.configModeDVBS.value):
-				self.configMode = getConfigListEntry(self.indent % _("Configuration mode"), self.nimConfig.configMode, _("Select 'FBC SCR' if this tuner will connect to a SCR (Unicable/JESS) device. For all other setups select 'FBC automatic'.") if self.nim.isFBCLink() else _("Configure this tuner using simple or advanced options, or loop it through to another tuner, or copy a configuration from another tuner, or disable it."))
-				self.list.append(self.configMode)
-				warning_text = _(" Warning: the selected tuner should not use SCR Unicable type for LNBs because each tuner need a own SCR number.")
-				if self.nimConfig.configMode.value == "simple":  # simple setup
-					self.diseqcModeEntry = getConfigListEntry(self.indent % pgettext("Satellite configuration mode", "Mode"), self.nimConfig.diseqcMode, _("Select how the satellite dish is set up. i.e. fixed dish, single LNB, DiSEqC switch, positioner, etc."))
-					self.list.append(self.diseqcModeEntry)
-					if self.nimConfig.diseqcMode.value in ("single", "toneburst_a_b", "diseqc_a_b", "diseqc_a_b_c_d"):
-						self.createSimpleSetup(self.list, self.nimConfig.diseqcMode.value)
-					if self.nimConfig.diseqcMode.value in ("positioner", "positioner_select"):
-						self.createPositionerSetup(self.list)
-				elif self.nimConfig.configMode.value == "equal":
-					self.nimConfig.connectedTo.setChoices([((str(id), nimmanager.getNimDescription(id))) for id in nimmanager.canEqualTo(self.slotid)])
-					self.list.append(getConfigListEntry(self.indent % _("Tuner"), self.nimConfig.connectedTo, _("This setting allows the tuner configuration to be a duplication of how another tuner is already configured.") + warning_text))
-				elif self.nimConfig.configMode.value == "satposdepends":
-					self.nimConfig.connectedTo.setChoices([((str(id), nimmanager.getNimDescription(id))) for id in nimmanager.canDependOn(self.slotid)])
-					self.list.append(getConfigListEntry(self.indent % _("Tuner"), self.nimConfig.connectedTo, _("Select the tuner that controls the motorised dish.") + warning_text))
-				elif self.nimConfig.configMode.value == "loopthrough":
-					self.nimConfig.connectedTo.setChoices([((str(id), nimmanager.getNimDescription(id))) for id in nimmanager.canConnectTo(self.slotid)])
-					self.list.append(getConfigListEntry(self.indent % _("Connected to"), self.nimConfig.connectedTo, _("Select the tuner that this loopthrough depends on.") + warning_text))
-				elif self.nimConfig.configMode.value == "nothing":
-					pass
-				elif self.nimConfig.configMode.value == "advanced":
-					advanced_setchoices = False
-					advanced_satposdepends_satlist_choices = ("3607", _("Additional cable of motorized LNB"))
-					advanced_satlist_choices = self.nimConfig.advanced.sats.choices.choices[:]
-					if self.nim.isFBCLink() and ("3602", _('All satellites 2 (USALS)')) in advanced_satlist_choices:
-						advanced_satlist_choices = [(str(orbpos), desc) for (orbpos, desc, flags) in nimmanager.satList[:]]
-						advanced_setchoices = True
-					candependonable = nimmanager.canDependOn(self.slotid, advanced_satposdepends=self.nim.isFBCLink() and "fbc" or "all")
-					if candependonable:
-						if advanced_satposdepends_satlist_choices not in advanced_satlist_choices:
-							advanced_satlist_choices.append(advanced_satposdepends_satlist_choices)
-							advanced_setchoices = True
-					elif advanced_satposdepends_satlist_choices in advanced_satlist_choices:
-						advanced_satlist_choices.remove(advanced_satposdepends_satlist_choices)
-						advanced_setchoices = True
-					if advanced_setchoices:
-						saved_value = self.nimConfig.advanced.sats.saved_value
-						default = saved_value or self.nimConfig.advanced.sats.value
-						if not candependonable and (saved_value is not None and saved_value == "3607" or self.nimConfig.advanced.sats.value == "3607"):
-							default = saved_value = None
-						self.nimConfig.advanced.sats.setChoices(advanced_satlist_choices, default=default)
-						if saved_value is not None:
-							self.nimConfig.advanced.sats.value = saved_value
-						self.nimConfig.advanced.sats.save_forced = True
-					self.advancedSatsEntry = getConfigListEntry(self.indent % _("Satellite"), self.nimConfig.advanced.sats, _("Select the satellite you want to configure. Once that satellite is configured you can select and configure other satellites that will be accessed using this same tuner."))
-					self.list.append(self.advancedSatsEntry)
-					current_config_sats = self.nimConfig.advanced.sats.value
-					if current_config_sats == "3607":
-						self.nimConfig.connectedTo.setChoices([((str(id), nimmanager.getNimDescription(id))) for id in candependonable])
-						self.list.append(getConfigListEntry(self.indent % _("Tuner"), self.nimConfig.connectedTo, _("Select the tuner that controls the motorised dish.")))
-					if current_config_sats in ("3605", "3606", "3607"):
-						if current_config_sats != "3607":
-							self.advancedSelectSatsEntry = getConfigListEntry(self.indent % _("Press OK to select satellites"), self.nimConfig.pressOKtoList, _("Selecting this option allows you to configure a group of satellites in one block."))
-							self.list.append(self.advancedSelectSatsEntry)
-						self.fillListWithAdvancedSatEntrys(self.nimConfig.advanced.sat[int(current_config_sats)])
-					else:
-						cur_orb_pos = self.nimConfig.advanced.sats.orbital_position
-						satlist = list(self.nimConfig.advanced.sat.keys())
-						if cur_orb_pos is not None:
-							if cur_orb_pos not in satlist:
-								cur_orb_pos = satlist[0]
-							self.fillListWithAdvancedSatEntrys(self.nimConfig.advanced.sat[cur_orb_pos])
-					self.have_advanced = True
-				if self.nimConfig.configMode.value != "nothing" and config.usage.setup_level.index >= 2:
-					if fileExists("/proc/stb/frontend/%d/tone_amplitude" % self.nim.slot):
-						self.toneamplitude = getConfigListEntry(self.indent % _("Tone amplitude"), self.nimConfig.toneAmplitude, _("Your receiver can use tone amplitude. Consult your receiver's manual for more information."))
-						self.list.append(self.toneamplitude)
-					if fileExists("/proc/stb/frontend/%d/use_scpc_optimized_search_range" % self.nim.slot):
-						self.scpc = getConfigListEntry(self.indent % _("SCPC optimized search range"), self.nimConfig.scpcSearchRange, _("Your receiver can use SCPC optimized search range. Consult your receiver's manual for more information."))
-						self.list.append(self.scpc)
-					if fileExists("/proc/stb/frontend/%d/t2mirawmode" % self.nim.slot):
-						self.t2mirawmode = getConfigListEntry(self.indent % _("T2MI RAW Mode"), self.nimConfig.t2miRawMode, _("With T2MI RAW mode disabled (default) we can use single T2MI PLP de-encapsulation. With T2MI RAW mode enabled we can use astra-sm to analyze T2MI"))
-						self.list.append(self.t2mirawmode)
+			self.createDVBSSetup()
 		if self.nim.isCompatible("DVB-C") or (self.nim.isCombined() and self.nim.canBeCompatible("DVB-C")):
-			if self.nim.isCombined():
-				self.configModeDVBC = getConfigListEntry(_("Configure DVB-C"), self.nimConfig.configModeDVBC, _("Select 'Yes' when you want to configure this tuner for DVB-C"))
-				self.list.append(self.configModeDVBC)
-			elif not self.nim.isMultiType():
-				warning_text = ""
-				if "Vuplus DVB-C NIM(BCM3148)" in self.nim.description and self.nim.isFBCRoot() and self.nim.is_fbc[2] != 1:
-					warning_text = _("Warning: FBC-C V1 tuner should be connected to the first slot to work correctly. Otherwise, only 2 out of 8 demodulators will be available when connected in the second slot. ")
-				self.configMode = getConfigListEntry(self.indent % _("Configuration mode"), self.nimConfig.configMode, warning_text + _("Select 'enabled' if this tuner has a signal cable connected, otherwise select 'nothing connected'."))
-				self.list.append(self.configMode)
-			if self.nimConfig.configModeDVBC.value if self.nim.isCombined() else self.nimConfig.configMode.value != "nothing":
-				self.list.append(getConfigListEntry(self.indent % _("Network ID"), self.nimConfig.cable.scan_networkid, _("This setting depends on your cable provider and location. If you don't know the correct setting refer to the menu in the official cable receiver, or get it from your cable provider, or seek help via internet forum.")))
-				self.cableScanType = getConfigListEntry(self.indent % _("Used service scan type"), self.nimConfig.cable.scan_type, _("Select 'provider' to scan from the predefined list of cable multiplexes. Select 'bands' to only scan certain parts of the spectrum. Select 'steps' to scan in steps of a particular frequency bandwidth."))
-				self.list.append(self.cableScanType)
-				if self.nimConfig.cable.scan_type.value == "provider":
-					# country/region tier one
-					if self.cableCountriesEntry is None:
-						cablecountrycodelist = nimmanager.getCablesCountrycodeList()
-						cablecountrycode = nimmanager.getCableCountrycode(self.slotid)
-						default = cablecountrycode in cablecountrycodelist and cablecountrycode or None
-						choices = [("all", _("All"))] + sorted([(x, self.countrycodeToCountry(x)) for x in cablecountrycodelist], key=lambda listItem: listItem[1])
-						self.cableCountries = ConfigSelection(default=default, choices=choices)
-						self.cableCountriesEntry = getConfigListEntry(self.indent % _("Country"), self.cableCountries, _("Select your country. If not available select 'all'."))
-						self.originalCableRegion = self.nimConfig.cable.scan_provider.value
-					# country/region tier two
-					if self.cableCountries.value == "all":
-						cableNames = [x[0] for x in sorted(sorted(nimmanager.getCablesList(), key=lambda listItem: listItem[0]), key=lambda listItem: self.countrycodeToCountry(listItem[2]))]
-					else:
-						cableNames = sorted([x[0] for x in nimmanager.getCablesByCountrycode(self.cableCountries.value)])
-					default = self.nimConfig.cable.scan_provider.value in cableNames and self.nimConfig.cable.scan_provider.value or None
-					self.cableRegions = ConfigSelection(default=default, choices=cableNames)
-
-					def updateCableProvider(configEntry):
-						self.nimConfig.cable.scan_provider.value = configEntry.value
-						self.nimConfig.cable.scan_provider.save()
-					self.cableRegions.addNotifier(updateCableProvider)
-					self.cableRegionsEntry = getConfigListEntry(self.indent % _("Region"), self.cableRegions, _("Select your provider and region. If not present in this list you will need to select one of the other 'service scan types'."))
-					self.list.append(self.cableCountriesEntry)
-					self.list.append(self.cableRegionsEntry)
-				else:
-					self.cableConfigScanDetails = getConfigListEntry(self.indent % _("Config Scan Details"), self.nimConfig.cable.config_scan_details, _("Select 'yes' to choose what bands or step sizes will be scanned."))
-					self.list.append(self.cableConfigScanDetails)
-					if self.nimConfig.cable.config_scan_details.value:
-						if self.nimConfig.cable.scan_type.value == "bands":
-							# TRANSLATORS: option name, indicating which type of (DVB-C) band should be scanned. The name of the band is printed in '%s'. E.g.: 'Scan EU MID band'
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU VHF I")), self.nimConfig.cable.scan_band_EU_VHF_I, _("Select 'yes' to include the %s band in your search.") % ("EU VHF I")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU MID")), self.nimConfig.cable.scan_band_EU_MID, _("Select 'yes' to include the %s band in your search.") % ("EU MID")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU VHF III")), self.nimConfig.cable.scan_band_EU_VHF_III, _("Select 'yes' to include the %s band in your search.") % ("EU VHF III")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU UHF IV")), self.nimConfig.cable.scan_band_EU_UHF_IV, _("Select 'yes' to include the %s band in your search.") % ("EU UHF IV")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU UHF V")), self.nimConfig.cable.scan_band_EU_UHF_V, _("Select 'yes' to include the %s band in your search.") % ("EU UHF V")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU SUPER")), self.nimConfig.cable.scan_band_EU_SUPER, _("Select 'yes' to include the %s band in your search.") % ("EU SUPER")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("EU HYPER")), self.nimConfig.cable.scan_band_EU_HYPER, _("Select 'yes' to include the %s band in your search.") % ("EU HYPER")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("US LOW")), self.nimConfig.cable.scan_band_US_LOW, _("Select 'yes' to include the %s band in your search.") % ("US LOW")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("US MID")), self.nimConfig.cable.scan_band_US_MID, _("Select 'yes' to include the %s band in your search.") % ("US MID")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("US HIGH")), self.nimConfig.cable.scan_band_US_HIGH, _("Select 'yes' to include the %s band in your search.") % ("US HIGH")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("US SUPER")), self.nimConfig.cable.scan_band_US_SUPER, _("Select 'yes' to include the %s band in your search.") % ("US SUPER")))
-							self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % ("US HYPER")), self.nimConfig.cable.scan_band_US_HYPER, _("Select 'yes' to include the %s band in your search.") % ("US HYPER")))
-						else:
-							self.list.append(getConfigListEntry(self.indent % _("Frequency scan step size(khz)"), self.nimConfig.cable.scan_frequency_steps, _("Enter the frequency step size for the tuner to use when searching for cable multiplexes. For more information consult your cable provider's documentation.")))
-						# TRANSLATORS: option name, indicating which type of (DVB-C) modulation should be scanned. The modulation type is printed in '%s'. E.g.: 'Scan QAM16'
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("QAM16")), self.nimConfig.cable.scan_mod_qam16, _("Select 'yes' to include %s multiplexes in your search.") % ("QAM16")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("QAM32")), self.nimConfig.cable.scan_mod_qam32, _("Select 'yes' to include %s multiplexes in your search.") % ("QAM32")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("QAM64")), self.nimConfig.cable.scan_mod_qam64, _("Select 'yes' to include %s multiplexes in your search.") % ("QAM64")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("QAM128")), self.nimConfig.cable.scan_mod_qam128, _("Select 'yes' to include %s multiplexes in your search.") % ("QAM128")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("QAM256")), self.nimConfig.cable.scan_mod_qam256, _("Select 'yes' to include %s multiplexes in your search.") % ("QAM256")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("SR6900")), self.nimConfig.cable.scan_sr_6900, _("Select 'yes' to include symbol rate %s in your search.") % ("6900")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("SR6875")), self.nimConfig.cable.scan_sr_6875, _("Select 'yes' to include symbol rate %s in your search.") % ("6875")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan additional SR")), self.nimConfig.cable.scan_sr_ext1, _("This field allows you to search an additional symbol rate up to %s.") % ("7320")))
-						self.list.append(getConfigListEntry(self.indent % (_("Scan additional SR")), self.nimConfig.cable.scan_sr_ext2, _("This field allows you to search an additional symbol rate up to %s.") % ("7320")))
+			self.createDVBCSetup()
 		if self.nim.isCompatible("DVB-T") or (self.nim.isCombined() and self.nim.canBeCompatible("DVB-T")):
-			if self.nim.isCombined():
-				self.configModeDVBT = getConfigListEntry(_("Configure DVB-T"), self.nimConfig.configModeDVBT, _("Select 'Yes' when you want to configure this tuner for DVB-T"))
-				self.list.append(self.configModeDVBT)
-			elif not self.nim.isMultiType():
-				self.configMode = getConfigListEntry(self.indent % _("Configuration mode"), self.nimConfig.configMode, _("Select 'enabled' if this tuner has a signal cable connected, otherwise select 'nothing connected'."))
-				self.list.append(self.configMode)
-			if self.nimConfig.configModeDVBT.value if self.nim.isCombined() else self.nimConfig.configMode.value != "nothing":
-				# country/region tier one
-				if self.terrestrialCountriesEntry is None:
-					terrestrialcountrycodelist = nimmanager.getTerrestrialsCountrycodeList()
-					terrestrialcountrycode = nimmanager.getTerrestrialCountrycode(self.slotid)
-					default = terrestrialcountrycode in terrestrialcountrycodelist and terrestrialcountrycode or None
-					choices = [("all", _("All"))] + sorted([(x, self.countrycodeToCountry(x)) for x in terrestrialcountrycodelist], key=lambda listItem: listItem[1])
-					self.terrestrialCountries = ConfigSelection(default=default, choices=choices)
-					self.terrestrialCountriesEntry = getConfigListEntry(self.indent % _("Country"), self.terrestrialCountries, _("Select your country. If not available select 'all'."))
-					self.originalTerrestrialRegion = self.nimConfig.terrestrial.value
-				# country/region tier two
-				if self.terrestrialCountries.value == "all":
-					terrstrialNames = [x[0] for x in sorted(sorted(nimmanager.getTerrestrialsList(), key=lambda listItem: listItem[0]), key=lambda listItem: self.countrycodeToCountry(listItem[2]))]
-				else:
-					terrstrialNames = sorted([x[0] for x in nimmanager.getTerrestrialsByCountrycode(self.terrestrialCountries.value)])
-				default = self.nimConfig.terrestrial.value in terrstrialNames and self.nimConfig.terrestrial.value or None
-				self.terrestrialRegions = ConfigSelection(default=default, choices=terrstrialNames)
-
-				def updateTerrestrialProvider(configEntry):
-					self.nimConfig.terrestrial.value = configEntry.value
-					self.nimConfig.terrestrial.save()
-				self.terrestrialRegions.addNotifier(updateTerrestrialProvider)
-				self.terrestrialRegionsEntry = getConfigListEntry(self.indent % _("Region"), self.terrestrialRegions, _("Select your region. If not available change 'Country' to 'all' and select one of the default alternatives."))
-				self.list.append(self.terrestrialCountriesEntry)
-				self.list.append(self.terrestrialRegionsEntry)
-				self.list.append(getConfigListEntry(self.indent % _("Enable 5V for active antenna"), self.nimConfig.terrestrial_5V, _("Enable this setting if your aerial system needs power")))
+			self.createDVBTSetup()
 		if self.nim.isCompatible("ATSC") or (self.nim.isCombined() and self.nim.canBeCompatible("ATSC")):
-			if self.nim.isCombined():
-				self.configModeATSC = getConfigListEntry(_("Configure ATSC"), self.nimConfig.configModeATSC, _("Select 'Yes' when you want to configure this tuner for ATSC"))
-				self.list.append(self.configModeATSC)
-			elif not self.nim.isMultiType():
-				self.configMode = getConfigListEntry(self.indent % _("Configuration mode"), self.nimConfig.configMode, _("Select 'enabled' if this tuner has a signal cable connected, otherwise select 'nothing connected'."))
-				self.list.append(self.configMode)
-			if self.nimConfig.configModeATSC.value if self.nim.isCombined() else self.nimConfig.configMode.value != "nothing":
-				self.list.append(getConfigListEntry(self.indent % _("ATSC provider"), self.nimConfig.atsc, _("Select your ATSC provider.")))
+			self.createATSCSetup()
 
 		if self.nimConfig.configMode.value != "nothing" and config.usage.setup_level.index > 1 and not self.nim.isFBCLink():
 			self.list.append(getConfigListEntry(_("Force legacy signal stats"), self.nimConfig.force_legacy_signal_stats, _("If set to 'yes' signal values (SNR, etc) will be calculated from API V3. This is an old API version that has now been superseded.")))
@@ -328,6 +146,190 @@ class NimSetup(Setup, ServiceStopScreen):
 		self["config"].list = self.list
 		self["key_yellow"].setText((self.nimConfig.configMode.value == "simple" and self.nimConfig.diseqcMode.value in ("single", "diseqc_a_b", "diseqc_a_b_c_d") and (not self.nim.isCombined() or self.nimConfig.configModeDVBS.value)) and _("Auto DiSEqC") or self.configMode and _("Configuration mode") or "")
 		self["key_blue"].setText(self.isChanged() and _("Set default") or "")
+
+	def addConfigModeEntry(self, description):
+		self.configMode = getConfigListEntry(self.indent % _("Configuration mode"), self.nimConfig.configMode, description)
+		self.list.append(self.configMode)
+
+	def addConnectedToEntry(self, slotIds, label, description):
+		self.nimConfig.connectedTo.setChoices([(str(id), nimmanager.getNimDescription(id)) for id in slotIds])
+		self.list.append(getConfigListEntry(self.indent % label, self.nimConfig.connectedTo, description))
+
+	def createCountryConfig(self, countrycodeList, countrycode):
+		default = countrycode in countrycodeList and countrycode or None
+		choices = [("all", _("All"))] + sorted([(x, self.countrycodeToCountry(x)) for x in countrycodeList], key=lambda listItem: listItem[1])
+		return ConfigSelection(default=default, choices=choices)
+
+	def getRegionNames(self, country, getAll, getByCountrycode):
+		if country == "all":
+			return [x[0] for x in sorted(sorted(getAll(), key=lambda listItem: listItem[0]), key=lambda listItem: self.countrycodeToCountry(listItem[2]))]
+		return sorted([x[0] for x in getByCountrycode(country)])
+
+	def createDVBSSetup(self):
+		if self.nim.isCombined():
+			self.configModeDVBS = getConfigListEntry(_("Configure DVB-S"), self.nimConfig.configModeDVBS, _("Select 'Yes' when you want to configure this tuner for DVB-S"))
+			self.list.append(self.configModeDVBS)
+		if (not self.nim.isMultiType() or self.nimConfig.configMode.value != "nothing") and (not self.nim.isCombined() or self.nimConfig.configModeDVBS.value):
+			self.addConfigModeEntry(_("Select 'FBC SCR' if this tuner will connect to a SCR (Unicable/JESS) device. For all other setups select 'FBC automatic'.") if self.nim.isFBCLink() else _("Configure this tuner using simple or advanced options, or loop it through to another tuner, or copy a configuration from another tuner, or disable it."))
+			warning_text = _(" Warning: the selected tuner should not use SCR Unicable type for LNBs because each tuner need a own SCR number.")
+			if self.nimConfig.configMode.value == "simple":  # simple setup
+				self.diseqcModeEntry = getConfigListEntry(self.indent % pgettext("Satellite configuration mode", "Mode"), self.nimConfig.diseqcMode, _("Select how the satellite dish is set up. i.e. fixed dish, single LNB, DiSEqC switch, positioner, etc."))
+				self.list.append(self.diseqcModeEntry)
+				if self.nimConfig.diseqcMode.value in ("single", "toneburst_a_b", "diseqc_a_b", "diseqc_a_b_c_d"):
+					self.createSimpleSetup(self.list, self.nimConfig.diseqcMode.value)
+				if self.nimConfig.diseqcMode.value in ("positioner", "positioner_select"):
+					self.createPositionerSetup(self.list)
+			elif self.nimConfig.configMode.value == "equal":
+				self.addConnectedToEntry(nimmanager.canEqualTo(self.slotid), _("Tuner"), _("This setting allows the tuner configuration to be a duplication of how another tuner is already configured.") + warning_text)
+			elif self.nimConfig.configMode.value == "satposdepends":
+				self.addConnectedToEntry(nimmanager.canDependOn(self.slotid), _("Tuner"), _("Select the tuner that controls the motorised dish.") + warning_text)
+			elif self.nimConfig.configMode.value == "loopthrough":
+				self.addConnectedToEntry(nimmanager.canConnectTo(self.slotid), _("Connected to"), _("Select the tuner that this loopthrough depends on.") + warning_text)
+			elif self.nimConfig.configMode.value == "nothing":
+				pass
+			elif self.nimConfig.configMode.value == "advanced":
+				self.createAdvancedSetup()
+			if self.nimConfig.configMode.value != "nothing" and config.usage.setup_level.index >= 2:
+				if fileExists("/proc/stb/frontend/%d/tone_amplitude" % self.nim.slot):
+					self.toneamplitude = getConfigListEntry(self.indent % _("Tone amplitude"), self.nimConfig.toneAmplitude, _("Your receiver can use tone amplitude. Consult your receiver's manual for more information."))
+					self.list.append(self.toneamplitude)
+				if fileExists("/proc/stb/frontend/%d/use_scpc_optimized_search_range" % self.nim.slot):
+					self.scpc = getConfigListEntry(self.indent % _("SCPC optimized search range"), self.nimConfig.scpcSearchRange, _("Your receiver can use SCPC optimized search range. Consult your receiver's manual for more information."))
+					self.list.append(self.scpc)
+				if fileExists("/proc/stb/frontend/%d/t2mirawmode" % self.nim.slot):
+					self.t2mirawmode = getConfigListEntry(self.indent % _("T2MI RAW Mode"), self.nimConfig.t2miRawMode, _("With T2MI RAW mode disabled (default) we can use single T2MI PLP de-encapsulation. With T2MI RAW mode enabled we can use astra-sm to analyze T2MI"))
+					self.list.append(self.t2mirawmode)
+
+	def createAdvancedSetup(self):
+		advanced_setchoices = False
+		advanced_satposdepends_satlist_choices = ("3607", _("Additional cable of motorized LNB"))
+		advanced_satlist_choices = self.nimConfig.advanced.sats.choices.choices[:]
+		if self.nim.isFBCLink() and ("3602", _('All satellites 2 (USALS)')) in advanced_satlist_choices:
+			advanced_satlist_choices = [(str(orbpos), desc) for (orbpos, desc, flags) in nimmanager.satList[:]]
+			advanced_setchoices = True
+		candependonable = nimmanager.canDependOn(self.slotid, advanced_satposdepends=self.nim.isFBCLink() and "fbc" or "all")
+		if candependonable:
+			if advanced_satposdepends_satlist_choices not in advanced_satlist_choices:
+				advanced_satlist_choices.append(advanced_satposdepends_satlist_choices)
+				advanced_setchoices = True
+		elif advanced_satposdepends_satlist_choices in advanced_satlist_choices:
+			advanced_satlist_choices.remove(advanced_satposdepends_satlist_choices)
+			advanced_setchoices = True
+		if advanced_setchoices:
+			saved_value = self.nimConfig.advanced.sats.saved_value
+			default = saved_value or self.nimConfig.advanced.sats.value
+			if not candependonable and (saved_value is not None and saved_value == "3607" or self.nimConfig.advanced.sats.value == "3607"):
+				default = saved_value = None
+			self.nimConfig.advanced.sats.setChoices(advanced_satlist_choices, default=default)
+			if saved_value is not None:
+				self.nimConfig.advanced.sats.value = saved_value
+			self.nimConfig.advanced.sats.save_forced = True
+		self.advancedSatsEntry = getConfigListEntry(self.indent % _("Satellite"), self.nimConfig.advanced.sats, _("Select the satellite you want to configure. Once that satellite is configured you can select and configure other satellites that will be accessed using this same tuner."))
+		self.list.append(self.advancedSatsEntry)
+		current_config_sats = self.nimConfig.advanced.sats.value
+		if current_config_sats == "3607":
+			self.addConnectedToEntry(candependonable, _("Tuner"), _("Select the tuner that controls the motorised dish."))
+		if current_config_sats in ("3605", "3606", "3607"):
+			if current_config_sats != "3607":
+				self.advancedSelectSatsEntry = getConfigListEntry(self.indent % _("Press OK to select satellites"), self.nimConfig.pressOKtoList, _("Selecting this option allows you to configure a group of satellites in one block."))
+				self.list.append(self.advancedSelectSatsEntry)
+			self.fillListWithAdvancedSatEntrys(self.nimConfig.advanced.sat[int(current_config_sats)])
+		else:
+			cur_orb_pos = self.nimConfig.advanced.sats.orbital_position
+			satlist = list(self.nimConfig.advanced.sat.keys())
+			if cur_orb_pos is not None:
+				if cur_orb_pos not in satlist:
+					cur_orb_pos = satlist[0]
+				self.fillListWithAdvancedSatEntrys(self.nimConfig.advanced.sat[cur_orb_pos])
+		self.have_advanced = True
+
+	def createDVBCSetup(self):
+		if self.nim.isCombined():
+			self.configModeDVBC = getConfigListEntry(_("Configure DVB-C"), self.nimConfig.configModeDVBC, _("Select 'Yes' when you want to configure this tuner for DVB-C"))
+			self.list.append(self.configModeDVBC)
+		elif not self.nim.isMultiType():
+			warning_text = ""
+			if "Vuplus DVB-C NIM(BCM3148)" in self.nim.description and self.nim.isFBCRoot() and self.nim.is_fbc[2] != 1:
+				warning_text = _("Warning: FBC-C V1 tuner should be connected to the first slot to work correctly. Otherwise, only 2 out of 8 demodulators will be available when connected in the second slot. ")
+			self.addConfigModeEntry(warning_text + _("Select 'enabled' if this tuner has a signal cable connected, otherwise select 'nothing connected'."))
+		if not (self.nimConfig.configModeDVBC.value if self.nim.isCombined() else self.nimConfig.configMode.value != "nothing"):
+			return
+		cable = self.nimConfig.cable
+		self.list.append(getConfigListEntry(self.indent % _("Network ID"), cable.scan_networkid, _("This setting depends on your cable provider and location. If you don't know the correct setting refer to the menu in the official cable receiver, or get it from your cable provider, or seek help via internet forum.")))
+		self.cableScanType = getConfigListEntry(self.indent % _("Used service scan type"), cable.scan_type, _("Select 'provider' to scan from the predefined list of cable multiplexes. Select 'bands' to only scan certain parts of the spectrum. Select 'steps' to scan in steps of a particular frequency bandwidth."))
+		self.list.append(self.cableScanType)
+		if cable.scan_type.value == "provider":
+			# country/region tier one
+			if self.cableCountriesEntry is None:
+				self.cableCountries = self.createCountryConfig(nimmanager.getCablesCountrycodeList(), nimmanager.getCableCountrycode(self.slotid))
+				self.cableCountriesEntry = getConfigListEntry(self.indent % _("Country"), self.cableCountries, _("Select your country. If not available select 'all'."))
+				self.originalCableRegion = cable.scan_provider.value
+			# country/region tier two
+			cableNames = self.getRegionNames(self.cableCountries.value, nimmanager.getCablesList, nimmanager.getCablesByCountrycode)
+			default = cable.scan_provider.value in cableNames and cable.scan_provider.value or None
+			self.cableRegions = ConfigSelection(default=default, choices=cableNames)
+
+			def updateCableProvider(configEntry):
+				cable.scan_provider.value = configEntry.value
+				cable.scan_provider.save()
+			self.cableRegions.addNotifier(updateCableProvider)
+			self.cableRegionsEntry = getConfigListEntry(self.indent % _("Region"), self.cableRegions, _("Select your provider and region. If not present in this list you will need to select one of the other 'service scan types'."))
+			self.list.append(self.cableCountriesEntry)
+			self.list.append(self.cableRegionsEntry)
+			return
+		self.cableConfigScanDetails = getConfigListEntry(self.indent % _("Config Scan Details"), cable.config_scan_details, _("Select 'yes' to choose what bands or step sizes will be scanned."))
+		self.list.append(self.cableConfigScanDetails)
+		if not cable.config_scan_details.value:
+			return
+		if cable.scan_type.value == "bands":
+			for band in ("EU VHF I", "EU MID", "EU VHF III", "EU UHF IV", "EU UHF V", "EU SUPER", "EU HYPER", "US LOW", "US MID", "US HIGH", "US SUPER", "US HYPER"):
+				# TRANSLATORS: option name, indicating which type of (DVB-C) band should be scanned. The name of the band is printed in '%s'. E.g.: 'Scan EU MID band'
+				self.list.append(getConfigListEntry(self.indent % (_("Scan %s band") % band), getattr(cable, "scan_band_" + band.replace(" ", "_")), _("Select 'yes' to include the %s band in your search.") % band))
+		else:
+			self.list.append(getConfigListEntry(self.indent % _("Frequency scan step size(khz)"), cable.scan_frequency_steps, _("Enter the frequency step size for the tuner to use when searching for cable multiplexes. For more information consult your cable provider's documentation.")))
+		for modulation in ("QAM16", "QAM32", "QAM64", "QAM128", "QAM256"):
+			# TRANSLATORS: option name, indicating which type of (DVB-C) modulation should be scanned. The modulation type is printed in '%s'. E.g.: 'Scan QAM16'
+			self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % modulation), getattr(cable, "scan_mod_" + modulation.lower()), _("Select 'yes' to include %s multiplexes in your search.") % modulation))
+		for symbolrate in ("6900", "6875"):
+			self.list.append(getConfigListEntry(self.indent % (_("Scan %s") % ("SR" + symbolrate)), getattr(cable, "scan_sr_" + symbolrate), _("Select 'yes' to include symbol rate %s in your search.") % symbolrate))
+		for symbolrate in (cable.scan_sr_ext1, cable.scan_sr_ext2):
+			self.list.append(getConfigListEntry(self.indent % (_("Scan additional SR")), symbolrate, _("This field allows you to search an additional symbol rate up to %s.") % ("7320")))
+
+	def createDVBTSetup(self):
+		if self.nim.isCombined():
+			self.configModeDVBT = getConfigListEntry(_("Configure DVB-T"), self.nimConfig.configModeDVBT, _("Select 'Yes' when you want to configure this tuner for DVB-T"))
+			self.list.append(self.configModeDVBT)
+		elif not self.nim.isMultiType():
+			self.addConfigModeEntry(_("Select 'enabled' if this tuner has a signal cable connected, otherwise select 'nothing connected'."))
+		if not (self.nimConfig.configModeDVBT.value if self.nim.isCombined() else self.nimConfig.configMode.value != "nothing"):
+			return
+		# country/region tier one
+		if self.terrestrialCountriesEntry is None:
+			self.terrestrialCountries = self.createCountryConfig(nimmanager.getTerrestrialsCountrycodeList(), nimmanager.getTerrestrialCountrycode(self.slotid))
+			self.terrestrialCountriesEntry = getConfigListEntry(self.indent % _("Country"), self.terrestrialCountries, _("Select your country. If not available select 'all'."))
+			self.originalTerrestrialRegion = self.nimConfig.terrestrial.value
+		# country/region tier two
+		terrestrialNames = self.getRegionNames(self.terrestrialCountries.value, nimmanager.getTerrestrialsList, nimmanager.getTerrestrialsByCountrycode)
+		default = self.nimConfig.terrestrial.value in terrestrialNames and self.nimConfig.terrestrial.value or None
+		self.terrestrialRegions = ConfigSelection(default=default, choices=terrestrialNames)
+
+		def updateTerrestrialProvider(configEntry):
+			self.nimConfig.terrestrial.value = configEntry.value
+			self.nimConfig.terrestrial.save()
+		self.terrestrialRegions.addNotifier(updateTerrestrialProvider)
+		self.terrestrialRegionsEntry = getConfigListEntry(self.indent % _("Region"), self.terrestrialRegions, _("Select your region. If not available change 'Country' to 'all' and select one of the default alternatives."))
+		self.list.append(self.terrestrialCountriesEntry)
+		self.list.append(self.terrestrialRegionsEntry)
+		self.list.append(getConfigListEntry(self.indent % _("Enable 5V for active antenna"), self.nimConfig.terrestrial_5V, _("Enable this setting if your aerial system needs power")))
+
+	def createATSCSetup(self):
+		if self.nim.isCombined():
+			self.configModeATSC = getConfigListEntry(_("Configure ATSC"), self.nimConfig.configModeATSC, _("Select 'Yes' when you want to configure this tuner for ATSC"))
+			self.list.append(self.configModeATSC)
+		elif not self.nim.isMultiType():
+			self.addConfigModeEntry(_("Select 'enabled' if this tuner has a signal cable connected, otherwise select 'nothing connected'."))
+		if self.nimConfig.configModeATSC.value if self.nim.isCombined() else self.nimConfig.configMode.value != "nothing":
+			self.list.append(getConfigListEntry(self.indent % _("ATSC provider"), self.nimConfig.atsc, _("Select your ATSC provider.")))
 
 	def newConfig(self):
 		if self["config"].getCurrent() == self.multiType:
