@@ -17,6 +17,8 @@
 #
 #######################################################################
 
+from time import monotonic
+
 from Components.Converter.Converter import Converter
 from Components.Element import cached
 from Components.Converter.Poll import Poll
@@ -88,6 +90,7 @@ class VNetSpeedInfo(Poll, Converter):
 		self.drop_wlanreceive = 0
 		self.error_wlantransmite = 0
 		self.drop_wlantransmite = 0
+		self.lastpoll = 0
 
 		Converter.__init__(self, type)
 		self.type = type
@@ -156,6 +159,9 @@ class VNetSpeedInfo(Poll, Converter):
 	text = property(getText)
 
 	def updateNetSpeedInfoStatus(self):
+		now = monotonic()
+		elapsed = now - self.lastpoll
+		self.lastpoll = now
 		flaglan = 0
 		flagwlan = 0
 		bwm = open("/proc/net/dev")
@@ -187,8 +193,8 @@ class VNetSpeedInfo(Poll, Converter):
 				self.error_lanreceive = int(sp[2])
 				self.drop_lanreceive = int(sp[3])
 				if self.lanreceivetotal > 0:
-					self.lanreceive = float(newlanreceive - self.lanreceivetotal) * 8 / 1024
-					self.lanreceivemb = float(newlanreceive - self.lanreceivetotal) / 1024
+					self.lanreceive = float(newlanreceive - self.lanreceivetotal) * 8 / 1024 / elapsed
+					self.lanreceivemb = float(newlanreceive - self.lanreceivetotal) / 1024 / elapsed
 				else:
 					self.lanreceive = 0
 				self.lanreceivetotal = newlanreceive
@@ -197,8 +203,8 @@ class VNetSpeedInfo(Poll, Converter):
 				self.error_lantransmite = int(sp[10])
 				self.drop_lantransmite = int(sp[11])
 				if self.lantransmittotal > 0:
-					self.lantransmit = float(newlantransmit - self.lantransmittotal) * 8 / 1024
-					self.lantransmitmb = float(newlantransmit - self.lantransmittotal) / 1024
+					self.lantransmit = float(newlantransmit - self.lantransmittotal) * 8 / 1024 / elapsed
+					self.lantransmitmb = float(newlantransmit - self.lantransmittotal) / 1024 / elapsed
 				else:
 					self.lantransmit = 0
 				self.lantransmittotal = newlantransmit
@@ -226,8 +232,8 @@ class VNetSpeedInfo(Poll, Converter):
 				self.error_wlanreceive = int(sp[2])
 				self.drop_wlanreceive = int(sp[3])
 				if self.wlanreceivetotal > 0:
-					self.wlanreceive = float(newwlanreceive - self.wlanreceivetotal) * 8 / 1024
-					self.wlanreceivemb = float(newwlanreceive - self.wlanreceivetotal) / 1024
+					self.wlanreceive = float(newwlanreceive - self.wlanreceivetotal) * 8 / 1024 / elapsed
+					self.wlanreceivemb = float(newwlanreceive - self.wlanreceivetotal) / 1024 / elapsed
 				else:
 					self.wlanreceive = 0
 				self.wlanreceivetotal = newwlanreceive
@@ -236,8 +242,8 @@ class VNetSpeedInfo(Poll, Converter):
 				self.error_wlantransmite = int(sp[10])
 				self.drop_wlantransmite = int(sp[11])
 				if self.wlantransmittotal > 0:
-					self.wlantransmit = float(newwlantransmit - self.wlantransmittotal) * 8 / 1024
-					self.wlantransmitmb = float(newwlantransmit - self.wlantransmittotal) / 1024
+					self.wlantransmit = float(newwlantransmit - self.wlantransmittotal) * 8 / 1024 / elapsed
+					self.wlantransmitmb = float(newwlantransmit - self.wlantransmittotal) / 1024 / elapsed
 				else:
 					self.wlantransmit = 0
 				self.wlantransmittotal = newwlantransmit
