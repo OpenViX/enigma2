@@ -362,7 +362,7 @@ class ChannelContextMenu(Screen):
 							_append_when_current_valid(current, menu, actions, (_("Add service to favourites"), self.addServiceToBouquetSelected), level=0, key="4")
 							self.addFunction = self.addServiceToBouquetSelected
 
-					if self.parentalControlEnabled:
+					if self.parentalControlEnabled and not (self.inBouquet and current_root and not (current_root.flags & eServiceReference.isGroup)):  # in an editable bouquet these entries are added below
 						if self.parentalControl.getProtectionLevel(csel.getCurrentSelection().toCompareString()) == -1:
 							_append_when_current_valid(current, menu, actions, (_("Add to parental protection"), boundFunction(self.addParentalProtection, current)), level=0, key="bullet")
 						else:
