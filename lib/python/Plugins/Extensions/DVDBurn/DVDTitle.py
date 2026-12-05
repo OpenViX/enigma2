@@ -89,7 +89,7 @@ class DVDTitle:
 			if active:
 				trackstring = audiotrack.format.value
 				language = audiotrack.language.value
-				if language in languageChoices:
+				if language in languageChoices.langdict:
 					trackstring += ' (' + languageChoices.langdict[language] + ')'
 				audiolist.append(trackstring)
 		audiostring = ', '.join(audiolist)
