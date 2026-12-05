@@ -226,14 +226,14 @@ class Language:
 			T2 = catalog.gettext("Language selection")
 			T3 = catalog.gettext("Cancel")
 			T4 = catalog.gettext("Save")
-			f.write('"' + lang + '"' + ': {\n')
-			f.write('\t "T1"' + ': "' + T1 + '",\n')
-			f.write('\t "T2"' + ': "' + T2 + '",\n')
-			f.write('\t "T3"' + ': "' + T3 + '",\n')
-			f.write('\t "T4"' + ': "' + T4 + '",\n')
+			f.write('%r: {\n' % lang)
+			f.write('\t "T1": %r,\n' % T1)
+			f.write('\t "T2": %r,\n' % T2)
+			f.write('\t "T3": %r,\n' % T3)
+			f.write('\t "T4": %r,\n' % T4)
 			f.write('},\n')
 		f.write('}\n')
-		f.close
+		f.close()
 		catalog = None
 		lang = None
 
