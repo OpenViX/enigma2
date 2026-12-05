@@ -1310,17 +1310,15 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 		else:
 			self.keyGoCheckTimeshiftCallback(True)
 
+	START_SCAN = 0
+	SEARCH_CABLE_TRANSPONDERS = 1
+	SEARCH_TERRESTRIAL2_TRANSPONDERS = 2
+
 	def keyGoCheckTimeshiftCallback(self, answer):
-		START_SCAN = 0
-		SEARCH_CABLE_TRANSPONDERS = 1
-		SEARCH_TERRESTRIAL2_TRANSPONDERS = 2
 		if not answer or self.scan_nims.value == "":
 			return
 		tlist = []
 		self.tlist = None
-		flags = 0
-		removeAll = True
-		action = START_SCAN
 		index_to_scan = int(self.scan_nims.value)
 
 		if self.scan_nims == []:
@@ -1330,139 +1328,15 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 		nim = nimmanager.nim_slots[index_to_scan]
 		print("[ScanSetup] nim", nim.slot)
 		if self.DVB_type.value == "DVB-S":
-			print("[ScanSetup] is compatible with DVB-S")
-			if self.scan_type.value == "single_transponder":
-				# these lists are generated for each tuner, so this has work.
-				assert len(self.satList) > index_to_scan
-				assert len(self.scan_satselection) > index_to_scan
-
-				nimsats = self.satList[index_to_scan]
-				selsatidx = self.scan_satselection[index_to_scan].index
-
-				# however, the satList itself could be empty. in that case, "index" is 0 (for "None").
-				if len(nimsats):
-					orbpos = nimsats[selsatidx][0]
-					if self.scan_sat.system.value == eDVBFrontendParametersSatellite.System_DVB_S:
-						fec = self.scan_sat.fec.value
-					else:
-						fec = self.scan_sat.fec_s2.value
-					print("[ScanSetup] add sat transponder")
-					self.addSatTransponder(tlist, self.scan_sat.frequency.value,
-								self.scan_sat.symbolrate.value,
-								self.scan_sat.polarization.value,
-								fec,
-								self.scan_sat.inversion.value,
-								orbpos,
-								self.scan_sat.system.value,
-								self.scan_sat.modulation.value,
-								self.scan_sat.rolloff.value,
-								self.scan_sat.pilot.value,
-								self.scan_sat.is_id.value,
-								self.scan_sat.pls_mode.value,
-								self.scan_sat.pls_code.value,
-								self.scan_sat.t2mi_plp_id.value,
-								self.scan_sat.t2mi_pid.value)
-				removeAll = False
-			elif self.scan_type.value == "predefined_transponder":
-				nimsats = self.satList[index_to_scan]
-				selsatidx = self.scan_satselection[index_to_scan].index
-				if len(nimsats):
-					orbpos = nimsats[selsatidx][0]
-					tps = nimmanager.getTransponders(orbpos, index_to_scan)
-					if len(tps) and len(tps) > self.preDefTransponders.index:
-						tp = tps[self.preDefTransponders.index]
-						self.addSatTransponder(tlist, tp[1] // 1000, tp[2] // 1000, tp[3], tp[4], tp[7], orbpos, tp[5], tp[6], tp[8], tp[9], tp[10], tp[11], tp[12], tp[13], tp[14])
-				removeAll = False
-			elif self.scan_type.value == "single_satellite":
-				nimsats = self.satList[index_to_scan]
-				if nimsats:
-					getInitialTransponderList(tlist, nimsats[self.scan_satselection[index_to_scan].index][0], index_to_scan)
-			elif "multisat" in self.scan_type.value:
-				# SatList = nimmanager.getSatListForNim(index_to_scan)  # not used variable?
-				for x in self.multiscanlist:
-					if x[1].value:
-						print("[ScanSetup]    " + str(x[0]))
-						getInitialTransponderList(tlist, x[0], index_to_scan)
-
+			removeAll, action, flags = self.buildDVBSTransponderList(tlist, index_to_scan, nim)
 		elif self.DVB_type.value == "DVB-C":
-			if self.scan_typecable.value == "single_transponder":
-				self.addCabTransponder(tlist, self.scan_cab.frequency.value,
-							self.scan_cab.symbolrate.value * 1000,
-							self.scan_cab.modulation.value,
-							self.scan_cab.fec.value,
-							self.scan_cab.inversion.value)
-				removeAll = False
-			elif self.scan_typecable.value == "predefined_transponder":
-				tps = nimmanager.getTranspondersCable(index_to_scan)
-				if len(tps) and len(tps) > self.CableTransponders.index:
-					tp = tps[self.CableTransponders.index]
-					# 0 transponder type, 1 freq, 2 sym, 3 mod, 4 fec, 5 inv, 6 sys
-					self.addCabTransponder(tlist, tp[1], tp[2], tp[3], tp[4], tp[5])
-				removeAll = False
-			elif self.scan_typecable.value == "complete":
-				if config.Nims[index_to_scan].cable.scan_type.value == "provider":
-					getInitialCableTransponderList(tlist, index_to_scan)
-				elif nimmanager.nim_slots[index_to_scan].supportsBlindScan():
-					flags |= eComponentScan.scanBlindSearch
-					self.addCabTransponder(tlist, 73000, (866000 - 73000) // 1000,
-								eDVBFrontendParametersCable.Modulation_Auto,
-								eDVBFrontendParametersCable.FEC_Auto,
-								eDVBFrontendParametersCable.Inversion_Unknown)
-					removeAll = False
-				else:
-					action = SEARCH_CABLE_TRANSPONDERS
-
+			removeAll, action, flags = self.buildDVBCTransponderList(tlist, index_to_scan, nim)
 		elif self.DVB_type.value == "DVB-T":
-			if self.scan_typeterrestrial.value == "single_transponder":
-				if self.scan_input_as.value == "channel":
-					frequency = channel2frequency(self.scan_ter.channel.value, self.ter_tnumber)
-				else:
-					frequency = self.scan_ter.frequency.value * 1000
-				self.addTerTransponder(tlist,
-						frequency,
-						inversion=self.scan_ter.inversion.value,
-						bandwidth=self.scan_ter.bandwidth.value,
-						fechigh=self.scan_ter.fechigh.value,
-						feclow=self.scan_ter.feclow.value,
-						modulation=self.scan_ter.modulation.value,
-						transmission=self.scan_ter.transmission.value,
-						guard=self.scan_ter.guard.value,
-						hierarchy=self.scan_ter.hierarchy.value,
-						system=self.scan_ter.system.value,
-						plp_id=self.scan_ter.plp_id.value)
-				removeAll = False
-			elif self.scan_typeterrestrial.value == "predefined_transponder":
-				if self.TerrestrialTransponders is not None:
-					region = self.TerrestrialRegion.description[self.TerrestrialRegion.value]
-					tps = nimmanager.getTranspondersTerrestrial(region)
-					if len(tps) and len(tps) > self.TerrestrialTransponders.index:
-						tp = tps[self.TerrestrialTransponders.index]
-						tlist.append(buildTerTransponder(tp[1], tp[9], tp[2], tp[4], tp[5], tp[3], tp[7], tp[6], tp[8], self.scan_ter.system.value, tp[11]))
-				removeAll = False
-			elif self.scan_typeterrestrial.value == "complete":
-				if nimmanager.getNimName(nim.slot).startswith("Sundtek") and self.scan_ter_complete_type.value == "all":
-					action = SEARCH_TERRESTRIAL2_TRANSPONDERS
-				elif SystemInfo["Blindscan_t2_available"] and self.scan_terrestrial_binary_scan.value and nim.isCompatible("DVB-T2") and len(self.terrestrialTransponderGetCmd(nim.slot)):
-					action = SEARCH_TERRESTRIAL2_TRANSPONDERS
-				else:
-					getInitialTerrestrialTransponderList(tlist, self.TerrestrialRegion.description[self.TerrestrialRegion.value], int(self.scan_ter.complete_system.value))
-
+			removeAll, action, flags = self.buildDVBTTransponderList(tlist, index_to_scan, nim)
 		elif self.DVB_type.value == "ATSC":
-			if self.scan_type_atsc.value == "single_transponder":
-				self.addATSCTransponder(tlist,
-						frequency=self.scan_ats.frequency.value * 1000,
-						modulation=self.scan_ats.modulation.value,
-						inversion=self.scan_ats.inversion.value,
-						system=self.scan_ats.system.value)
-				removeAll = False
-			elif self.scan_type_atsc.value == "predefined_transponder":
-				tps = nimmanager.getTranspondersATSC(index_to_scan)
-				if tps and len(tps) > self.ATSCTransponders.index:
-					tp = tps[self.ATSCTransponders.index]
-					self.addATSCTransponder(tlist, tp[1], tp[2], tp[3], tp[4])
-				removeAll = False
-			elif self.scan_type_atsc.value == "complete":
-				getInitialATSCTransponderList(tlist, index_to_scan)
+			removeAll, action, flags = self.buildATSCTransponderList(tlist, index_to_scan, nim)
+		else:
+			removeAll, action, flags = True, self.START_SCAN, 0
 
 		flags |= self.scan_networkScan.value and eComponentScan.scanNetworkSearch or 0
 
@@ -1482,16 +1356,158 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 		for x in self["config"].list:
 			x[1].save()
 
-		if action == START_SCAN:
+		if action == self.START_SCAN:
 			self.startScan(tlist, flags, index_to_scan, self.networkid)
-		elif action == SEARCH_CABLE_TRANSPONDERS:
+		elif action == self.SEARCH_CABLE_TRANSPONDERS:
 			self.flags = flags
 			self.feid = index_to_scan
 			self.startCableTransponderSearch(self.feid)
-		elif action == SEARCH_TERRESTRIAL2_TRANSPONDERS:
+		elif action == self.SEARCH_TERRESTRIAL2_TRANSPONDERS:
 			self.flags = flags
 			self.feid = index_to_scan
 			self.startTerrestrialTransponderSearch(self.feid, nimmanager.getTerrestrialDescription(self.feid))
+
+	def buildDVBSTransponderList(self, tlist, index_to_scan, nim):
+		# returns removeAll, the action and the extra scan flags
+		print("[ScanSetup] is compatible with DVB-S")
+		if self.scan_type.value == "single_transponder":
+			# these lists are generated for each tuner, so this has work.
+			assert len(self.satList) > index_to_scan
+			assert len(self.scan_satselection) > index_to_scan
+
+			nimsats = self.satList[index_to_scan]
+			selsatidx = self.scan_satselection[index_to_scan].index
+
+			# however, the satList itself could be empty. in that case, "index" is 0 (for "None").
+			if len(nimsats):
+				orbpos = nimsats[selsatidx][0]
+				if self.scan_sat.system.value == eDVBFrontendParametersSatellite.System_DVB_S:
+					fec = self.scan_sat.fec.value
+				else:
+					fec = self.scan_sat.fec_s2.value
+				print("[ScanSetup] add sat transponder")
+				self.addSatTransponder(tlist, self.scan_sat.frequency.value,
+							self.scan_sat.symbolrate.value,
+							self.scan_sat.polarization.value,
+							fec,
+							self.scan_sat.inversion.value,
+							orbpos,
+							self.scan_sat.system.value,
+							self.scan_sat.modulation.value,
+							self.scan_sat.rolloff.value,
+							self.scan_sat.pilot.value,
+							self.scan_sat.is_id.value,
+							self.scan_sat.pls_mode.value,
+							self.scan_sat.pls_code.value,
+							self.scan_sat.t2mi_plp_id.value,
+							self.scan_sat.t2mi_pid.value)
+			return False, self.START_SCAN, 0
+		elif self.scan_type.value == "predefined_transponder":
+			nimsats = self.satList[index_to_scan]
+			selsatidx = self.scan_satselection[index_to_scan].index
+			if len(nimsats):
+				orbpos = nimsats[selsatidx][0]
+				tps = nimmanager.getTransponders(orbpos, index_to_scan)
+				if len(tps) and len(tps) > self.preDefTransponders.index:
+					tp = tps[self.preDefTransponders.index]
+					self.addSatTransponder(tlist, tp[1] // 1000, tp[2] // 1000, tp[3], tp[4], tp[7], orbpos, tp[5], tp[6], tp[8], tp[9], tp[10], tp[11], tp[12], tp[13], tp[14])
+			return False, self.START_SCAN, 0
+		elif self.scan_type.value == "single_satellite":
+			nimsats = self.satList[index_to_scan]
+			if nimsats:
+				getInitialTransponderList(tlist, nimsats[self.scan_satselection[index_to_scan].index][0], index_to_scan)
+		elif "multisat" in self.scan_type.value:
+			# SatList = nimmanager.getSatListForNim(index_to_scan)  # not used variable?
+			for x in self.multiscanlist:
+				if x[1].value:
+					print("[ScanSetup]    " + str(x[0]))
+					getInitialTransponderList(tlist, x[0], index_to_scan)
+		return True, self.START_SCAN, 0
+
+	def buildDVBCTransponderList(self, tlist, index_to_scan, nim):
+		# returns removeAll, the action and the extra scan flags
+		if self.scan_typecable.value == "single_transponder":
+			self.addCabTransponder(tlist, self.scan_cab.frequency.value,
+						self.scan_cab.symbolrate.value * 1000,
+						self.scan_cab.modulation.value,
+						self.scan_cab.fec.value,
+						self.scan_cab.inversion.value)
+			return False, self.START_SCAN, 0
+		elif self.scan_typecable.value == "predefined_transponder":
+			tps = nimmanager.getTranspondersCable(index_to_scan)
+			if len(tps) and len(tps) > self.CableTransponders.index:
+				tp = tps[self.CableTransponders.index]
+				# 0 transponder type, 1 freq, 2 sym, 3 mod, 4 fec, 5 inv, 6 sys
+				self.addCabTransponder(tlist, tp[1], tp[2], tp[3], tp[4], tp[5])
+			return False, self.START_SCAN, 0
+		elif self.scan_typecable.value == "complete":
+			if config.Nims[index_to_scan].cable.scan_type.value == "provider":
+				getInitialCableTransponderList(tlist, index_to_scan)
+			elif nimmanager.nim_slots[index_to_scan].supportsBlindScan():
+				self.addCabTransponder(tlist, 73000, (866000 - 73000) // 1000,
+							eDVBFrontendParametersCable.Modulation_Auto,
+							eDVBFrontendParametersCable.FEC_Auto,
+							eDVBFrontendParametersCable.Inversion_Unknown)
+				return False, self.START_SCAN, eComponentScan.scanBlindSearch
+			else:
+				return True, self.SEARCH_CABLE_TRANSPONDERS, 0
+		return True, self.START_SCAN, 0
+
+	def buildDVBTTransponderList(self, tlist, index_to_scan, nim):
+		# returns removeAll, the action and the extra scan flags
+		if self.scan_typeterrestrial.value == "single_transponder":
+			if self.scan_input_as.value == "channel":
+				frequency = channel2frequency(self.scan_ter.channel.value, self.ter_tnumber)
+			else:
+				frequency = self.scan_ter.frequency.value * 1000
+			self.addTerTransponder(tlist,
+					frequency,
+					inversion=self.scan_ter.inversion.value,
+					bandwidth=self.scan_ter.bandwidth.value,
+					fechigh=self.scan_ter.fechigh.value,
+					feclow=self.scan_ter.feclow.value,
+					modulation=self.scan_ter.modulation.value,
+					transmission=self.scan_ter.transmission.value,
+					guard=self.scan_ter.guard.value,
+					hierarchy=self.scan_ter.hierarchy.value,
+					system=self.scan_ter.system.value,
+					plp_id=self.scan_ter.plp_id.value)
+			return False, self.START_SCAN, 0
+		elif self.scan_typeterrestrial.value == "predefined_transponder":
+			if self.TerrestrialTransponders is not None:
+				region = self.TerrestrialRegion.description[self.TerrestrialRegion.value]
+				tps = nimmanager.getTranspondersTerrestrial(region)
+				if len(tps) and len(tps) > self.TerrestrialTransponders.index:
+					tp = tps[self.TerrestrialTransponders.index]
+					tlist.append(buildTerTransponder(tp[1], tp[9], tp[2], tp[4], tp[5], tp[3], tp[7], tp[6], tp[8], self.scan_ter.system.value, tp[11]))
+			return False, self.START_SCAN, 0
+		elif self.scan_typeterrestrial.value == "complete":
+			if nimmanager.getNimName(nim.slot).startswith("Sundtek") and self.scan_ter_complete_type.value == "all":
+				return True, self.SEARCH_TERRESTRIAL2_TRANSPONDERS, 0
+			elif SystemInfo["Blindscan_t2_available"] and self.scan_terrestrial_binary_scan.value and nim.isCompatible("DVB-T2") and len(self.terrestrialTransponderGetCmd(nim.slot)):
+				return True, self.SEARCH_TERRESTRIAL2_TRANSPONDERS, 0
+			else:
+				getInitialTerrestrialTransponderList(tlist, self.TerrestrialRegion.description[self.TerrestrialRegion.value], int(self.scan_ter.complete_system.value))
+		return True, self.START_SCAN, 0
+
+	def buildATSCTransponderList(self, tlist, index_to_scan, nim):
+		# returns removeAll, the action and the extra scan flags
+		if self.scan_type_atsc.value == "single_transponder":
+			self.addATSCTransponder(tlist,
+					frequency=self.scan_ats.frequency.value * 1000,
+					modulation=self.scan_ats.modulation.value,
+					inversion=self.scan_ats.inversion.value,
+					system=self.scan_ats.system.value)
+			return False, self.START_SCAN, 0
+		elif self.scan_type_atsc.value == "predefined_transponder":
+			tps = nimmanager.getTranspondersATSC(index_to_scan)
+			if tps and len(tps) > self.ATSCTransponders.index:
+				tp = tps[self.ATSCTransponders.index]
+				self.addATSCTransponder(tlist, tp[1], tp[2], tp[3], tp[4])
+			return False, self.START_SCAN, 0
+		elif self.scan_type_atsc.value == "complete":
+			getInitialATSCTransponderList(tlist, index_to_scan)
+		return True, self.START_SCAN, 0
 
 	def setCableTransponderSearchResult(self, tlist):
 		self.tlist = tlist
