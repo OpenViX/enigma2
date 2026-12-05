@@ -128,6 +128,36 @@ class PowerTimerEntry(TimerEntry):
 		if self.end <= self.begin:
 			self.end = self.begin
 
+	def isPlayingMovieOrIPTV(self):
+		ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
+		return ref and ("0:0:0:0:0:0:0:0:0" in ref.toString() or "4097:" in ref.toString())
+
+	def isRecordingDue(self):
+		# recording now, or a recording or zap timer starts within 15 minutes
+		recordTimer = NavigationInstance.instance.RecordTimer
+		return recordTimer.isRecording() or abs(recordTimer.getNextRecordingTime() - time()) <= 900 or abs(recordTimer.getNextZapTime() - time()) <= 900
+
+	def setAutoSleepBegin(self):
+		self.begin = time() + int(self.autosleepdelay) * 60
+		if self.end <= self.begin:
+			self.end = self.begin
+
+	def askStandby(self):
+		if not Screens.Standby.inStandby:  # not already in standby
+			Notifications.AddNotificationWithUniqueIDCallback(self.sendStandbyNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to set your\n%s %s to standby. Do that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
+
+	def askShutdown(self, quitMode, callback, text):
+		# returns True if the box is shutting down now, False if the user has been asked
+		if not Screens.Standby.inTryQuitMainloop:  # not a shutdown messagebox is open
+			if Screens.Standby.inStandby:  # in standby
+				quitMainloop(quitMode)
+				return True
+			Notifications.AddNotificationWithUniqueIDCallback(callback, "PT_StateChange", MessageBox, text, timeout=180)
+		return False
+
+	def askDeepStandby(self):
+		return self.askShutdown(1, self.sendTryQuitMainloopNotification, _("A finished powertimer wants to shutdown your %s %s.\nDo that now?") % (DISPLAYBRAND, MACHINENAME))
+
 	def activate(self):
 		next_state = self.state + 1
 		self.log(5, "activating state %d" % next_state)
@@ -138,9 +168,7 @@ class PowerTimerEntry(TimerEntry):
 			# and sets the initial delay.
 			#
 			eActionMap.getInstance().bindAction('', -0x7FFFFFFF, self.keyPressed)
-			self.begin = time() + int(self.autosleepdelay) * 60
-			if self.end <= self.begin:
-				self.end = self.begin
+			self.setAutoSleepBegin()
 
 		if next_state == self.StatePrepared:
 			self.log(6, "prepare ok, waiting for begin")
@@ -151,7 +179,8 @@ class PowerTimerEntry(TimerEntry):
 		elif next_state == self.StateRunning:
 			self.wasPowerTimerWakeup = False
 			if ospath.exists("/tmp/was_powertimer_wakeup"):
-				self.wasPowerTimerWakeup = int(open("/tmp/was_powertimer_wakeup", "r").read()) and True or False
+				with open("/tmp/was_powertimer_wakeup") as f:
+					self.wasPowerTimerWakeup = bool(int(f.read()))
 				remove("/tmp/was_powertimer_wakeup")
 			# if this timer has been cancelled, just go to "end" state.
 			if self.cancelled:
@@ -171,28 +200,20 @@ class PowerTimerEntry(TimerEntry):
 				return True
 
 			elif self.timerType == TIMERTYPE.STANDBY:
-				if not Screens.Standby.inStandby:  # not already in standby
-					Notifications.AddNotificationWithUniqueIDCallback(self.sendStandbyNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to set your\n%s %s to standby. Do that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
+				self.askStandby()
 				return True
 
 			elif self.timerType == TIMERTYPE.AUTOSTANDBY:
-				if NavigationInstance.instance.getCurrentlyPlayingServiceReference() and ('0:0:0:0:0:0:0:0:0' in NavigationInstance.instance.getCurrentlyPlayingServiceReference().toString() or '4097:' in NavigationInstance.instance.getCurrentlyPlayingServiceReference().toString()):
+				if self.isPlayingMovieOrIPTV():
 					self.do_backoff()
 					# retry
 					return False
-				if not Screens.Standby.inStandby:  # not already in standby
-					Notifications.AddNotificationWithUniqueIDCallback(self.sendStandbyNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to set your\n%s %s to standby. Do that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
-					if self.autosleeprepeat == "once":
-						eActionMap.getInstance().unbindAction('', self.keyPressed)
-						return True
-					else:
-						self.begin = time() + int(self.autosleepdelay) * 60
-						if self.end <= self.begin:
-							self.end = self.begin
-				else:
-					self.begin = time() + int(self.autosleepdelay) * 60
-					if self.end <= self.begin:
-						self.end = self.begin
+				if not Screens.Standby.inStandby and self.autosleeprepeat == "once":
+					self.askStandby()
+					eActionMap.getInstance().unbindAction('', self.keyPressed)
+					return True
+				self.askStandby()
+				self.setAutoSleepBegin()
 
 			elif self.timerType == TIMERTYPE.AUTODEEPSTANDBY:
 
@@ -203,88 +224,51 @@ class PowerTimerEntry(TimerEntry):
 				# of Standby) - similarly for the IPTV player. This should not
 				# prevent a DeepStandby
 				# And check for existing or imminent recordings, etc..
-				# Also added () around the test and split them across lines
-				# to make it clearer what each test is.
 				#
 				from Components.Converter.ClientsStreaming import ClientsStreaming
-				if ((not Screens.Standby.inStandby and NavigationInstance.instance.getCurrentlyPlayingServiceReference() and ('0:0:0:0:0:0:0:0:0' in NavigationInstance.instance.getCurrentlyPlayingServiceReference().toString() or
-					'4097:' in NavigationInstance.instance.getCurrentlyPlayingServiceReference().toString()) or (int(ClientsStreaming("NUMBER").getText()) > 0)) or
-					(NavigationInstance.instance.RecordTimer.isRecording() or abs(NavigationInstance.instance.RecordTimer.getNextRecordingTime() - time()) <= 900 or
-					abs(NavigationInstance.instance.RecordTimer.getNextZapTime() - time()) <= 900) or
+				if ((not Screens.Standby.inStandby and self.isPlayingMovieOrIPTV()) or
+					int(ClientsStreaming("NUMBER").getText()) > 0 or
+					self.isRecordingDue() or
 					(self.autosleepinstandbyonly == 'yes' and not Screens.Standby.inStandby) or
 					(self.autosleepinstandbyonly == 'yes' and Screens.Standby.inStandby and internalHDDNotSleeping())):
 					self.do_backoff()
 					# retry
 					return False
 				if not Screens.Standby.inTryQuitMainloop:  # not a shutdown messagebox is open
-					if Screens.Standby.inStandby:  # in standby
-						quitMainloop(1)
+					if self.askDeepStandby():
 						return True
-					else:
-						Notifications.AddNotificationWithUniqueIDCallback(self.sendTryQuitMainloopNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to shutdown your %s %s.\nDo that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
-						if self.autosleeprepeat == "once":
-							eActionMap.getInstance().unbindAction('', self.keyPressed)
-							return True
-						else:
-							self.begin = time() + int(self.autosleepdelay) * 60
-							if self.end <= self.begin:
-								self.end = self.begin
+					if self.autosleeprepeat == "once":
+						eActionMap.getInstance().unbindAction('', self.keyPressed)
+						return True
+					self.setAutoSleepBegin()
 
 			elif self.timerType == TIMERTYPE.DEEPSTANDBY and self.wasPowerTimerWakeup:
 				self.log(5, "timer ignored: DEEPSTANDBY with wasPowerTimerWakeup set")
 				return True
 
-			elif self.timerType == TIMERTYPE.DEEPSTANDBY and not self.wasPowerTimerWakeup:
-				if NavigationInstance.instance.RecordTimer.isRecording() or abs(NavigationInstance.instance.RecordTimer.getNextRecordingTime() - time()) <= 900 or abs(NavigationInstance.instance.RecordTimer.getNextZapTime() - time()) <= 900:
+			elif self.timerType in (TIMERTYPE.DEEPSTANDBY, TIMERTYPE.REBOOT, TIMERTYPE.RESTART):
+				if self.isRecordingDue():
 					self.do_backoff()
 					# retry
 					return False
-				if not Screens.Standby.inTryQuitMainloop:  # not a shutdown messagebox is open
-					if Screens.Standby.inStandby:  # in standby
-						quitMainloop(1)
-					else:
-						Notifications.AddNotificationWithUniqueIDCallback(self.sendTryQuitMainloopNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to shutdown your %s %s.\nDo that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
-				return True
-
-			elif self.timerType == TIMERTYPE.REBOOT:
-				if NavigationInstance.instance.RecordTimer.isRecording() or abs(NavigationInstance.instance.RecordTimer.getNextRecordingTime() - time()) <= 900 or abs(NavigationInstance.instance.RecordTimer.getNextZapTime() - time()) <= 900:
-					self.do_backoff()
-					# retry
-					return False
-				if not Screens.Standby.inTryQuitMainloop:  # not a shutdown messagebox is open
-					if Screens.Standby.inStandby:  # in standby
-						quitMainloop(2)
-					else:
-						Notifications.AddNotificationWithUniqueIDCallback(self.sendTryToRebootNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to reboot your %s %s.\nDo that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
-				return True
-
-			elif self.timerType == TIMERTYPE.RESTART:
-				if NavigationInstance.instance.RecordTimer.isRecording() or abs(NavigationInstance.instance.RecordTimer.getNextRecordingTime() - time()) <= 900 or abs(NavigationInstance.instance.RecordTimer.getNextZapTime() - time()) <= 900:
-					self.do_backoff()
-					# retry
-					return False
-				if not Screens.Standby.inTryQuitMainloop:  # not a shutdown messagebox is open
-					if Screens.Standby.inStandby:  # in standby
-						quitMainloop(3)
-					else:
-						Notifications.AddNotificationWithUniqueIDCallback(self.sendTryToRestartNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to restart the user interface.\nDo that now?"), timeout=180)
+				if self.timerType == TIMERTYPE.DEEPSTANDBY:
+					self.askDeepStandby()
+				elif self.timerType == TIMERTYPE.REBOOT:
+					self.askShutdown(2, self.sendTryToRebootNotification, _("A finished powertimer wants to reboot your %s %s.\nDo that now?") % (DISPLAYBRAND, MACHINENAME))
+				else:
+					self.askShutdown(3, self.sendTryToRestartNotification, _("A finished powertimer wants to restart the user interface.\nDo that now?"))
 				return True
 
 		elif next_state == self.StateEnded:
 			NavigationInstance.instance.PowerTimer.saveTimer()
 			if self.afterEvent == AFTEREVENT.STANDBY:
-				if not Screens.Standby.inStandby:  # not already in standby
-					Notifications.AddNotificationWithUniqueIDCallback(self.sendStandbyNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to set your\n%s %s to standby. Do that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
+				self.askStandby()
 			elif self.afterEvent == AFTEREVENT.DEEPSTANDBY:
-				if NavigationInstance.instance.RecordTimer.isRecording() or abs(NavigationInstance.instance.RecordTimer.getNextRecordingTime() - time()) <= 900 or abs(NavigationInstance.instance.RecordTimer.getNextZapTime() - time()) <= 900:
+				if self.isRecordingDue():
 					self.do_backoff()
 					# retry
 					return False
-				if not Screens.Standby.inTryQuitMainloop:  # not a shutdown messagebox is open
-					if Screens.Standby.inStandby:  # in standby
-						quitMainloop(1)
-					else:
-						Notifications.AddNotificationWithUniqueIDCallback(self.sendTryQuitMainloopNotification, "PT_StateChange", MessageBox, _("A finished powertimer wants to shutdown your %s %s.\nDo that now?") % (DISPLAYBRAND, MACHINENAME), timeout=180)
+				self.askDeepStandby()
 			return True
 
 	def setAutoincreaseEnd(self, entry=None):
