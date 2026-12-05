@@ -722,9 +722,7 @@ class HdmiCec:
 			if params[1] == 0x00:
 				self.tv_powerstate = "on"
 			elif params[1] == 0x01:
-				self.tv_powerstate = "standby"
-				if config.hdmicec.control_tv_wakeup.value:
-					self.sendWakeupMessages()
+				self.tv_powerstate = "standby"  # only record it: the TV was turned off, waking it again here switches it straight back on
 			printX(f"[HdmiCec] Panasonic Viera self.tv_powerstate:{self.tv_powerstate}")
 			return True
 		return False
@@ -836,9 +834,9 @@ class HdmiCec:
 							self.tv_powerstate = "get_on"
 						elif ctrl0 == 3:
 							self.tv_powerstate = "get_standby"
-						if config.hdmicec.control_tv_wakeup.value and self.tv_powerstate == "standby" and not inStandby:  # box in standby: TV going off is expected, don't wake it again
-							self.sendWakeupMessages()
-						if config.hdmicec.next_boxes_detect.value:
+						# only record the state: the TV reporting standby means it was turned off, so it must not be woken
+						# again here; the box wakes the TV itself when it leaves standby (onLeaveStandby)
+						if ctrl0 == 0 and config.hdmicec.next_boxes_detect.value:  # some other device is powered on
 							self.useStandby = False
 						printX(f"[HDMI-CEC][messageReceived7] powered box found self.tv_powerstate:{self.tv_powerstate}")
 					case 0x91:  # get menu language
