@@ -104,92 +104,44 @@ class ServiceList(GUIComponent):
 		self.onSelectionChanged = []
 
 	def applySkin(self, desktop, parent):
-		def foregroundColorMarked(value):
-			self.l.setColor(eListboxServiceContent.markedForeground, parseColor(value))
-
-		def foregroundColorMarkedSelected(value):
-			self.l.setColor(eListboxServiceContent.markedForegroundSelected, parseColor(value))
-
-		def backgroundColorMarked(value):
-			self.l.setColor(eListboxServiceContent.markedBackground, parseColor(value))
-
-		def backgroundColorMarkedSelected(value):
-			self.l.setColor(eListboxServiceContent.markedBackgroundSelected, parseColor(value))
-
-		def foregroundColorServiceNotAvail(value):
-			self.l.setColor(eListboxServiceContent.serviceNotAvail, parseColor(value))
-
-		def foregroundColorServiceSelected(value):
-			self.l.setColor(eListboxServiceContent.serviceSelected, parseColor(value))
-
-		def foregroundColorEvent(value):
-			self.l.setColor(eListboxServiceContent.eventForeground, parseColor(value))
-
-		def foregroundColorNextEvent(value):
-			self.l.setColor(eListboxServiceContent.eventNextForeground, parseColor(value))
-
-		def foregroundColorEventRemaining(value):
-			self.l.setColor(eListboxServiceContent.eventRemainingForeground, parseColor(value))
-
-		def colorServiceDescription(value):
-			self.l.setColor(eListboxServiceContent.eventForeground, parseColor(value))
-
-		def foregroundColorEventSelected(value):
-			self.l.setColor(eListboxServiceContent.eventForegroundSelected, parseColor(value))
-
-		def foregroundColorEventNextSelected(value):
-			self.l.setColor(eListboxServiceContent.eventNextForegroundSelected, parseColor(value))
-
-		def foregroundColorEventRemainingSelected(value):
-			self.l.setColor(eListboxServiceContent.eventRemainingForegroundSelected, parseColor(value))
-
-		def colorServiceDescriptionSelected(value):
-			self.l.setColor(eListboxServiceContent.eventForegroundSelected, parseColor(value))
-
-		def foregroundColorEventborder(value):
-			self.l.setColor(eListboxServiceContent.eventborderForeground, parseColor(value))
-
-		def foregroundColorEventborderSelected(value):
-			self.l.setColor(eListboxServiceContent.eventborderForegroundSelected, parseColor(value))
-
-		def colorEventProgressbar(value):
-			self.l.setColor(eListboxServiceContent.serviceEventProgressbarColor, parseColor(value))
-
-		def colorEventProgressbarSelected(value):
-			self.l.setColor(eListboxServiceContent.serviceEventProgressbarColorSelected, parseColor(value))
-
-		def colorEventProgressbarBorder(value):
-			self.l.setColor(eListboxServiceContent.serviceEventProgressbarBorderColor, parseColor(value))
-
-		def colorEventProgressbarBorderSelected(value):
-			self.l.setColor(eListboxServiceContent.serviceEventProgressbarBorderColorSelected, parseColor(value))
-
-		def colorServiceRecorded(value):
-			self.l.setColor(eListboxServiceContent.serviceRecorded, parseColor(value))
-
-		def colorFallbackItem(value):
-			self.l.setColor(eListboxServiceContent.serviceItemFallback, parseColor(value))
-
-		def colorServiceSelectedFallback(value):
-			self.l.setColor(eListboxServiceContent.serviceSelectedFallback, parseColor(value))
-
-		def colorServiceDescriptionFallback(value):
-			self.l.setColor(eListboxServiceContent.eventForegroundFallback, parseColor(value))
-
-		def colorServiceDescriptionSelectedFallback(value):
-			self.l.setColor(eListboxServiceContent.eventForegroundSelectedFallback, parseColor(value))
-
-		def colorServiceNextDescriptionFallback(value):
-			self.l.setColor(eListboxServiceContent.eventNextForegroundFallback, parseColor(value))
-
-		def colorServiceNextDescriptionSelectedFallback(value):
-			self.l.setColor(eListboxServiceContent.eventNextForegroundSelectedFallback, parseColor(value))
-
-		def colorServiceRemainingDescriptionFallback(value):
-			self.l.setColor(eListboxServiceContent.eventRemainingForegroundFallback, parseColor(value))
-
-		def colorServiceRemainingDescriptionSelectedFallback(value):
-			self.l.setColor(eListboxServiceContent.eventRemainingForegroundSelectedFallback, parseColor(value))
+		colors = {  # skin attribute: service list color
+			"foregroundColorMarked": eListboxServiceContent.markedForeground,
+			"foregroundColorMarkedSelected": eListboxServiceContent.markedForegroundSelected,
+			"backgroundColorMarked": eListboxServiceContent.markedBackground,
+			"backgroundColorMarkedSelected": eListboxServiceContent.markedBackgroundSelected,
+			"foregroundColorServiceNotAvail": eListboxServiceContent.serviceNotAvail,
+			"foregroundColorServiceSelected": eListboxServiceContent.serviceSelected,
+			"foregroundColorEvent": eListboxServiceContent.eventForeground,
+			"foregroundColorNextEvent": eListboxServiceContent.eventNextForeground,
+			"foregroundColorEventRemaining": eListboxServiceContent.eventRemainingForeground,
+			"colorServiceDescription": eListboxServiceContent.eventForeground,
+			"foregroundColorEventSelected": eListboxServiceContent.eventForegroundSelected,
+			"foregroundColorEventNextSelected": eListboxServiceContent.eventNextForegroundSelected,
+			"foregroundColorEventRemainingSelected": eListboxServiceContent.eventRemainingForegroundSelected,
+			"colorServiceDescriptionSelected": eListboxServiceContent.eventForegroundSelected,
+			"foregroundColorEventborder": eListboxServiceContent.eventborderForeground,
+			"foregroundColorEventborderSelected": eListboxServiceContent.eventborderForegroundSelected,
+			"colorEventProgressbar": eListboxServiceContent.serviceEventProgressbarColor,
+			"colorEventProgressbarSelected": eListboxServiceContent.serviceEventProgressbarColorSelected,
+			"colorEventProgressbarBorder": eListboxServiceContent.serviceEventProgressbarBorderColor,
+			"colorEventProgressbarBorderSelected": eListboxServiceContent.serviceEventProgressbarBorderColorSelected,
+			"colorServiceRecorded": eListboxServiceContent.serviceRecorded,
+			"colorFallbackItem": eListboxServiceContent.serviceItemFallback,
+			"colorServiceSelectedFallback": eListboxServiceContent.serviceSelectedFallback,
+			"colorServiceDescriptionFallback": eListboxServiceContent.eventForegroundFallback,
+			"colorServiceDescriptionSelectedFallback": eListboxServiceContent.eventForegroundSelectedFallback,
+			"colorServiceNextDescriptionFallback": eListboxServiceContent.eventNextForegroundFallback,
+			"colorServiceNextDescriptionSelectedFallback": eListboxServiceContent.eventNextForegroundSelectedFallback,
+			"colorServiceRemainingDescriptionFallback": eListboxServiceContent.eventRemainingForegroundFallback,
+			"colorServiceRemainingDescriptionSelectedFallback": eListboxServiceContent.eventRemainingForegroundSelectedFallback,
+		}
+		sizes = {  # skin attribute: service list function that takes a scaled size
+			"progressbarHeight": self.l.setProgressbarHeight,
+			"progressbarBorderWidth": self.l.setProgressbarBorderWidth,
+			"nonplayableMargins": self.l.setNonplayableMargins,
+			"itemsDistances": self.l.setItemsDistances,
+			"piconMargin": self.l.setPiconMargin,
+		}
 
 		def picServiceEventProgressbar(value):
 			pic = LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, value))
@@ -218,12 +170,6 @@ class ServiceList(GUIComponent):
 			self.ServiceNumberFontName = font.family
 			self.ServiceNumberFontSize = font.pointSize
 
-		def progressbarHeight(value):
-			self.l.setProgressbarHeight(parseScale(value))
-
-		def progressbarBorderWidth(value):
-			self.l.setProgressbarBorderWidth(parseScale(value))
-
 		def progressBarWidth(value):
 			self.progressBarWidth = parseScale(value)
 
@@ -232,15 +178,6 @@ class ServiceList(GUIComponent):
 
 		def fieldMargins(value):
 			self.fieldMargins = parseScale(value)
-
-		def nonplayableMargins(value):
-			self.l.setNonplayableMargins(parseScale(value))
-
-		def itemsDistances(value):
-			self.l.setItemsDistances(parseScale(value))
-
-		def piconMargin(value):
-			self.l.setPiconMargin(parseScale(value))
 
 		def sidesMargin(value):
 			self.sidesMargin = parseScale(value)
@@ -274,7 +211,12 @@ class ServiceList(GUIComponent):
 
 		for (attrib, value) in sorted(self.skinAttributes, key=lambda x: 0 if x[0] == "itemHeight" else 1):
 			try:
-				locals().get(attrib)(value)
+				if attrib in colors:
+					self.l.setColor(colors[attrib], parseColor(value))
+				elif attrib in sizes:
+					sizes[attrib](parseScale(value))
+				else:
+					locals().get(attrib)(value)
 				self.skinAttributes.remove((attrib, value))
 			except Exception:
 				pass
