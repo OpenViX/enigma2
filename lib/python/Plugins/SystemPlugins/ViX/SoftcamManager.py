@@ -679,8 +679,7 @@ class SoftcamAutoPoller:
 						logwarn = logwarn.replace(":", "")
 					if logwarn == "":
 						logwarn = parts[3]
-				else:
-					logwarn = ""
+					break
 			if path.exists(logwarn):
 				if path.getsize(logwarn) > 40000:
 					fh = open(logwarn, "rb+")
