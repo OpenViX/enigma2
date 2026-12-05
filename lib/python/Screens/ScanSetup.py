@@ -1374,8 +1374,9 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 						self.addSatTransponder(tlist, tp[1] // 1000, tp[2] // 1000, tp[3], tp[4], tp[7], orbpos, tp[5], tp[6], tp[8], tp[9], tp[10], tp[11], tp[12], tp[13], tp[14])
 				removeAll = False
 			elif self.scan_type.value == "single_satellite":
-				sat = self.satList[index_to_scan][self.scan_satselection[index_to_scan].index]
-				getInitialTransponderList(tlist, sat[0], index_to_scan)
+				nimsats = self.satList[index_to_scan]
+				if nimsats:
+					getInitialTransponderList(tlist, nimsats[self.scan_satselection[index_to_scan].index][0], index_to_scan)
 			elif "multisat" in self.scan_type.value:
 				# SatList = nimmanager.getSatListForNim(index_to_scan)  # not used variable?
 				for x in self.multiscanlist:
