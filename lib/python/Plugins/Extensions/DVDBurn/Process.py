@@ -391,7 +391,7 @@ class BurnTask(Task):
 				self.error = self.ERROR_UNKNOWN
 				print("BurnTask: unknown error %s" % line)
 		elif line.startswith("FATAL:"):
-			if line.find("already carries isofs!"):
+			if line.find("already carries isofs!") != -1:
 				self.error = self.ERROR_ISOFS
 			else:
 				self.error = self.ERROR_UNKNOWN
