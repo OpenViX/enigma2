@@ -692,7 +692,6 @@ class MovieList(GUIComponent):
 		del self.list[:]
 		del self.markList[:]
 		serviceHandler = eServiceCenter.getInstance()
-		numberOfDirs = 0
 		collectionMode = config.movielist.enable_collections.value
 		if not collectionMode or not self.allowCollections:
 			collectionName = None
@@ -709,24 +708,14 @@ class MovieList(GUIComponent):
 		# Don't navigate above the "root". But if we are in a collection we do want to show the "..".
 		if len(rootPath) > 1 and (path.realpath(rootPath) != path.realpath(config.movielist.root.value) or collectionName):
 			parent = split[0]
-			currentFolder = path.normpath(rootPath) + '/'
 			if collectionName:
-				data = MovieListData()
-				data.txt = ".."
-				data.directorySize = None
-				self.list.append((eServiceReference.fromDirectory(currentFolder), None, 0, data))
-				numberOfDirs += 1
+				self.addParentEntry(path.normpath(rootPath) + '/')
 			elif parent and (parent not in defaultInhibitDirs):
 				# enigma wants an extra '/' appended
 				if not parent.endswith('/'):
 					parent += '/'
-				ref = eServiceReference.fromDirectory(parent)
-				data = MovieListData()
-				data.txt = ".."
-				data.directorySize = None
-				self.list.append((ref, None, 0, data))
-				numberOfDirs += 1
-		firstDir = numberOfDirs
+				self.addParentEntry(parent)
+		firstDir = numberOfDirs = len(self.list)
 
 		if config.usage.movielist_trashcan.value:
 			here = path.realpath(rootPath)
@@ -735,10 +724,7 @@ class MovieList(GUIComponent):
 			MovieList.InTrashFolder = False
 		MovieList.UsingTrashSort = False
 		if MovieList.InTrashFolder:
-			if (config.usage.trashsort_deltime.value == "show record time"):
-				MovieList.UsingTrashSort = MovieList.TRASHSORT_SHOWRECORD
-			elif (config.usage.trashsort_deltime.value == "show delete time"):
-				MovieList.UsingTrashSort = MovieList.TRASHSORT_SHOWDELETE
+			MovieList.UsingTrashSort = {"show record time": MovieList.TRASHSORT_SHOWRECORD, "show delete time": MovieList.TRASHSORT_SHOWDELETE}.get(config.usage.trashsort_deltime.value, False)
 
 		parentalControl = None
 		if config.ParentalControl.servicepinactive.value and config.ParentalControl.storeservicepin.value != "never":
@@ -749,9 +735,7 @@ class MovieList(GUIComponent):
 				break
 			if parentalControl and not parentalControl.sessionPinCached and parentalControl.isProtected(serviceref):
 				continue
-			info = serviceHandler.info(serviceref)
-			if info is None:
-				info = justStubInfo
+			info = serviceHandler.info(serviceref) or justStubInfo
 			begin = info.getInfo(serviceref, iServiceInformation.sTimeCreate)
 			begin2 = 0
 			name = info.getName(serviceref)
@@ -773,16 +757,14 @@ class MovieList(GUIComponent):
 				continue
 
 			if not collectionName and serviceref.flags & eServiceReference.mustDescent:
-				if not name.endswith('.AppleDouble/') and not name.endswith('.AppleDesktop/') and not name.endswith('.AppleDB/') and not name.endswith('Network Trash Folder/') and not name.endswith('Temporary Items/'):
+				if not name.endswith(('.AppleDouble/', '.AppleDesktop/', '.AppleDB/', 'Network Trash Folder/', 'Temporary Items/')):
 					try:
 						begin = stat(serviceref.getPath()).st_mtime
 					except (FileNotFoundError, PermissionError):  # possibly os.stat failed due to unavailable mount or a permission error over a network mount
 						begin = 0
 						import traceback
 						traceback.print_exc()
-					data = MovieListData()
-					data.txt = getItemDisplayNameText(serviceref, info)
-					self.list.append((serviceref, info, begin, data))
+					self.list.append((serviceref, info, begin, self.newData(serviceref, info)))
 					numberOfDirs += 1
 				continue
 
@@ -794,69 +776,19 @@ class MovieList(GUIComponent):
 				# For auto tags, we are keeping a (tag, movies) dictionary.
 				# It will be used later to check if movies have a complete sentence in common.
 				for tag in this_tags:
-					if tag in autotags:
-						autotags[tag].append(name)
-					else:
-						autotags[tag] = [name]
+					autotags.setdefault(tag, []).append(name)
 			else:
 				realtags.update(this_tags)
 			# filter_tags is either None (which means no filter at all), or
 			# a set. In this case, all elements of filter_tags must be present,
 			# otherwise the entry will be dropped.
-			if filter_tags is not None:
-				this_tags_fullname = [" ".join(this_tags)]
-				this_tags_fullname = set(this_tags_fullname)
-				this_tags = set(this_tags)
-				if not this_tags.issuperset(filter_tags) and not this_tags_fullname.issuperset(filter_tags):
-					continue
-			data = MovieListData()
-			data.txt = getItemDisplayNameText(serviceref, info)
-			if begin2 != 0:
-				self.list.append((serviceref, info, begin, data, begin2))
-			else:
-				self.list.append((serviceref, info, begin, data))
+			if filter_tags is not None and not set(this_tags).issuperset(filter_tags) and not {" ".join(this_tags)}.issuperset(filter_tags):
+				continue
+			entry = (serviceref, info, begin, self.newData(serviceref, info))
+			self.list.append(entry + (begin2,) if begin2 != 0 else entry)
 
 		if not collectionName and collectionMode and self.allowCollections:
-			# not displaying the contents of a collection, group similar named
-			# recordings into collections ignoring case
-			groupedFiles = {}
-			items = []
-			for item in self.list:
-				if item[0].flags & eServiceReference.mustDescent:
-					items.append(item)
-				else:
-					name = item[1].getName(item[0]).strip().lower()
-					if collectionMode == 1 and name == split[1].lower():
-						items.append(item)
-					elif groupedFiles.get(name):
-						groupedFiles[name].append(item)
-					else:
-						groupedFiles[name] = [item]
-
-			for key, groupedItems in groupedFiles.items():
-				if len(groupedItems) == 1:
-					# insert single items as normal files
-					items.append(groupedItems[0])
-				elif len(groupedItems) > 1:
-					# more than one item, display a collection
-					# to provide a useful description field, we use the oldest recording as the source
-					# which avoids showing potential spoilers
-					groupedItems = sorted(groupedItems, key=self.buildBeginTimeSortKey, reverse=True)
-					firstItem = groupedItems[0]
-					data = MovieListData()
-					data.txt = firstItem[1].getName(firstItem[0]).strip()
-					data.collectionCount = len(groupedItems)
-					collectionSize = 0
-					for item in groupedItems:
-						fileSize = item[1].getInfoObject(item[0], iServiceInformation.sFileSize)
-						if fileSize is not None:
-							collectionSize += fileSize
-					data.collectionSize = collectionSize
-					data.collectionItems = groupedItems
-					serviceref = eServiceReference(eServiceReference.idFile, eServiceReference.isGroup, data.txt)
-					# For the age of the collection, we use the record time of the newest item in the group
-					items.append((serviceref, serviceref.info(), groupedItems[-1][2], data))
-			self.list = items
+			self.groupCollections(collectionMode, split[1].lower())
 
 		self.firstFileEntry = numberOfDirs
 		self.parentDirectory = 0
@@ -867,66 +799,115 @@ class MovieList(GUIComponent):
 		# that the "Sort by" menu can highlight it and "Sort" knows which to
 		# move on from (both in Screens/MovieSelection.py).
 		#
-		try:
-			self.current_sort = self.temp_sort
+		self.current_sort = getattr(self, "temp_sort", self.sort_type)
+		if hasattr(self, "temp_sort"):
 			del self.temp_sort
-		except:
-			self.current_sort = self.sort_type
-
-		if MovieList.UsingTrashSort:      # Same as SORT_RECORDED, but must come first...
-			self.list = sorted(self.list[:numberOfDirs], key=self.buildBeginTimeSortKey) + sorted(self.list[numberOfDirs:], key=self.buildBeginTimeSortKey)
-			# Having sorted on *deletion* times, re-instate any record times for
-			# *display* if that option is set.
-			# self.list is a list of tuples, so we can't just assign to elements...
-			#
-			if config.usage.trashsort_deltime.value == "show record time":
-				for i in range(len(self.list)):
-					if len(self.list[i]) == 5:
-						x = self.list[i]
-						self.list[i] = (x[0], x[1], x[4], x[3])
-		elif self.current_sort == MovieList.SORT_ALPHANUMERIC:
-			self.list = sorted(self.list[:numberOfDirs], key=self.buildAlphaNumericSortKey) + sorted(self.list[numberOfDirs:], key=self.buildAlphaNumericSortKey)
-		elif self.current_sort == MovieList.SORT_ALPHANUMERIC_REVERSE:
-			self.list = (self.list[:firstDir] + sorted(self.list[firstDir:numberOfDirs], key=self.buildAlphaNumericSortKey, reverse=True) +
-				sorted(self.list[numberOfDirs:], key=self.buildAlphaNumericSortKey, reverse=True))
-		elif self.current_sort == MovieList.SORT_ALPHANUMERIC_FLAT:
-			self.list.sort(key=self.buildAlphaNumericFlatSortKey)
-		elif self.current_sort == MovieList.SORT_ALPHANUMERIC_FLAT_REVERSE:
-			self.list = self.list[:firstDir] + sorted(self.list[firstDir:], key=self.buildAlphaNumericFlatSortKey, reverse=True)
-		elif self.current_sort == MovieList.SORT_RECORDED:
-			self.list = sorted(self.list[:numberOfDirs], key=self.buildBeginTimeSortKey) + sorted(self.list[numberOfDirs:], key=self.buildBeginTimeSortKey)
-		elif self.current_sort == MovieList.SORT_RECORDED_REVERSE:
-			self.list = self.list[:firstDir] + sorted(self.list[firstDir:numberOfDirs], key=self.buildBeginTimeSortKey, reverse=True) + sorted(self.list[numberOfDirs:], key=self.buildBeginTimeSortKey, reverse=True)
-		elif self.current_sort == MovieList.SHUFFLE:
-			dirlist = self.list[:numberOfDirs]
-			shufflelist = self.list[numberOfDirs:]
-			random.shuffle(shufflelist)
-			self.list = dirlist + shufflelist
-		elif self.current_sort == MovieList.SORT_ALPHA_DATE_OLDEST_FIRST:
-			self.list = sorted(self.list[:numberOfDirs], key=self.buildAlphaDateSortKey) + sorted(self.list[numberOfDirs:], key=self.buildAlphaDateSortKey)
-		elif self.current_sort == MovieList.SORT_ALPHAREV_DATE_NEWEST_FIRST:
-			self.list = self.list[:firstDir] + sorted(self.list[firstDir:numberOfDirs], key=self.buildAlphaDateSortKey, reverse=True) + sorted(self.list[numberOfDirs:], key=self.buildAlphaDateSortKey, reverse=True)
-		elif self.current_sort == MovieList.SORT_LONGEST:
-			self.list = sorted(self.list[:numberOfDirs], key=self.buildAlphaNumericSortKey) + sorted(self.list[numberOfDirs:], key=self.buildLengthSortKey, reverse=True)
-		elif self.current_sort == MovieList.SORT_SHORTEST:
-			self.list = sorted(self.list[:numberOfDirs], key=self.buildAlphaNumericSortKey) + sorted(self.list[numberOfDirs:], key=self.buildLengthSortKey)
+		self.sortList(firstDir, numberOfDirs)
 
 		if self.root and numberOfDirs > 0:
-			rootPath = path.normpath(self.root.getPath())
-			if not rootPath.endswith('/'):
-				rootPath += '/'
-			if rootPath != parent:
-				# with new sort types directories may be in between files, so scan whole
-				# list for parentDirectory index. Usually it is the first one anyway
-				for index, item in enumerate(self.list):
-					if item[0].flags & eServiceReference.mustDescent:
-						itempath = path.normpath(item[0].getPath())
-						if not itempath.endswith('/'):
-							itempath += '/'
-						if itempath == rootPath:
-							self.parentDirectory = index
-							break
+			self.findParentDirectory(parent)
 		self.root = root
+		self.buildTags(autotags, realtags)
+
+	def addParentEntry(self, folder):
+		data = MovieListData()
+		data.txt = ".."
+		data.directorySize = None
+		self.list.append((eServiceReference.fromDirectory(folder), None, 0, data))
+
+	def newData(self, serviceref, info):
+		data = MovieListData()
+		data.txt = getItemDisplayNameText(serviceref, info)
+		return data
+
+	def groupCollections(self, collectionMode, folderName):
+		# not displaying the contents of a collection, group similar named
+		# recordings into collections ignoring case
+		groupedFiles = {}
+		items = []
+		for item in self.list:
+			if item[0].flags & eServiceReference.mustDescent:
+				items.append(item)
+			else:
+				name = item[1].getName(item[0]).strip().lower()
+				if collectionMode == 1 and name == folderName:
+					items.append(item)
+				else:
+					groupedFiles.setdefault(name, []).append(item)
+
+		for groupedItems in groupedFiles.values():
+			if len(groupedItems) == 1:
+				# insert single items as normal files
+				items.append(groupedItems[0])
+			else:
+				# more than one item, display a collection
+				# to provide a useful description field, we use the oldest recording as the source
+				# which avoids showing potential spoilers
+				groupedItems = sorted(groupedItems, key=self.buildBeginTimeSortKey, reverse=True)
+				firstItem = groupedItems[0]
+				data = MovieListData()
+				data.txt = firstItem[1].getName(firstItem[0]).strip()
+				data.collectionCount = len(groupedItems)
+				data.collectionSize = sum(fileSize for fileSize in (item[1].getInfoObject(item[0], iServiceInformation.sFileSize) for item in groupedItems) if fileSize is not None)
+				data.collectionItems = groupedItems
+				serviceref = eServiceReference(eServiceReference.idFile, eServiceReference.isGroup, data.txt)
+				# For the age of the collection, we use the record time of the newest item in the group
+				items.append((serviceref, serviceref.info(), groupedItems[-1][2], data))
+		self.list = items
+
+	def sortList(self, firstDir, numberOfDirs):
+		# self.list holds the ".." entry (up to firstDir), then the directories (up to numberOfDirs), then the files
+		if MovieList.UsingTrashSort:  # Same as SORT_RECORDED, but must come first...
+			sort = MovieList.SORT_RECORDED
+		else:
+			sort = self.current_sort
+		if sort == MovieList.SORT_ALPHANUMERIC_FLAT:
+			self.list.sort(key=self.buildAlphaNumericFlatSortKey)
+		elif sort == MovieList.SORT_ALPHANUMERIC_FLAT_REVERSE:
+			self.list = self.list[:firstDir] + sorted(self.list[firstDir:], key=self.buildAlphaNumericFlatSortKey, reverse=True)
+		elif sort == MovieList.SHUFFLE:
+			files = self.list[numberOfDirs:]
+			random.shuffle(files)
+			self.list = self.list[:numberOfDirs] + files
+		elif sort in self.sortKeys:
+			dirKey, dirReverse, fileKey, fileReverse = self.sortKeys[sort]
+			if dirReverse:  # keep the ".." entry at the top
+				dirs = self.list[:firstDir] + sorted(self.list[firstDir:numberOfDirs], key=getattr(self, dirKey), reverse=True)
+			else:
+				dirs = sorted(self.list[:numberOfDirs], key=getattr(self, dirKey))
+			self.list = dirs + sorted(self.list[numberOfDirs:], key=getattr(self, fileKey), reverse=fileReverse)
+		if MovieList.UsingTrashSort and config.usage.trashsort_deltime.value == "show record time":
+			# Having sorted on *deletion* times, re-instate any record times for *display*
+			self.list = [(x[0], x[1], x[4], x[3]) if len(x) == 5 else x for x in self.list]
+
+	sortKeys = {  # sort: (directory sort key, reverse, file sort key, reverse)
+		SORT_ALPHANUMERIC: ("buildAlphaNumericSortKey", False, "buildAlphaNumericSortKey", False),
+		SORT_ALPHANUMERIC_REVERSE: ("buildAlphaNumericSortKey", True, "buildAlphaNumericSortKey", True),
+		SORT_RECORDED: ("buildBeginTimeSortKey", False, "buildBeginTimeSortKey", False),
+		SORT_RECORDED_REVERSE: ("buildBeginTimeSortKey", True, "buildBeginTimeSortKey", True),
+		SORT_ALPHA_DATE_OLDEST_FIRST: ("buildAlphaDateSortKey", False, "buildAlphaDateSortKey", False),
+		SORT_ALPHAREV_DATE_NEWEST_FIRST: ("buildAlphaDateSortKey", True, "buildAlphaDateSortKey", True),
+		SORT_LONGEST: ("buildAlphaNumericSortKey", False, "buildLengthSortKey", True),
+		SORT_SHORTEST: ("buildAlphaNumericSortKey", False, "buildLengthSortKey", False),
+	}
+
+	def findParentDirectory(self, parent):
+		rootPath = path.normpath(self.root.getPath())
+		if not rootPath.endswith('/'):
+			rootPath += '/'
+		if rootPath != parent:
+			# with new sort types directories may be in between files, so scan whole
+			# list for parentDirectory index. Usually it is the first one anyway
+			for index, item in enumerate(self.list):
+				if item[0].flags & eServiceReference.mustDescent:
+					itempath = path.normpath(item[0].getPath())
+					if not itempath.endswith('/'):
+						itempath += '/'
+					if itempath == rootPath:
+						self.parentDirectory = index
+						break
+
+	def buildTags(self, autotags, realtags):
 		# finally, store a list of all tags which were found. these can be presented
 		# to the user to filter the list
 		# ML: Only use the tags that occur more than once in the list OR that were
@@ -935,12 +916,8 @@ class MovieList(GUIComponent):
 		# reverse the dictionary to see which unique movie each tag now references
 		rautotags = {}
 		for tag, movies in autotags.items():
-			if (len(movies) > 1):
-				movies = tuple(movies)  # a tuple can be hashed, but a list not
-				item = rautotags.get(movies, [])
-				if not item:
-					rautotags[movies] = item
-				item.append(tag)
+			if len(movies) > 1:
+				rautotags.setdefault(tuple(movies), []).append(tag)  # a tuple can be hashed, but a list not
 		self.tags = {}
 		for movies, tags in rautotags.items():
 			movie = movies[0]
@@ -971,8 +948,7 @@ class MovieList(GUIComponent):
 					self.tags[match] = set(tags)
 		# Adding the realtags to the tag list
 		for tag in realtags:
-			self.tags[tag] = set([tag])
-
+			self.tags[tag] = {tag}
 	def getSortPrimaryGroup(self, x):
 		if x[0].flags & eServiceReference.mustDescent:
 			txt = getattr(x[3], "txt", None)
