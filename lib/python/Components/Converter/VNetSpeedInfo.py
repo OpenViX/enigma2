@@ -184,7 +184,7 @@ class VNetSpeedInfo(Poll, Converter):
 				if len(sp[11]) == 0:
 					sp[11] = "0"
 				newlanreceive = int(sp[0]) / 1024
-				self.error_lanrecive = int(sp[2])
+				self.error_lanreceive = int(sp[2])
 				self.drop_lanreceive = int(sp[3])
 				if self.lanreceivetotal > 0:
 					self.lanreceive = float(newlanreceive - self.lanreceivetotal) * 8 / 1024
@@ -223,7 +223,7 @@ class VNetSpeedInfo(Poll, Converter):
 				if len(sp[11]) == 0:
 					sp[11] = "0"
 				newwlanreceive = int(sp[0]) / 1024
-				self.error_wlanrecive = int(sp[2])
+				self.error_wlanreceive = int(sp[2])
 				self.drop_wlanreceive = int(sp[3])
 				if self.wlanreceivetotal > 0:
 					self.wlanreceive = float(newwlanreceive - self.wlanreceivetotal) * 8 / 1024
