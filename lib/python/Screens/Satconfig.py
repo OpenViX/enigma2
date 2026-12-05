@@ -848,110 +848,107 @@ class NimSelection(Screen):
 		for x in nimmanager.nim_slots:
 			if x.isFBCLink() and not x.isFBCLinkEnabled():
 				continue
-			slotid = x.slot
-			nimConfig = nimmanager.getNimConfig(x.slot)
-			text = ""
 			if self.showNim(x):
-				fbc_text = ""
-				if x.isFBCTuner():
-					fbc_text = (x.isFBCRoot() and _("Slot %s / FBC in %s") % (x.is_fbc[2], x.is_fbc[1])) or _("Slot %s / FBC virtual %s") % (x.is_fbc[2], x.is_fbc[1] - (x.isCompatible("DVB-S") and 2 or 1))
-				if x.isCompatible("DVB-S"):
-					if nimConfig.configMode.value in ("loopthrough", "equal", "satposdepends"):
-						if x.isFBCLink():
-							text = "%s %s" % (_("FBC automatic\nconnected to"), nimmanager.getNim(int(nimConfig.connectedTo.value)).slot_name)
-						else:
-							text = "%s %s" % ({"loopthrough": _("Loop through from"), "equal": _("Equal to"), "satposdepends": _("Second cable of motorized LNB")}[nimConfig.configMode.value],
-								nimmanager.getNim(int(nimConfig.connectedTo.value)).slot_name)
-						if fbc_text:
-							text += "\n" + fbc_text
-					elif nimConfig.configMode.value == "nothing":
-						if x.isFBCLink():
-							link = getLinkedSlotID(x.slot)
-							if link == -1:
-								text = _("FBC automatic\ninactive")
-							else:
-								link = nimmanager.getNim(link).slot_name
-								text = _("FBC automatic\nconnected to %s") % link
-						else:
-							text = _("not configured")
-						if fbc_text:
-							text += "\n" + fbc_text
-					elif nimConfig.configMode.value == "simple":
-						if nimConfig.diseqcMode.value in ("single", "toneburst_a_b", "diseqc_a_b", "diseqc_a_b_c_d"):
-							text = "%s\n%s: " % ({"single": _("Single"), "toneburst_a_b": _("Toneburst A/B"), "diseqc_a_b": _("DiSEqC A/B"), "diseqc_a_b_c_d": _("DiSEqC A/B/C/D")}[nimConfig.diseqcMode.value],
-								_("Sats"))
-							satnames = []
-							if nimConfig.diseqcA.orbital_position < 3600:
-								satnames.append(nimmanager.getSatName(int(nimConfig.diseqcA.value)))
-							if nimConfig.diseqcMode.value in ("toneburst_a_b", "diseqc_a_b", "diseqc_a_b_c_d"):
-								if nimConfig.diseqcB.orbital_position < 3600:
-									satnames.append(nimmanager.getSatName(int(nimConfig.diseqcB.value)))
-							if nimConfig.diseqcMode.value == "diseqc_a_b_c_d":
-								if nimConfig.diseqcC.orbital_position < 3600:
-									satnames.append(nimmanager.getSatName(int(nimConfig.diseqcC.value)))
-								if nimConfig.diseqcD.orbital_position < 3600:
-									satnames.append(nimmanager.getSatName(int(nimConfig.diseqcD.value)))
-							if len(satnames) <= 2:
-								text += ", ".join(satnames)
-							elif len(satnames) > 2:
-								# basic info - orbital positions only
-								text += ', '.join(sat.split()[0] for sat in satnames)
-						elif nimConfig.diseqcMode.value in ("positioner", "positioner_select"):
-							text = "%s: " % {"positioner": _("Positioner"), "positioner_select": _("Positioner (selecting satellites)")}[nimConfig.diseqcMode.value]
-							if nimConfig.positionerMode.value == "usals":
-								text += "USALS"
-							elif nimConfig.positionerMode.value == "manual":
-								text += _("Manual")
-						else:
-							text = _("Simple")
-						if fbc_text:
-							text = fbc_text + " / " + text
-					elif nimConfig.configMode.value == "advanced":
-						satnames = []
-						sat_list = nimmanager.getSatListForNim(slotid)
-						for sat in sat_list:
-							satnames.append(self.OrbToStr(int(sat[0])))
-						description = ""
-						unicableconnecto = ""
-						if hasattr(nimConfig.advanced, "unicableconnected") and nimConfig.advanced.unicableconnected.value:
-							nim2 = nimConfig.advanced.unicableconnectedTo.value
-							if nim2.isdigit():
-								unicableconnecto = " / " + _("Connected to") + " " + nimmanager.getNim(int(nim2)).slot_name
-						if int(nimConfig.advanced.sat[3607].lnb.value) != 0:
-							ident = satnames and " + " or " "
-							description = "%s(%s %s)" % (ident, (x.isFBCLink() and unicableconnecto and _(" unicable LNB input of rotor")) or _("additional cable of rotor"), (unicableconnecto and " " or nimmanager.getNim(int(nimConfig.connectedTo.value)).slot_name))
-						else:
-							rotor_sat_list = nimmanager.getRotorSatListForNim(slotid)
-							if rotor_sat_list:
-								ident = len(sat_list) > len(rotor_sat_list) and " + " or " "
-								description = "%s(%s)" % (ident, _("rotor"))
-						if fbc_text:
-							fbc_text = fbc_text + " / "
-						if satnames or not description:
-							text = "%s\n%s: " % (fbc_text + _("Advanced") + unicableconnecto + description, _("Sats"))
-							text += ", ".join(satnames)
-						elif description:
-							text = "%s\n%s: " % (fbc_text + _("Advanced") + unicableconnecto, _("Sats"))
-							text += description
-				elif x.isCompatible("DVB-T") or x.isCompatible("DVB-C") or x.isCompatible("ATSC"):
-					if nimConfig.configMode.value == "nothing":
-						text = _("Disabled")
-					elif nimConfig.configMode.value == "enabled" and not x.isCombined():
-						text = _("Enabled")
-					if x.isCompatible("DVB-C") and fbc_text:
-						text += "\n" + fbc_text
-				if x.multi_type:
-					enabledTuners = "/".join([y[1].replace("DVB-", "") for y in sorted([({"DVB-S": 1, "DVB-C": 2, "DVB-T": 3, "ATSC": 4}[y[:5]], y) for y in x.getTunerTypesEnabled()])] if nimConfig.configMode.value != "nothing" else [])
-					text = ("%s: %s\n%s" % (_("Modes") if "/" in enabledTuners else _("Mode"), enabledTuners if enabledTuners == 'ATSC' else "DVB-%s" % enabledTuners, text)) if enabledTuners else _("Disabled")
-				if not x.isSupported():
-					text = _("Tuner is not supported")
-				if x.isCompatible("DVB-T") and (_("DVB-T") in (text + x.friendly_full_description) or _("/T") in (text + x.friendly_full_description)) and _("Disabled") not in text and hasattr(nimConfig, "terrestrial_5V") and nimConfig.terrestrial_5V.value:
-					text += _(" (+5 volt terrestrial)")
-				self.list.append((slotid, x.friendly_full_description, text or nimConfig.configMode.value, x))
+				nimConfig = nimmanager.getNimConfig(x.slot)
+				text = self.describeSlot(x, nimConfig)
+				self.list.append((x.slot, x.friendly_full_description, text or nimConfig.configMode.value, x))
 		self["nimlist"].setList(self.list)
 		self["nimlist"].updateList(self.list)
 		if index is not None:
 			self["nimlist"].setIndex(index)
+
+	def describeSlot(self, x, nimConfig):
+		text = ""
+		fbc_text = ""
+		if x.isFBCTuner():
+			fbc_text = (x.isFBCRoot() and _("Slot %s / FBC in %s") % (x.is_fbc[2], x.is_fbc[1])) or _("Slot %s / FBC virtual %s") % (x.is_fbc[2], x.is_fbc[1] - (x.isCompatible("DVB-S") and 2 or 1))
+		configMode = nimConfig.configMode.value
+		if x.isCompatible("DVB-S"):
+			if configMode in ("loopthrough", "equal", "satposdepends"):
+				if x.isFBCLink():
+					text = "%s %s" % (_("FBC automatic\nconnected to"), nimmanager.getNim(int(nimConfig.connectedTo.value)).slot_name)
+				else:
+					text = "%s %s" % ({"loopthrough": _("Loop through from"), "equal": _("Equal to"), "satposdepends": _("Second cable of motorized LNB")}[configMode],
+						nimmanager.getNim(int(nimConfig.connectedTo.value)).slot_name)
+				if fbc_text:
+					text += "\n" + fbc_text
+			elif configMode == "nothing":
+				if x.isFBCLink():
+					link = getLinkedSlotID(x.slot)
+					if link == -1:
+						text = _("FBC automatic\ninactive")
+					else:
+						text = _("FBC automatic\nconnected to %s") % nimmanager.getNim(link).slot_name
+				else:
+					text = _("not configured")
+				if fbc_text:
+					text += "\n" + fbc_text
+			elif configMode == "simple":
+				text = self.describeSimple(nimConfig)
+				if fbc_text:
+					text = fbc_text + " / " + text
+			elif configMode == "advanced":
+				text = self.describeAdvanced(x, nimConfig, fbc_text)
+		elif x.isCompatible("DVB-T") or x.isCompatible("DVB-C") or x.isCompatible("ATSC"):
+			if configMode == "nothing":
+				text = _("Disabled")
+			elif configMode == "enabled" and not x.isCombined():
+				text = _("Enabled")
+			if x.isCompatible("DVB-C") and fbc_text:
+				text += "\n" + fbc_text
+		if x.multi_type:
+			enabledTuners = "/".join([y[1].replace("DVB-", "") for y in sorted([({"DVB-S": 1, "DVB-C": 2, "DVB-T": 3, "ATSC": 4}[y[:5]], y) for y in x.getTunerTypesEnabled()])] if configMode != "nothing" else [])
+			text = ("%s: %s\n%s" % (_("Modes") if "/" in enabledTuners else _("Mode"), enabledTuners if enabledTuners == 'ATSC' else "DVB-%s" % enabledTuners, text)) if enabledTuners else _("Disabled")
+		if not x.isSupported():
+			text = _("Tuner is not supported")
+		if x.isCompatible("DVB-T") and (_("DVB-T") in (text + x.friendly_full_description) or _("/T") in (text + x.friendly_full_description)) and _("Disabled") not in text and hasattr(nimConfig, "terrestrial_5V") and nimConfig.terrestrial_5V.value:
+			text += _(" (+5 volt terrestrial)")
+		return text
+
+	def describeSimple(self, nimConfig):
+		diseqcMode = nimConfig.diseqcMode.value
+		ports = {"single": "A", "toneburst_a_b": "AB", "diseqc_a_b": "AB", "diseqc_a_b_c_d": "ABCD"}.get(diseqcMode)
+		if ports:
+			text = "%s\n%s: " % ({"single": _("Single"), "toneburst_a_b": _("Toneburst A/B"), "diseqc_a_b": _("DiSEqC A/B"), "diseqc_a_b_c_d": _("DiSEqC A/B/C/D")}[diseqcMode], _("Sats"))
+			satnames = []
+			for port in ports:
+				sat = getattr(nimConfig, "diseqc" + port)
+				if sat.orbital_position < 3600:
+					satnames.append(nimmanager.getSatName(int(sat.value)))
+			if len(satnames) <= 2:
+				return text + ", ".join(satnames)
+			return text + ", ".join(sat.split()[0] for sat in satnames)  # basic info - orbital positions only
+		if diseqcMode in ("positioner", "positioner_select"):
+			text = "%s: " % {"positioner": _("Positioner"), "positioner_select": _("Positioner (selecting satellites)")}[diseqcMode]
+			if nimConfig.positionerMode.value == "usals":
+				text += "USALS"
+			elif nimConfig.positionerMode.value == "manual":
+				text += _("Manual")
+			return text
+		return _("Simple")
+
+	def describeAdvanced(self, x, nimConfig, fbc_text):
+		sat_list = nimmanager.getSatListForNim(x.slot)
+		satnames = [self.OrbToStr(int(sat[0])) for sat in sat_list]
+		description = ""
+		unicableconnecto = ""
+		if hasattr(nimConfig.advanced, "unicableconnected") and nimConfig.advanced.unicableconnected.value:
+			nim2 = nimConfig.advanced.unicableconnectedTo.value
+			if nim2.isdigit():
+				unicableconnecto = " / " + _("Connected to") + " " + nimmanager.getNim(int(nim2)).slot_name
+		if int(nimConfig.advanced.sat[3607].lnb.value) != 0:
+			ident = satnames and " + " or " "
+			description = "%s(%s %s)" % (ident, (x.isFBCLink() and unicableconnecto and _(" unicable LNB input of rotor")) or _("additional cable of rotor"), (unicableconnecto and " " or nimmanager.getNim(int(nimConfig.connectedTo.value)).slot_name))
+		else:
+			rotor_sat_list = nimmanager.getRotorSatListForNim(x.slot)
+			if rotor_sat_list:
+				ident = len(sat_list) > len(rotor_sat_list) and " + " or " "
+				description = "%s(%s)" % (ident, _("rotor"))
+		if fbc_text:
+			fbc_text = fbc_text + " / "
+		if satnames or not description:
+			return "%s\n%s: " % (fbc_text + _("Advanced") + unicableconnecto + description, _("Sats")) + ", ".join(satnames)
+		return "%s\n%s: " % (fbc_text + _("Advanced") + unicableconnecto, _("Sats")) + description
 
 
 class SelectSatsEntryScreen(Screen):
