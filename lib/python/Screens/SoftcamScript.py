@@ -16,7 +16,6 @@ class SoftcamScript(Setup):
 	def __init__(self, session):
 		self.softcam = CamControl("softcam")
 		self.ecminfo = GetEcmInfo()
-		config.misc.softcams.value == ""
 		Setup.__init__(self, session=session, setup="softcamscriptsetup")
 		self["key_yellow"] = StaticText()
 		self["key_blue"] = StaticText()
