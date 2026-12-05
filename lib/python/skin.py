@@ -1965,35 +1965,24 @@ def readSkin(screen, skin, names, desktop):
 		else:
 			raise SkinError("Applet type '%s' is unknown" % widgetType)
 
-	def processLabel(widget, context, stack=None):
-		w = additionalWidget()
-		w.widget = eLabel
-		w.skinAttributes = []
-		collectAttributes(w.skinAttributes, widget, context, skinPath, ignore=("name",))
-		w = proccesStackAddition(widget, stack, w)
-		screen.additionalWidgets.append(w)
-		if stack:
-			stack.children.append(w)
-
-	def processPixmap(widget, context, stack=None):
-		w = additionalWidget()
-		w.widget = ePixmap
-		w.skinAttributes = []
-		collectAttributes(w.skinAttributes, widget, context, skinPath, ignore=("name",))
-		w = proccesStackAddition(widget, stack, w)
-		screen.additionalWidgets.append(w)
-		if stack:
-			stack.children.append(w)
-
-	def processRectangle(widget, context, stack=None):
+	def processAdditionalWidget(widgetClass, widget, context, stack):
 		item = additionalWidget()
-		item.widget = eRectangle
+		item.widget = widgetClass
 		item.skinAttributes = []
 		collectAttributes(item.skinAttributes, widget, context, skinPath, ignore=("name",))
 		item = proccesStackAddition(widget, stack, item)
 		screen.additionalWidgets.append(item)
 		if stack:
 			stack.children.append(item)
+
+	def processLabel(widget, context, stack=None):
+		processAdditionalWidget(eLabel, widget, context, stack)
+
+	def processPixmap(widget, context, stack=None):
+		processAdditionalWidget(ePixmap, widget, context, stack)
+
+	def processRectangle(widget, context, stack=None):
+		processAdditionalWidget(eRectangle, widget, context, stack)
 
 	def processScreen(widget, context, stack=None):
 		for w in list(widget):
