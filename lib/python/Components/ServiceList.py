@@ -156,9 +156,8 @@ class ServiceList(GUIComponent):
 			font = parseFont(value, parent.scale)
 			self.ServiceInfoFontName = font.family
 			self.ServiceInfoFontSize = font.pointSize
-			font = parseFont(value, ((5, 6), (1, 1)))
 			self.ServiceNextInfoFontName = font.family
-			self.ServiceNextInfoFontSize = font.pointSize
+			self.ServiceNextInfoFontSize = font.pointSize * 5 // 6  # the next event is shown 5/6 the size of the current event
 
 		def serviceRemainingInfoFont(value):
 			font = parseFont(value, parent.scale)
