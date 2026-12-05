@@ -68,6 +68,8 @@ class VNetSpeedInfo(Poll, Converter):
 		Converter.__init__(self, type)
 		self.type = type
 		self.previous = {}  # "lan"/"wlan": (time, rx bytes, tx bytes)
+		self.lastpoll = 0
+		self.lasttext = ""
 
 	def readCounters(self):
 		counters = {"lan": [0] * 12, "wlan": [0] * 12}
@@ -111,6 +113,15 @@ class VNetSpeedInfo(Poll, Converter):
 	@cached
 	def getText(self):
 		now = monotonic()
+		# a read soon after the last one would work the speeds out over too
+		# short a time, so show the last result until the next poll
+		if self.lastpoll and now - self.lastpoll < 0.5:
+			return self.lasttext
+		self.lastpoll = now
+		self.lasttext = self.formatText(now)
+		return self.lasttext
+
+	def formatText(self, now):
 		stats = {kind: self.getStats(kind, values, now) for kind, values in self.readCounters().items()}
 		lan, wlan = stats["lan"]["active"], stats["wlan"]["active"]
 		if self.type == "NET_TYP":
