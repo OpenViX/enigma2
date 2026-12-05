@@ -316,142 +316,133 @@ class ChannelContextMenu(Screen):
 		from Components.ParentalControl import parentalControl
 		self.parentalControl = parentalControl
 		self.parentalControlEnabled = config.ParentalControl.servicepinactive.value
+
+		def add(text, function, level=0, key="bullet"):  # only added if the current entry is valid, see _append_when_current_valid()
+			_append_when_current_valid(current, menu, actions, (text, function), level=level, key=key)
+
+		def addAlways(text, function, key):  # also added when there is no current entry, e.g. in an empty bouquet
+			menu.append(ChoiceEntryComponent(text=(text, function), key=key))
+			actions[key] = function
+
+		def addParentalEntries(bouquet=False):
+			if self.parentalControl.getProtectionLevel(current.toCompareString()) == -1:
+				add(_("Add bouquet to parental protection") if bouquet else _("Add to parental protection"), boundFunction(self.addParentalProtection, current))
+			else:
+				add(_("Remove bouquet from parental protection") if bouquet else _("Remove from parental protection"), boundFunction(self.removeParentalProtection, current))
+			if not bouquet and config.ParentalControl.hideBlacklist.value and not parentalControl.sessionPinCached and config.ParentalControl.storeservicepin.value != "never":
+				add(_("Unhide parental control services"), self.unhideParentalServices)
+
 		if not (current_sel_path or current_sel_flags & (eServiceReference.isDirectory | eServiceReference.isMarker)):
-			_append_when_current_valid(current, menu, actions, (_("Show transponder info"), self.showServiceInformations), level=2, key="0")
+			add(_("Show transponder info"), self.showServiceInformations, 2, "0")
 		if csel.bouquet_mark_edit == OFF and not csel.entry_marked:
 			if not self.inBouquetRootList:
 				isPlayable = not (current_sel_flags & (eServiceReference.isMarker | eServiceReference.isDirectory))
 				if isPlayable:
 					for p in plugins.getPlugins(PluginDescriptor.WHERE_CHANNEL_CONTEXT_MENU):
-						_append_when_current_valid(current, menu, actions, (p.name, boundFunction(self.runPlugin, p)), key="bullet")
+						add(p.name, boundFunction(self.runPlugin, p))
 					if config.servicelist.startupservice.value == current.toString():
-						_append_when_current_valid(current, menu, actions, (_("Stop using as startup service"), self.unsetStartupService), level=0, key="1")
+						add(_("Stop using as startup service"), self.unsetStartupService, 0, "1")
 					else:
-						_append_when_current_valid(current, menu, actions, (_("Set as startup service"), self.setStartupService), level=0, key="1")
+						add(_("Set as startup service"), self.setStartupService, 0, "1")
 					if not (current_sel_path):
-						if Screens.InfoBar.InfoBar.instance.checkStreamrelay(current):
-							_append_when_current_valid(current, menu, actions, (_("Play service without streamrelay"), self.toggleStreamrelay), level=1, key="2")
-						else:
-							_append_when_current_valid(current, menu, actions, (_("Play service with streamrelay"), self.toggleStreamrelay), level=1, key="2")
-						if Screens.InfoBar.InfoBar.instance.checkHideVBI(current):
-							_append_when_current_valid(current, menu, actions, (_("Uncover dashed flickering line for this service"), self.toggleVBI), level=1, key="3")
-						else:
-							_append_when_current_valid(current, menu, actions, (_("Cover dashed flickering line for this service"), self.toggleVBI), level=1, key="3")
-						if eDVBDB.getInstance().getCachedPid(eServiceReference(current.toString()), 9) >> 16 not in (-1, eDVBDB.getInstance().getCachedPid(eServiceReference(current.toString()), 2)):
-							# Only show when a DVB subtitle is cached on this service
-							if eDVBDB.getInstance().getFlag(eServiceReference(current.toString())) & FLAG_CENTER_DVB_SUBS:
-								_append_when_current_valid(current, menu, actions, (_("Do not center DVB subs on this service"), self.removeCenterDVBSubsFlag), level=0, key="bullet")
+						add(_("Play service without streamrelay") if Screens.InfoBar.InfoBar.instance.checkStreamrelay(current) else _("Play service with streamrelay"), self.toggleStreamrelay, 1, "2")
+						add(_("Uncover dashed flickering line for this service") if Screens.InfoBar.InfoBar.instance.checkHideVBI(current) else _("Cover dashed flickering line for this service"), self.toggleVBI, 1, "3")
+						db = eDVBDB.getInstance()
+						ref = eServiceReference(current.toString())
+						if db.getCachedPid(ref, 9) >> 16 not in (-1, db.getCachedPid(ref, 2)):  # Only show when a DVB subtitle is cached on this service
+							if db.getFlag(ref) & FLAG_CENTER_DVB_SUBS:
+								add(_("Do not center DVB subs on this service"), self.removeCenterDVBSubsFlag)
 							else:
-								_append_when_current_valid(current, menu, actions, (_("Center DVB subs on this service"), self.addCenterDVBSubsFlag), level=0, key="bullet")
+								add(_("Center DVB subs on this service"), self.addCenterDVBSubsFlag)
 
 					if haveBouquets:
 						bouquets = self.csel.getBouquetList()
-						if bouquets is None:
-							bouquetCnt = 0
-						else:
-							bouquetCnt = len(bouquets)
-						if not self.inBouquet or bouquetCnt > 1:
-							menu.append(ChoiceEntryComponent(text=(_("Add the currently selected service to a bouquet"), self.addServiceToBouquetSelected), key="4"))  # skip using "_append_when_current_valid" because if we are trying to insert into an empty bouquet "current" will be None, so menu entry will not show
-							actions["4"] = self.addServiceToBouquetSelected  # add key="4" action here because "_append_when_current_valid" is not used above
+						if not self.inBouquet or (bouquets and len(bouquets) > 1):
+							addAlways(_("Add the currently selected service to a bouquet"), self.addServiceToBouquetSelected, "4")
 							self.addFunction = self.addServiceToBouquetSelected
 						if not self.inBouquet:
-							_append_when_current_valid(current, menu, actions, (_("Remove entry"), self.removeEntry), level=0, key="7")
+							add(_("Remove entry"), self.removeEntry, 0, "7")
 							self.removeFunction = self.removeSatelliteService
 					else:
 						if not self.inBouquet:
-							_append_when_current_valid(current, menu, actions, (_("Add service to favourites"), self.addServiceToBouquetSelected), level=0, key="4")
+							add(_("Add service to favourites"), self.addServiceToBouquetSelected, 0, "4")
 							self.addFunction = self.addServiceToBouquetSelected
 
 					if self.parentalControlEnabled and not (self.inBouquet and current_root and not (current_root.flags & eServiceReference.isGroup)):  # in an editable bouquet these entries are added below
-						if self.parentalControl.getProtectionLevel(csel.getCurrentSelection().toCompareString()) == -1:
-							_append_when_current_valid(current, menu, actions, (_("Add to parental protection"), boundFunction(self.addParentalProtection, current)), level=0, key="bullet")
-						else:
-							_append_when_current_valid(current, menu, actions, (_("Remove from parental protection"), boundFunction(self.removeParentalProtection, current)), level=0, key="bullet")
-						if config.ParentalControl.hideBlacklist.value and not parentalControl.sessionPinCached and config.ParentalControl.storeservicepin.value != "never":
-							_append_when_current_valid(current, menu, actions, (_("Unhide parental control services"), self.unhideParentalServices), level=0, key="bullet")
+						addParentalEntries()
 				else:
 					if 'FROM SATELLITES' in current_root.getPath() and (info := eServiceCenter.getInstance().info(current)) and _("Services") in info.getName(current):
 						unsigned_orbpos = current.getUnsignedData(4) >> 16
 						if unsigned_orbpos == 0xFFFF:
-							_append_when_current_valid(current, menu, actions, (_("Remove cable services"), self.removeSatelliteServices), level=0, key="bullet")
+							add(_("Remove cable services"), self.removeSatelliteServices)
 						elif unsigned_orbpos == 0xEEEE:
-							_append_when_current_valid(current, menu, actions, (_("Remove terrestrial services"), self.removeSatelliteServices), level=0, key="bullet")
+							add(_("Remove terrestrial services"), self.removeSatelliteServices)
 						else:
-							_append_when_current_valid(current, menu, actions, (_("Remove selected satellite"), self.removeSatelliteServices), level=0, key="bullet")
+							add(_("Remove selected satellite"), self.removeSatelliteServices)
 					if haveBouquets:
 						if not self.inBouquet and "PROVIDERS" not in current_sel_path:
-							_append_when_current_valid(current, menu, actions, (_("Copy to bouquets"), self.copyCurrentToBouquetList), level=0, key="bullet")
+							add(_("Copy to bouquets"), self.copyCurrentToBouquetList)
 					if ("flags == %d" % (FLAG_SERVICE_NEW_FOUND)) in current_sel_path:
-						_append_when_current_valid(current, menu, actions, (_("Remove all new found flags"), self.removeAllNewFoundFlags), level=0, key="bullet")
+						add(_("Remove all new found flags"), self.removeAllNewFoundFlags)
 				if self.inBouquet:
-					_append_when_current_valid(current, menu, actions, (_("Rename entry"), self.renameEntry), level=0, key="6")
+					add(_("Rename entry"), self.renameEntry, 0, "6")
 					if not inAlternativeList:
-						_append_when_current_valid(current, menu, actions, (_("Remove entry"), self.removeEntry), level=0, key="7")
+						add(_("Remove entry"), self.removeEntry, 0, "7")
 						self.removeFunction = self.removeCurrentService
-						menu.append(ChoiceEntryComponent(text=(_("Add a service or stream to the current bouquet"), self.insertService), key="8"))  # skip using "_append_when_current_valid" because if we are trying to insert into an empty bouquet "current" will be None, so menu entry will not show
-						actions["8"] = self.insertService  # add key="8" action here because "_append_when_current_valid" is not used above
+						addAlways(_("Add a service or stream to the current bouquet"), self.insertService, "8")
 				if current_root and ("flags == %d" % (FLAG_SERVICE_NEW_FOUND)) in current_root.getPath():
-					_append_when_current_valid(current, menu, actions, (_("Remove new found flag"), self.removeNewFoundFlag), level=0, key="bullet")
+					add(_("Remove new found flag"), self.removeNewFoundFlag)
 			else:
 				if self.parentalControlEnabled:
-					if self.parentalControl.getProtectionLevel(current.toCompareString()) == -1:
-						_append_when_current_valid(current, menu, actions, (_("Add bouquet to parental protection"), boundFunction(self.addParentalProtection, current)), level=0, key="bullet")
-					else:
-						_append_when_current_valid(current, menu, actions, (_("Remove bouquet from parental protection"), boundFunction(self.removeParentalProtection, current)), level=0, key="bullet")
-				menu.append(ChoiceEntryComponent(text=(_("Add bouquet"), self.showBouquetInputBox), key="5"))  # skip using "_append_when_current_valid" because if we are trying to insert into an empty root "current" will be None, so menu entry will not show
-				actions["5"] = self.showBouquetInputBox  # add key="5" action here because "_append_when_current_valid" is not used above
-				_append_when_current_valid(current, menu, actions, (_("Rename entry"), self.renameEntry), level=0, key="6")
-				_append_when_current_valid(current, menu, actions, (_("Remove entry"), self.removeEntry), level=0, key="7")
+					addParentalEntries(bouquet=True)
+				addAlways(_("Add bouquet"), self.showBouquetInputBox, "5")
+				add(_("Rename entry"), self.renameEntry, 0, "6")
+				add(_("Remove entry"), self.removeEntry, 0, "7")
 				self.removeFunction = self.removeBouquet
 				if removed_userbouquets_available():
-					_append_when_current_valid(current, menu, actions, (_("Purge deleted user bouquets"), self.purgeDeletedBouquets), level=0, key="bullet")
-					_append_when_current_valid(current, menu, actions, (_("Restore deleted user bouquets"), self.restoreDeletedBouquets), level=0, key="bullet")
+					add(_("Purge deleted user bouquets"), self.purgeDeletedBouquets)
+					add(_("Restore deleted user bouquets"), self.restoreDeletedBouquets)
 		if self.inBouquet:  # current list is editable?
 			if csel.bouquet_mark_edit == OFF:
 				if csel.movemode:
-					_append_when_current_valid(current, menu, actions, (_("Disable move mode"), self.toggleMoveMode), level=0, key="red")
+					add(_("Disable move mode"), self.toggleMoveMode, 0, "red")
 				else:
-					_append_when_current_valid(current, menu, actions, (_("Enable move mode"), self.toggleMoveMode), level=1, key="red")
+					add(_("Enable move mode"), self.toggleMoveMode, 1, "red")
 				self.removeFunction = self.removeCurrentService
 				if not csel.entry_marked and not self.inBouquetRootList and current_root and not (current_root.flags & eServiceReference.isGroup):
-					_append_when_current_valid(current, menu, actions, (_("Add marker"), self.showMarkerInputBox), level=0, key="green")
+					add(_("Add marker"), self.showMarkerInputBox, 0, "green")
 					if not csel.movemode:
 						if haveBouquets:
-							_append_when_current_valid(current, menu, actions, (_("Enable bouquet edit"), self.bouquetMarkStart), level=0, key="yellow")
+							add(_("Enable bouquet edit"), self.bouquetMarkStart, 0, "yellow")
 						else:
-							_append_when_current_valid(current, menu, actions, (_("Enable favourite edit"), self.bouquetMarkStart), level=0, key="yellow")
+							add(_("Enable favourite edit"), self.bouquetMarkStart, 0, "yellow")
 					if SystemInfo["PIPAvailable"]:
 						if not self.parentalControlEnabled or self.parentalControl.getProtectionLevel(current.toCompareString()) == -1:
-							_append_when_current_valid(current, menu, actions, (_("Play as picture in picture"), self.showServiceInPiP), level=0, key="blue")
+							add(_("Play as picture in picture"), self.showServiceInPiP, 0, "blue")
 
 					if self.parentalControlEnabled:
-						if self.parentalControl.getProtectionLevel(csel.getCurrentSelection().toCompareString()) == -1:
-							_append_when_current_valid(current, menu, actions, (_("Add to parental protection"), boundFunction(self.addParentalProtection, current)), level=0, key="bullet")
-						else:
-							_append_when_current_valid(current, menu, actions, (_("Remove from parental protection"), boundFunction(self.removeParentalProtection, current)), level=0, key="bullet")
-						if config.ParentalControl.hideBlacklist.value and not parentalControl.sessionPinCached and config.ParentalControl.storeservicepin.value != "never":
-							_append_when_current_valid(current, menu, actions, (_("Unhide parental control services"), self.unhideParentalServices), level=0, key="bullet")
+						addParentalEntries()
 					if current_sel_flags & eServiceReference.isGroup:
-						_append_when_current_valid(current, menu, actions, (_("Edit alternatives"), self.editAlternativeServices), level=2, key="bullet")
-						_append_when_current_valid(current, menu, actions, (_("Show alternatives"), self.showAlternativeServices), level=2, key="bullet")
-						_append_when_current_valid(current, menu, actions, (_("Remove all alternatives"), self.removeAlternativeServices), level=2, key="bullet")
+						add(_("Edit alternatives"), self.editAlternativeServices, 2)
+						add(_("Show alternatives"), self.showAlternativeServices, 2)
+						add(_("Remove all alternatives"), self.removeAlternativeServices, 2)
 					elif not current_sel_flags & eServiceReference.isMarker:
-						_append_when_current_valid(current, menu, actions, (_("Add alternatives"), self.addAlternativeServices), level=2, key="bullet")
+						add(_("Add alternatives"), self.addAlternativeServices, 2)
 			else:
 				if csel.bouquet_mark_edit == EDIT_BOUQUET:
 					if haveBouquets:
-						_append_when_current_valid(current, menu, actions, (_("End bouquet edit"), self.bouquetMarkEnd), level=0, key="bullet")
-						_append_when_current_valid(current, menu, actions, (_("Abort bouquet edit"), self.bouquetMarkAbort), level=0, key="bullet")
+						add(_("End bouquet edit"), self.bouquetMarkEnd)
+						add(_("Abort bouquet edit"), self.bouquetMarkAbort)
 					else:
-						_append_when_current_valid(current, menu, actions, (_("End favourites edit"), self.bouquetMarkEnd), level=0, key="bullet")
-						_append_when_current_valid(current, menu, actions, (_("Abort favourites edit"), self.bouquetMarkAbort), level=0, key="bullet")
+						add(_("End favourites edit"), self.bouquetMarkEnd)
+						add(_("Abort favourites edit"), self.bouquetMarkAbort)
 					if current_sel_flags & eServiceReference.isMarker:
-						_append_when_current_valid(current, menu, actions, (_("Rename entry"), self.renameEntry), level=0, key="6")
-						_append_when_current_valid(current, menu, actions, (_("Remove entry"), self.removeEntry), level=0, key="7")
+						add(_("Rename entry"), self.renameEntry, 0, "6")
+						add(_("Remove entry"), self.removeEntry, 0, "7")
 						self.removeFunction = self.removeCurrentService
 				else:
-					_append_when_current_valid(current, menu, actions, (_("End alternatives edit"), self.bouquetMarkEnd), level=0, key="bullet")
-					_append_when_current_valid(current, menu, actions, (_("Abort alternatives edit"), self.bouquetMarkAbort), level=0, key="bullet")
+					add(_("End alternatives edit"), self.bouquetMarkEnd)
+					add(_("Abort alternatives edit"), self.bouquetMarkAbort)
 		self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "NumberActions", "MenuActions"], actions)
 
 	def toggleVBI(self):
