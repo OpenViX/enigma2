@@ -102,7 +102,7 @@ class VuWizard(WizardLanguage, Rc):
 		if answer:
 			print("[VuWizard][welcomeAction] arrived")
 			if fileExists("/STARTUP_RECOVERY") or fileExists("/boot/STARTUP_RECOVERY"):
-				self.close
+				self.close()
 			else:
 				with open("/STARTUP", 'w') as f:
 					f.write(STARTUP)
