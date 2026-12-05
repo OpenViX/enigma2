@@ -849,7 +849,7 @@ class SoftcamAutoPoller:
 									print("[SoftcamManager] " + softcamcheck + " is responding like it should")
 									output = open("/tmp/cam.check.log", "a")
 									now = datetime.now()
-									output.write(now.strftime("%Y-%m-%d %H:%M") + ": ' + softcamcheck + ' is responding like it should\n")
+									output.write(now.strftime("%Y-%m-%d %H:%M") + ": " + softcamcheck + " is responding like it should\n")
 									output.close()
 								else:
 									print("[SoftcamManager] " + softcamcheck + " is frozen, Restarting...")
@@ -863,16 +863,16 @@ class SoftcamAutoPoller:
 									print("[SoftcamManager] Starting " + softcamcheck)
 									self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + softcamcheck)
 							elif allow.lower().find("no") != -1:
-								print("[SoftcamManager] Telnet info not allowed, can not check if frozen")
+								print("[SoftcamManager] Webinfo not allowed, can not check if frozen")
 								output = open("/tmp/cam.check.log", "a")
 								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ":  Webinfo info not allowed, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'\n")
+								output.write(now.strftime("%Y-%m-%d %H:%M") + ": Webinfo not allowed, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'\n")
 								output.close()
 							else:
-								print("[SoftcamManager] Webinfo info not setup, please enable 'ALLOW WEBINFO= YES'")
+								print("[SoftcamManager] Webinfo not set up, can not check if frozen")
 								output = open("/tmp/cam.check.log", "a")
 								now = datetime.now()
-								output.write(now.strftime("%Y-%m-%d %H:%M") + ":  Telnet info not setup, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'\n")
+								output.write(now.strftime("%Y-%m-%d %H:%M") + ": Webinfo not set up, can not check if frozen,\n\tplease enable 'ALLOW WEBINFO: YES'\n")
 								output.close()
 
 					elif softcamcheck_process == "":
