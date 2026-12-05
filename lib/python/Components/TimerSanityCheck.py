@@ -54,6 +54,28 @@ class TimerSanityCheck:
 						return True
 		return False
 
+	def addRepeatedEvents(self, timer, idx):
+		# map the repeat days onto the first week of the epoch, corrected for the local time offset
+		rflags = timer.repeated
+		rflags = ((rflags & 0x7F) >> 3) | ((rflags & 0x07) << 4)
+		begin = timer.begin % 86400
+		if (self.localtimediff > 0) and ((begin + self.localtimediff) > 86400):
+			rflags = ((rflags >> 1) & 0x3F) | ((rflags << 6) & 0x40)
+		elif (self.localtimediff < 0) and (begin < self.localtimediff):
+			rflags = ((rflags << 1) & 0x7E) | ((rflags >> 6) & 0x01)
+		while rflags:
+			if rflags & 1:
+				self.rep_eventlist.append((begin, idx))
+			begin += 86400
+			rflags >>= 1
+
+	def addEvents(self, begin, end, idx):
+		self.nrep_eventlist.extend([(begin, self.bflag, idx), (end, self.eflag, idx)])
+
+	def getTimer(self, idx):
+		# idx -1 is the new timer, 0..n are the existing timers
+		return self.newtimer if idx == -1 else self.check_timerlist[idx]
+
 	def checkTimerlist(self, ext_timer=None):
 		# with special service for external plugins
 		# Entries in eventlist
@@ -91,25 +113,10 @@ class TimerSanityCheck:
 		if self.newtimer.disabled or not self.newtimer.conflict_detection or '%3a//' in self.newtimer.service_ref.ref.toString():
 			print("[TimerSanityCheck] Exception - timer does not have to be checked!")
 			return True
-		curtime = localtime(time())
-		if curtime.tm_year > 1970 and self.newtimer.end < time():
-			print("[TimerSanityCheck] timer is finished!")
-			return True
-		rflags = self.newtimer.repeated
-		rflags = ((rflags & 0x7F) >> 3) | ((rflags & 0x07) << 4)
-		if rflags:
-			begin = self.newtimer.begin % 86400  # map to first day
-			if (self.localtimediff > 0) and ((begin + self.localtimediff) > 86400):
-				rflags = ((rflags >> 1) & 0x3F) | ((rflags << 6) & 0x40)
-			elif (self.localtimediff < 0) and (begin < self.localtimediff):
-				rflags = ((rflags << 1) & 0x7E) | ((rflags >> 6) & 0x01)
-			while rflags:  # then arrange on the week
-				if rflags & 1:
-					self.rep_eventlist.append((begin, -1))
-				begin += 86400
-				rflags >>= 1
+		if self.newtimer.repeated & 0x7F:
+			self.addRepeatedEvents(self.newtimer, -1)
 		else:
-			self.nrep_eventlist.extend([(self.newtimer.begin, self.bflag, -1), (self.newtimer.end, self.eflag, -1)])
+			self.addEvents(self.newtimer.begin, self.newtimer.end, -1)
 
 		##################################################################################
 		# now process existing timers
@@ -120,20 +127,9 @@ class TimerSanityCheck:
 				if timer.disabled or not timer.conflict_detection or not timer.service_ref or '%3a//' in timer.service_ref.ref.toString() or timer.state == TimerEntry.StateEnded:
 					continue
 				if timer.repeated:
-					rflags = timer.repeated
-					rflags = ((rflags & 0x7F) >> 3) | ((rflags & 0x07) << 4)
-					begin = timer.begin % 86400  # map all to first day
-					if (self.localtimediff > 0) and ((begin + self.localtimediff) > 86400):
-						rflags = ((rflags >> 1) & 0x3F) | ((rflags << 6) & 0x40)
-					elif (self.localtimediff < 0) and (begin < self.localtimediff):
-						rflags = ((rflags << 1) & 0x7E) | ((rflags >> 6) & 0x01)
-					while rflags:
-						if rflags & 1:
-							self.rep_eventlist.append((begin, idx))
-						begin += 86400
-						rflags >>= 1
+					self.addRepeatedEvents(timer, idx)
 				else:
-					self.nrep_eventlist.extend([(timer.begin, self.bflag, idx), (timer.end, self.eflag, idx)])
+					self.addEvents(timer.begin, timer.end, idx)
 			self.check_timerlist.append(timer)
 			idx += 1
 
@@ -143,41 +139,22 @@ class TimerSanityCheck:
 			interval_begin = min(self.nrep_eventlist)[0]
 			interval_end = max(self.nrep_eventlist)[0]
 			offset_0 = interval_begin - (interval_begin % 604800)
-			weeks = (interval_end - offset_0) / 604800
-			if (interval_end - offset_0) % 604800:
-				weeks += 1
+			weeks = -(-(interval_end - offset_0) // 604800)  # rounded up
 			for cnt in range(int(weeks)):
-				for event in self.rep_eventlist:
-					if event[1] == -1:  # -1 is the identifier of the changed timer
-						event_begin = self.newtimer.begin
-						event_end = self.newtimer.end
-					else:
-						event_begin = self.check_timerlist[event[1]].begin
-						event_end = self.check_timerlist[event[1]].end
-					new_event_begin = event[0] + offset_0 + (cnt * 604800)
+				for event_time, idx in self.rep_eventlist:
+					timer = self.getTimer(idx)
+					new_event_begin = event_time + offset_0 + (cnt * 604800)
 					# summertime correction
-					new_lth = localtime(new_event_begin).tm_hour
-					new_event_begin += 3600 * (localtime(event_begin).tm_hour - new_lth)
-					new_event_end = new_event_begin + (event_end - event_begin)
-					if event[1] == -1:
-						if new_event_begin >= self.newtimer.begin:  # is the soap already running?
-							self.nrep_eventlist.extend([(new_event_begin, self.bflag, event[1]), (new_event_end, self.eflag, event[1])])
-					else:
-						if new_event_begin >= self.check_timerlist[event[1]].begin:  # is the soap already running?
-							self.nrep_eventlist.extend([(new_event_begin, self.bflag, event[1]), (new_event_end, self.eflag, event[1])])
+					new_event_begin += 3600 * (localtime(timer.begin).tm_hour - localtime(new_event_begin).tm_hour)
+					if new_event_begin >= timer.begin:  # is the soap already running?
+						self.addEvents(new_event_begin, new_event_begin + (timer.end - timer.begin), idx)
 		else:
 			offset_0 = 345600  # the Epoch begins on Thursday
 			for cnt in (0, 1):  # test two weeks to take care of Sunday-Monday transitions
-				for event in self.rep_eventlist:
-					if event[1] == -1:  # -1 is the identifier of the changed timer
-						event_begin = self.newtimer.begin
-						event_end = self.newtimer.end
-					else:
-						event_begin = self.check_timerlist[event[1]].begin
-						event_end = self.check_timerlist[event[1]].end
-					new_event_begin = event[0] + offset_0 + (cnt * 604800)
-					new_event_end = new_event_begin + (event_end - event_begin)
-					self.nrep_eventlist.extend([(new_event_begin, self.bflag, event[1]), (new_event_end, self.eflag, event[1])])
+				for event_time, idx in self.rep_eventlist:
+					timer = self.getTimer(idx)
+					new_event_begin = event_time + offset_0 + (cnt * 604800)
+					self.addEvents(new_event_begin, new_event_begin + (timer.end - timer.begin), idx)
 
 		################################################################################
 		# order list chronological
@@ -190,38 +167,31 @@ class TimerSanityCheck:
 		ConflictTunerType = None
 		newTimerTunerType = None
 		cnt = 0
-		idx = 0
 		overlaplist = []
-		is_ci_timer_conflict = 0
+		is_ci_timer_conflict = False
 
 		ci_timer = False
 		if config.misc.use_ci_assignment.value and cihelper.ServiceIsAssigned(self.newtimer.service_ref.ref) and not (self.newtimer.record_ecm and not self.newtimer.descramble):
 			ci_timer = self.newtimer
-			ci_timer_begin = ci_timer.begin
-			ci_timer_end = ci_timer.end
-			ci_timer_dur = ci_timer_end - ci_timer_begin
-			ci_timer_events = []
-			for ev in self.nrep_eventlist:
-				if ev[2] == -1:
-					ci_timer_events.append((ev[0], ev[0] + ci_timer_dur))
+			ci_timer_dur = ci_timer.end - ci_timer.begin
+			ci_timer_events = [(ev[0], ev[0] + ci_timer_dur) for ev in self.nrep_eventlist if ev[2] == -1]
 
-		for event in self.nrep_eventlist:
-			cnt += event[1]
-			if event[2] == -1:  # new timer
-				timer = self.newtimer
-			else:
-				timer = self.check_timerlist[event[2]]
-			if event[1] == self.bflag:
+		def getServiceType(ref):  # get the service type (DVB-S, DVB-T, DVB-C) of a service reference
+			serviceInfo = serviceHandler.info(ref)
+			serviceInfo = serviceInfo and serviceInfo.getInfoObject(ref, iServiceInformation.sTransponderData)
+			return -1 if serviceInfo is None else serviceInfo.get("tuner_type", -1)
+
+		for idx, (event_time, flag, timer_idx) in enumerate(self.nrep_eventlist):
+			cnt += flag
+			timer = self.getTimer(timer_idx)
+			if flag == self.bflag:
 				tunerType = []
 				ref = timer.service_ref and timer.service_ref.ref
 				timer_ref = timer.service_ref
 				if ref and ref.flags & eServiceReference.isGroup and timer.isRunning():
 					timer_ref = getBestPlayableServiceReference(timer.service_ref.ref, eServiceReference())
 				fakeRecService = NavigationInstance.instance.recordService(timer_ref, True)
-				if fakeRecService:
-					fakeRecResult = fakeRecService.start(True)
-				else:
-					fakeRecResult = -1
+				fakeRecResult = fakeRecService.start(True) if fakeRecService else -1
 				# TODO
 				# if fakeRecResult == -6 and len(NavigationInstance.instance.getRecordings(True)) < 2:
 				# print "[TimerSanityCheck] less than two timers in the simulated recording list - timer conflict is not plausible - ignored !"
@@ -231,65 +201,49 @@ class TimerSanityCheck:
 						feinfo = fakeRecService.frontendInfo()
 						if feinfo and hasattr(feinfo, 'getFrontendData'):
 							tunerType.append(feinfo.getFrontendData().get("tuner_type", -1))
-						feinfo = None
-				else:  # tune failed.. so we must go another way to get service type (DVB-S, DVB-T, DVB-C)
+				elif ref and ref.flags & eServiceReference.isGroup:  # tune failed, so get the service type another way
+					serviceList = serviceHandler.list(ref)  # get all alternative services
+					if serviceList:
+						for ref in serviceList.getContent("R"):
+							type = getServiceType(ref)
+							if type not in tunerType:
+								tunerType.append(type)
+				elif ref:
+					tunerType.append(getServiceType(ref))
 
-					def getServiceType(ref):  # helper function to get a service type of a service reference
-						serviceInfo = serviceHandler.info(ref)
-						serviceInfo = serviceInfo and serviceInfo.getInfoObject(ref, iServiceInformation.sTransponderData)
-						return -1 if serviceInfo is None else serviceInfo.get("tuner_type", -1)
-
-					if ref and ref.flags & eServiceReference.isGroup:  # service group ?
-						serviceList = serviceHandler.list(ref)  # get all alternative services
-						if serviceList:
-							for ref in serviceList.getContent("R"):  # iterate over all group service references
-								type = getServiceType(ref)
-								if type not in tunerType:  # just add single time
-									tunerType.append(type)
-					elif ref:
-						tunerType.append(getServiceType(ref))
-
-				if event[2] == -1:  # new timer
+				if timer_idx == -1:  # new timer
 					newTimerTunerType = tunerType
 				overlaplist.append((fakeRecResult, timer, tunerType))
 				fakeRecList.append((timer, fakeRecService))
-				if fakeRecResult:
-					if ConflictTimer is None:  # just take care of the first conflict
-						ConflictTimer = timer
-						ConflictTunerType = tunerType
-			elif event[1] == self.eflag:
-				for fakeRec in fakeRecList:
-					if timer == fakeRec[0] and fakeRec[1]:
+				if fakeRecResult and ConflictTimer is None:  # just take care of the first conflict
+					ConflictTimer = timer
+					ConflictTunerType = tunerType
+			elif flag == self.eflag:
+				for fakeRec in [fakeRec for fakeRec in fakeRecList if fakeRec[0] == timer]:
+					if fakeRec[1]:
 						NavigationInstance.instance.stopRecordService(fakeRec[1])
 						fakeRecList.remove(fakeRec)
-				fakeRec = None
-				for entry in overlaplist:
-					if entry[1] == timer:
-						overlaplist.remove(entry)
+				overlaplist = [entry for entry in overlaplist if entry[1] != timer]
 			else:
 				print("[TimerSanityCheck] bug: unknown flag!")
 
 			if ci_timer and timer != ci_timer and cihelper.ServiceIsAssigned(timer.service_ref.ref) and not (timer.record_ecm and not timer.descramble):
-				if event[1] == self.bflag:
-					timer_begin = event[0]
-					timer_end = event[0] + (timer.end - timer.begin)
+				if flag == self.bflag:
+					timer_begin = event_time
+					timer_end = event_time + (timer.end - timer.begin)
 				else:
-					timer_end = event[0]
-					timer_begin = event[0] - (timer.end - timer.begin)
+					timer_end = event_time
+					timer_begin = event_time - (timer.end - timer.begin)
 				for ci_ev in ci_timer_events:
-					if (ci_ev[0] >= timer_begin and ci_ev[0] <= timer_end) or (ci_ev[1] >= timer_begin and ci_ev[1] <= timer_end):
+					if (timer_begin <= ci_ev[0] <= timer_end) or (timer_begin <= ci_ev[1] <= timer_end):
 						if ci_timer.service_ref.ref != timer.service_ref.ref:
-							is_ci_timer_conflict = 1
+							is_ci_timer_conflict = True
 							break
-				if is_ci_timer_conflict == 1:
-					if ConflictTimer is None:
-						ConflictTimer = timer
-						ConflictTunerType = tunerType
+				if is_ci_timer_conflict and ConflictTimer is None:
+					ConflictTimer = timer
+					ConflictTunerType = tunerType
 
-			self.nrep_eventlist[idx] = (event[0], event[1], event[2], cnt, overlaplist[:])  # insert a duplicate into current overlaplist
-			fakeRecService = None
-			fakeRecResult = None
-			idx += 1
+			self.nrep_eventlist[idx] = (event_time, flag, timer_idx, cnt, overlaplist[:])  # insert a duplicate into current overlaplist
 
 		if ConflictTimer is None:
 			print("[TimerSanityCheck] conflict not found!")
@@ -300,33 +254,18 @@ class TimerSanityCheck:
 
 		if self.newtimer is not ConflictTimer:  # the new timer is not the conflicting timer?
 			for event in self.nrep_eventlist:
-				if len(event[4]) > 1:  # entry in overlaplist of this event??
-					kt = False
-					nt = False
-					for entry in event[4]:
-						if entry[1] is ConflictTimer:
-							kt = True
-						if entry[1] is self.newtimer:
-							nt = True
-					if nt and kt:
-						ConflictTimer = self.newtimer
-						ConflictTunerType = newTimerTunerType
-						break
+				timers = [entry[1] for entry in event[4]]
+				if len(timers) > 1 and any(t is ConflictTimer for t in timers) and any(t is self.newtimer for t in timers):
+					ConflictTimer = self.newtimer
+					ConflictTunerType = newTimerTunerType
+					break
 
 		self.simultimer = [ConflictTimer]
 		for event in self.nrep_eventlist:
-			if len(event[4]) > 1:  # entry in overlaplist of this event??
+			if len(event[4]) > 1 and any(entry[1] is ConflictTimer for entry in event[4]):
 				for entry in event[4]:
-					if entry[1] is ConflictTimer:
-						break
-				else:
-					continue
-				for entry in event[4]:
-					if not entry[1] in self.simultimer:
-						for x in entry[2]:
-							if x in ConflictTunerType:
-								self.simultimer.append(entry[1])
-								break
+					if entry[1] not in self.simultimer and any(x in ConflictTunerType for x in entry[2]):
+						self.simultimer.append(entry[1])
 
 		if len(self.simultimer) < 2:
 			print("[TimerSanityCheck] possible bug: unknown conflict!")
