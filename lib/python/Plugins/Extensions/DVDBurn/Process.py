@@ -6,6 +6,11 @@ from Screens.MessageBox import MessageBox
 import Tools.Notifications
 
 
+def textSize(draw, text, font):
+	left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+	return right, bottom
+
+
 class png2yuvTask(Task):
 	def __init__(self, job, inputfile, outputfile):
 		Task.__init__(self, job, "Creating menu video")
@@ -170,9 +175,9 @@ class DemuxTask(Task):
 		f = open(self.cutfile, "w")
 		f.write("CollectionPanel.CutMode=4\n")
 		for p in self.cutlist:
-			s = p / 90000
-			m = s / 60
-			h = m / 60
+			s = p // 90000
+			m = s // 60
+			h = m // 60
 
 			m %= 60
 			s %= 60
@@ -421,7 +426,7 @@ class CheckDiskspaceTask(Task):
 				maxsize = titlesize
 			totalsize += titlesize
 		diskSpaceNeeded = totalsize + maxsize
-		job.estimateddvdsize = totalsize / 1024 / 1024
+		job.estimateddvdsize = totalsize // 1024 // 1024
 		totalsize += 50 * 1024 * 1024  # require an extra safety 50 MB
 		self.global_preconditions.append(DiskspacePrecondition(diskSpaceNeeded))
 		self.weighting = 5
@@ -523,8 +528,8 @@ class ImagePrepareTask(Task):
 
 	def conduct(self):
 		try:
-			from ImageFont import truetype
-			from Image import open as Image_open
+			from PIL.ImageFont import truetype
+			from PIL.Image import open as Image_open
 			s = self.job.project.menutemplate.settings
 			(width, height) = s.dimensions.value
 			self.Menus.im_bg_orig = Image_open(s.menubg.value)
@@ -552,8 +557,7 @@ class MenuImageTask(Task):
 	def run(self, callback):
 		self.callback = callback
 		# try:
-		import ImageDraw
-		import Image
+		from PIL import Image, ImageDraw
 
 		s = self.job.project.menutemplate.settings
 		s_top = s.margin_top.value
@@ -565,8 +569,6 @@ class MenuImageTask(Task):
 		nr_cols = s.cols.value
 		nr_rows = s.rows.value
 		thumb_size = s.thumb_size.value
-		if thumb_size[0]:
-			from Image import open as Image_open
 		(s_width, s_height) = s.dimensions.value
 		fonts = self.Menus.fonts
 		im_bg = self.Menus.im_bg_orig.copy()
@@ -575,8 +577,8 @@ class MenuImageTask(Task):
 		draw_bg = ImageDraw.Draw(im_bg)
 		draw_high = ImageDraw.Draw(im_high)
 		if self.menu_count == 1:
-			headlineText = self.job.project.settings.name.value.decode("utf-8")
-			headlinePos = self.getPosition(s.offset_headline.value, 0, 0, s_width, s_top, draw_bg.textsize(headlineText, font=fonts[0]))
+			headlineText = self.job.project.settings.name.value
+			headlinePos = self.getPosition(s.offset_headline.value, 0, 0, s_width, s_top, textSize(draw_bg, headlineText, fonts[0]))
 			draw_bg.text(headlinePos, headlineText, fill=self.Menus.color_headline, font=fonts[0])
 		spuxml = """<?xml version="1.0" encoding="utf-8"?>
 	<subpictures>
@@ -596,11 +598,11 @@ class MenuImageTask(Task):
 		row = 1
 		for title_no in range(menu_start_title, menu_end_title):
 			title = self.job.project.titles[title_no - 1]
-			col_width = (s_width - s_left - s_right) / nr_cols
-			row_height = (s_height - s_top - s_bottom) / nr_rows
-			left = s_left + ((col - 1) * col_width) + s_cols / 2
+			col_width = (s_width - s_left - s_right) // nr_cols
+			row_height = (s_height - s_top - s_bottom) // nr_rows
+			left = s_left + ((col - 1) * col_width) + s_cols // 2
 			right = left + col_width - s_cols
-			top = s_top + ((row - 1) * row_height) + s_rows / 2
+			top = s_top + ((row - 1) * row_height) + s_rows // 2
 			bottom = top + row_height - s_rows
 			width = right - left
 			height = bottom - top
@@ -618,7 +620,7 @@ class MenuImageTask(Task):
 				thumbPos = self.getPosition(s.offset_thumb.value, 0, 0, width, height, thumb_size)
 				box = (thumbPos[0], thumbPos[1], thumbPos[0] + thumb_size[0], thumbPos[1] + thumb_size[1])
 				try:
-					thumbIm = Image_open(title.inputfile.rsplit('.', 1)[0] + ".png")
+					thumbIm = Image.open(title.inputfile.rsplit('.', 1)[0] + ".png")
 					im_cell_bg.paste(thumbIm, thumbPos)
 				except:
 					draw_cell_bg.rectangle(box, fill=(64, 127, 127, 127))
@@ -627,14 +629,14 @@ class MenuImageTask(Task):
 					draw_cell_high.rectangle(box, fill=1)
 					draw_cell_high.rectangle((box[0] + border, box[1] + border, box[2] - border, box[3] - border), fill=0)
 
-			titleText = title.formatDVDmenuText(s.titleformat.value, title_no).decode("utf-8")
-			titlePos = self.getPosition(s.offset_title.value, 0, 0, width, height, draw_bg.textsize(titleText, font=fonts[1]))
+			titleText = title.formatDVDmenuText(s.titleformat.value, title_no)
+			titlePos = self.getPosition(s.offset_title.value, 0, 0, width, height, textSize(draw_bg, titleText, fonts[1]))
 
 			draw_cell_bg.text(titlePos, titleText, fill=self.Menus.color_button, font=fonts[1])
 			draw_cell_high.text(titlePos, titleText, fill=1, font=self.Menus.fonts[1])
 
-			subtitleText = title.formatDVDmenuText(s.subtitleformat.value, title_no).decode("utf-8")
-			subtitlePos = self.getPosition(s.offset_subtitle.value, 0, 0, width, height, draw_cell_bg.textsize(subtitleText, font=fonts[2]))
+			subtitleText = title.formatDVDmenuText(s.subtitleformat.value, title_no)
+			subtitlePos = self.getPosition(s.offset_subtitle.value, 0, 0, width, height, textSize(draw_cell_bg, subtitleText, fonts[2]))
 			draw_cell_bg.text(subtitlePos, subtitleText, fill=self.Menus.color_button, font=fonts[2])
 
 			del draw_cell_bg
@@ -650,31 +652,27 @@ class MenuImageTask(Task):
 				col = 1
 				row += 1
 
-		top = s_height - s_bottom - s_rows / 2
+		top = s_height - s_bottom - s_rows // 2
 		if self.menu_count < self.job.nr_menus:
-			next_page_text = s.next_page_text.value.decode("utf-8")
-			textsize = draw_bg.textsize(next_page_text, font=fonts[1])
+			next_page_text = s.next_page_text.value
+			textsize = textSize(draw_bg, next_page_text, fonts[1])
 			pos = (s_width - textsize[0] - s_right, top)
 			draw_bg.text(pos, next_page_text, fill=self.Menus.color_button, font=fonts[1])
 			draw_high.text(pos, next_page_text, fill=1, font=fonts[1])
 			spuxml += """
 	<button name="button_next" x0="%d" x1="%d" y0="%d" y1="%d"/>""" % (pos[0], pos[0] + textsize[0], pos[1], pos[1] + textsize[1])
 		if self.menu_count > 1:
-			prev_page_text = s.prev_page_text.value.decode("utf-8")
-			textsize = draw_bg.textsize(prev_page_text, font=fonts[1])
-			pos = ((s_left + s_cols / 2), top)
+			prev_page_text = s.prev_page_text.value
+			textsize = textSize(draw_bg, prev_page_text, fonts[1])
+			pos = ((s_left + s_cols // 2), top)
 			draw_bg.text(pos, prev_page_text, fill=self.Menus.color_button, font=fonts[1])
 			draw_high.text(pos, prev_page_text, fill=1, font=fonts[1])
 			spuxml += """
 	<button name="button_prev" x0="%d" x1="%d" y0="%d" y1="%d"/>""" % (pos[0], pos[0] + textsize[0], pos[1], pos[1] + textsize[1])
 		del draw_bg
 		del draw_high
-		fd = open(self.menubgpngfilename, "w")
-		im_bg.save(fd, "PNG")
-		fd.close()
-		fd = open(self.highlightpngfilename, "w")
-		im_high.save(fd, "PNG")
-		fd.close()
+		im_bg.save(self.menubgpngfilename, "PNG")
+		im_high.save(self.highlightpngfilename, "PNG")
 		spuxml += """
 	</spu>
 	</stream>
@@ -692,11 +690,11 @@ class MenuImageTask(Task):
 		if offset[0] != -1:
 			pos[0] += offset[0]
 		else:
-			pos[0] += ((right - left) - size[0]) / 2
+			pos[0] += ((right - left) - size[0]) // 2
 		if offset[1] != -1:
 			pos[1] += offset[1]
 		else:
-			pos[1] += ((bottom - top) - size[1]) / 2
+			pos[1] += ((bottom - top) - size[1]) // 2
 		return tuple(pos)
 
 
@@ -717,7 +715,7 @@ class Menus:
 
 		job.titles_per_menu = s.cols.getValue() * s.rows.getValue()
 
-		job.nr_menus = ((nr_titles + job.titles_per_menu - 1) / job.titles_per_menu)
+		job.nr_menus = ((nr_titles + job.titles_per_menu - 1) // job.titles_per_menu)
 
 		# a new menu_count every 4 titles (1,2,3,4->1 ; 5,6,7,8->2 etc.)
 		for menu_count in range(1, job.nr_menus + 1):

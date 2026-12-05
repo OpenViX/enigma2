@@ -213,6 +213,8 @@ class DVDformatTask(Task):
 			self.error = self.ERROR_NOTWRITEABLE
 
 	def processOutput(self, data):
+		if isinstance(data, bytes):
+			data = data.decode()
 		print("[DVDformatTask processOutput]  ", data)
 		if data.endswith('%'):
 			data = data.replace('\x08', '')
