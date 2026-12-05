@@ -766,14 +766,13 @@ class SoftcamAutoPoller:
 				elif camName.startswith("cccam"):
 					allow = "no"
 					port = ""
-					with open("/etc/CCcam.cfg") as f:
-						for line in f.readlines():
-							if line.find("ALLOW WEBINFO") != -1 and not line.startswith("#"):
-								parts = line.replace("ALLOW WEBINFO", "").replace(":", "").replace(" ", "").strip().split()
-								if parts[0].startswith("yes"):
-									allow = parts[0]
-							if line.find("WEBINFO LISTEN PORT") != -1:
-								port = re.sub(r"\D", "", line)
+					for line in self.readList("/etc/CCcam.cfg"):
+						if line.find("ALLOW WEBINFO") != -1 and not line.startswith("#"):
+							parts = line.replace("ALLOW WEBINFO", "").replace(":", "").replace(" ", "").strip().split()
+							if parts[0].startswith("yes"):
+								allow = parts[0]
+						if line.find("WEBINFO LISTEN PORT") != -1:
+							port = re.sub(r"\D", "", line)
 					if allow.lower().find("yes") != -1:
 						print("[SoftcamManager] Checking if " + softcamcheck + " is frozen")
 						if self.isResponding("http://127.0.0.1:" + (port or "16001"), "/tmp/index.html"):
