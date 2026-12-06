@@ -110,7 +110,6 @@ class ServiceList(GUIComponent):
 			"backgroundColorMarked": eListboxServiceContent.markedBackground,
 			"backgroundColorMarkedSelected": eListboxServiceContent.markedBackgroundSelected,
 			"foregroundColorServiceNotAvail": eListboxServiceContent.serviceNotAvail,
-			"foregroundColorServiceSelected": eListboxServiceContent.serviceSelected,
 			"foregroundColorEvent": eListboxServiceContent.eventForeground,
 			"foregroundColorNextEvent": eListboxServiceContent.eventNextForeground,
 			"foregroundColorEventRemaining": eListboxServiceContent.eventRemainingForeground,
