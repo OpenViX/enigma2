@@ -8,7 +8,6 @@ from enigma import eActionMap, quitMainloop
 from Components.config import config
 from Components.Harddisk import internalHDDNotSleeping
 from Components.SystemInfo import DISPLAYBRAND, MACHINENAME
-from Components.TimerSanityCheck import TimerSanityCheck
 from Screens.MessageBox import MessageBox
 import Screens.Standby
 from Tools import Directories, Notifications
@@ -68,8 +67,6 @@ class PowerTimerEntry(TimerEntry):
 		self.start_prepare = 0
 		self.timerType = timerType
 		self.afterEvent = afterEvent
-		self.autoincrease = False
-		self.autoincreasetime = 3600 * 24  # 1 day
 		self.autosleepinstandbyonly = 'no'
 		self.autosleepdelay = 60
 		self.autosleeprepeat = 'once'
@@ -270,27 +267,6 @@ class PowerTimerEntry(TimerEntry):
 					return False
 				self.askDeepStandby()
 			return True
-
-	def setAutoincreaseEnd(self, entry=None):
-		if not self.autoincrease:
-			return False
-		if entry is None:
-			new_end = int(time()) + self.autoincreasetime
-		else:
-			new_end = entry.begin - 30
-
-		dummyentry = PowerTimerEntry(self.begin, new_end, disabled=True, afterEvent=self.afterEvent, timerType=self.timerType)
-		dummyentry.disabled = self.disabled
-		timersanitycheck = TimerSanityCheck(NavigationInstance.instance.PowerTimer.timer_list, dummyentry)
-		if not timersanitycheck.check():
-			simulTimerList = timersanitycheck.getSimulTimerList()
-			if simulTimerList is not None and len(simulTimerList) > 1:
-				new_end = simulTimerList[1].begin
-				new_end -= 30				# 30 Sekunden Prepare-Zeit lassen
-		if new_end <= time():
-			return False
-		self.end = new_end
-		return True
 
 	def sendStandbyNotification(self, answer):
 		if answer:
@@ -592,7 +568,6 @@ class PowerTimer(Timer):
 
 		# abort timer.
 		# this sets the end time to current time, so timer will be stopped.
-		entry.autoincrease = False
 		entry.abort()
 
 		if entry.state != entry.StateEnded:
@@ -605,11 +580,6 @@ class PowerTimer(Timer):
 		# disable timer first
 		if entry.state != 3:
 			entry.disable()
-		# autoincrease instanttimer if possible
-		if not entry.dontSave:
-			for x in self.timer_list:
-				if x.setAutoincreaseEnd():
-					self.timeChanged(x)
 		# now the timer should be in the processed_timers list. remove it from there.
 		if entry in self.processed_timers:
 			self.processed_timers.remove(entry)
