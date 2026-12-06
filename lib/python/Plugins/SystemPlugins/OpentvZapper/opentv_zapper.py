@@ -54,7 +54,7 @@ class DefaultAdapter:
 			from Screens.Standby import inStandby
 			if inStandby:
 				self.standby_prev_running_service = inStandby.prev_running_service
-		self.navcore.playService(service)
+		self.navcore.playService(service, adjust=False)  # don't look for the service in the bouquets, that saves it as the last service
 		self.currentService = self.navcore.getCurrentlyPlayingServiceReference()
 		return True
 
