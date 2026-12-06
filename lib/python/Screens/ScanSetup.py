@@ -717,8 +717,8 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 		self["config"].list = self.list
 
 	def addEntries(self, entries):
-		for label, element in entries:
-			self.list.append(getConfigListEntry(label, element))
+		for entry in entries:
+			self.list.append(entry)
 
 	def createDVBSSetup(self, index_to_scan, nim):
 		indent = "- "
