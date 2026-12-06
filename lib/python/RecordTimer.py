@@ -728,9 +728,10 @@ class RecordTimerEntry(TimerEntry):
 			if self.justplay:
 				return True
 			from Components.Converter.ClientsStreaming import ClientsStreaming
-			cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
-			if not Screens.Standby.inStandby and cur_ref and ("0:0:0:0:0:0:0:0:0" in cur_ref.toString() or "4097:" in cur_ref.toString()):
-				return True
+			if not Screens.Standby.inStandby:
+				cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
+				if cur_ref and ("0:0:0:0:0:0:0:0:0" in cur_ref.toString() or "4097:" in cur_ref.toString()):
+					return True
 
 			if self.afterEvent == AFTEREVENT.STANDBY or (not wasRecTimerWakeup and self.autostate and self.afterEvent == AFTEREVENT.AUTO) or self.wasInStandby:
 				self.keypress()  # this unbinds the keypress detection
