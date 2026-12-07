@@ -2867,7 +2867,7 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Selct shares")}
 		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
 		self.setTitle(_("MiniDLNA Setup"))
-		self.skinName = "NetworkuShareSetup"
+		self.skinName = ["NetworkMiniDLNASetup", "Setup"]
 		self.updateList()
 
 	def updateList(self, ret=None):
