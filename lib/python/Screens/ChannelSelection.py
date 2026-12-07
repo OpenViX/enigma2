@@ -2472,7 +2472,7 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 		self.curRoot = self.startRoot
 		nref = ref or self.getCurrentSelection()
 		ref = self.session.nav.getCurrentServiceReferenceOriginal()
-		if enable_pipzap and self.dopipzap:
+		if enable_pipzap and self.dopipzap and hasattr(self.session, "pip"):
 			ref = self.session.pip.getCurrentService()
 			if ref is None or ref != nref:
 				nref = self.session.pip.resolveAlternatePipService(nref)
