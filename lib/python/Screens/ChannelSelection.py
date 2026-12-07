@@ -826,8 +826,8 @@ class SelectionEventInfo:
 	# list, up / down of a horizontal one): a selection change that moves by more than one entry waits SCROLL_SETTLE_MS, so
 	# the info is loaded once the jumping has paused. Single steps wait STEP_REPEAT_MS while a key is being held (the
 	# changes follow each other closer than REPEAT_GAP) and only STEP_SINGLE_MS for a lone key press.
-	SCROLL_SETTLE_MS = 100
-	STEP_REPEAT_MS = 100
+	SCROLL_SETTLE_MS = 250
+	STEP_REPEAT_MS = 250
 	STEP_SINGLE_MS = 100
 	SHOW_MS = 100  # when the screen opens
 	REPEAT_GAP = 0.25  # fallback: seconds between selection changes below which a key counts as held

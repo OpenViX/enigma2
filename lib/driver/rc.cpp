@@ -173,7 +173,8 @@ void eRCInputEventDriver::deliver(const struct input_event &ev)
 
 /* A held key repeats faster than a slow screen can be drawn. The selection moves at once but the
  * render thread is still busy with the frames before it, so the screen keeps scrolling for many steps
- * after the key was released. While more than this many frames are waiting, repeats are not delivered. */
+ * after the key was released. While more than this many frames are unfinished (the one being drawn
+ * included), repeats are not delivered. */
 #define MAX_FRAMES_BEHIND 1
 
 /* E2_MAX_FRAMES_BEHIND=<n> overrides the built-in value at start-up, to try values without rebuilding. */
@@ -311,22 +312,19 @@ void eRCInputEventDriver::processPending()
 			}
 		}
 
-#ifdef HWGBQUAD4KPRO
-		/* repeats are only an invitation to move on: skip them while the screen has not caught up */
-		if (ev.type == EV_KEY && ev.value == 2 && m_remote_control && renderBusy())
-		{
-			if (trace)
-				traceKey(ev, true);
-			continue;
-		}
-#endif
-
 		if (trace)
 			traceKey(ev, false);
 
 #ifdef HWGBQUAD4KPRO
-		if (ev.type == EV_KEY && m_remote_control && bridgeHold(ev))
-			continue;
+		if (ev.type == EV_KEY && m_remote_control)
+		{
+			/* first, so that the held key is known even when its repeats are skipped below */
+			if (bridgeHold(ev))
+				continue;
+			/* repeats are only an invitation to move on: skip them while the screen has not caught up */
+			if (ev.value == 2 && renderBusy())
+				continue;
+		}
 #endif
 
 		deliver(ev);
