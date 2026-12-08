@@ -1675,305 +1675,102 @@ class NetworkMountsMenu(Screen, HelpableScreen):
 		return menu
 
 
-class NetworkAfp(NSCommon, Screen):
-	def __init__(self, session):
+class NetworkService(NSCommon, Screen):
+	"""A service with only a start/stop and an autostart: package is the package to install and remove, None when it is always there."""
+	def __init__(self, session, title, summaryTitle, initScript, process, package=None, rebootAtEnd=False, logScreen=None):
 		Screen.__init__(self, session)
-		self.setTitle(_("AFP"))
+		self.setTitle(title)
 		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label()
-		self["status_summary"] = StaticText()
-		self["autostartstatus_summary"] = StaticText()
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_afp_active = False
-		self.my_afp_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.AfpStartStop,
-			"yellow": self.activateAfp
-		})
-		self.service_name = "packagegroup-base-appletalk netatalk"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = True
-
-	def AfpStartStop(self):
-		if not self.my_afp_run:
-			self.ConsoleB.ePopen("/etc/init.d/atalk start", self.StartStopCallback)
-		elif self.my_afp_run:
-			self.ConsoleB.ePopen("/etc/init.d/atalk stop", self.StartStopCallback)
-
-	def activateAfp(self):
-		self.ConsoleB.ePopen(setServiceAutostart("atalk", not ServiceIsEnabled("atalk")), self.StartStopCallback)
-
-	def updateService(self, result=None, retval=None, extra_args=None):
-		import process
-		p = process.ProcessList()
-		afp_process = str(p.named("afpd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_afp_active = False
-		self.my_afp_run = False
-		if ServiceIsEnabled("atalk"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_afp_active = True
-		if afp_process:
-			self.my_afp_run = True
-		if self.my_afp_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("AFP Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-
-class NetworkFtp(NSCommon, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("FTP"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label()
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label()
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_ftp_active = False
-		self.my_ftp_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"green": self.FtpStartStop,
-			"yellow": self.activateFtp
-		})
-		self.onLayoutFinish.append(self.updateService)
-		self.reboot_at_end = False
-
-	def FtpStartStop(self):
-		commands = []
-		if not self.my_ftp_run:
-			commands.append("/etc/init.d/vsftpd start")
-		elif self.my_ftp_run:
-			commands.append("/etc/init.d/vsftpd stop")
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def activateFtp(self):
-		commands = []
-		commands.append(setServiceAutostart("vsftpd", not ServiceIsEnabled("vsftpd")))
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		ftp_process = str(p.named("vsftpd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_ftp_active = False
-		if ServiceIsEnabled("vsftpd"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_ftp_active = True
-
-		self.my_ftp_run = False
-		if ftp_process:
-			self.my_ftp_run = True
-		if self.my_ftp_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("FTP Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-
-class NetworkNfs(NSCommon, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("NFS"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label()
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_nfs_active = False
-		self.my_nfs_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.NfsStartStop,
-			"yellow": self.Nfsset
-		})
-		self.service_name = "packagegroup-base-nfs"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = True
-
-	def NfsStartStop(self):
-		if not self.my_nfs_run:
-			self.ConsoleB.ePopen("/etc/init.d/nfsserver start", self.StartStopCallback)
-		elif self.my_nfs_run:
-			self.ConsoleB.ePopen("/etc/init.d/nfsserver stop", self.StartStopCallback)
-
-	def Nfsset(self):
-		self.ConsoleB.ePopen(setServiceAutostart("nfsserver", not ServiceIsEnabled("nfsserver")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		nfs_process = str(p.named("nfsd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_nfs_active = False
-		self.my_nfs_run = False
-		if ServiceIsEnabled("nfsserver"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_nfs_active = True
-		if nfs_process:
-			self.my_nfs_run = True
-		if self.my_nfs_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("NFS Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-
-class NetworkOpenvpn(NSCommon, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("OpenVPN"))
-		self.skinName = "NetworkServiceSetup"
+		self.summaryTitle = summaryTitle
+		self.initScript = initScript
+		self.process = process
+		self.logScreen = logScreen
 		self.onChangedEntry = []
 		self["lab1"] = Label(_("Autostart:"))
 		self["labactive"] = Label(_("Disabled"))
 		self["lab2"] = Label(_("Current Status:"))
 		self["labstop"] = Label(_("Stopped"))
 		self["labrun"] = Label(_("Running"))
+		self["key_red"] = Label(_("Remove Service") if package else "")
 		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label(_("Remove Service"))
 		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
+		self["key_blue"] = Label(_("Show Log") if logScreen else "")
 		self.Console = Console()
 		self.ConsoleB = Console(binary=True)
-		self.my_vpn_active = False
-		self.my_vpn_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
+		self.running = False
+		actions = {
 			"ok": self.close,
 			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.VpnStartStop,
-			"yellow": self.activateVpn,
-			"blue": self.Vpnshowlog
-		})
-		self.service_name = "openvpn"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
+			"green": self.startStop,
+			"yellow": self.autostart
+		}
+		if package:
+			actions["red"] = self.UninstallCheck
+		if logScreen:
+			actions["blue"] = self.showLog
+		self["actions"] = ActionMap(["WizardActions", "ColorActions"], actions)
+		self.reboot_at_end = rebootAtEnd
+		if package:
+			self.service_name = package
+			self.onLayoutFinish.append(self.InstallCheck)
+		else:
+			self.onLayoutFinish.append(self.updateService)
 
-	def Vpnshowlog(self):
-		self.session.open(NetworkVpnLog)
+	def startCommands(self):
+		return ["/etc/init.d/%s start" % self.initScript]
 
-	def VpnStartStop(self):
-		if not self.my_vpn_run:
-			self.ConsoleB.ePopen("/etc/init.d/openvpn start", self.StartStopCallback)
-		elif self.my_vpn_run:
-			self.ConsoleB.ePopen("/etc/init.d/openvpn stop", self.StartStopCallback)
+	def stopCommands(self):
+		return ["/etc/init.d/%s stop" % self.initScript]
 
-	def activateVpn(self):
-		self.ConsoleB.ePopen(setServiceAutostart("openvpn", not ServiceIsEnabled("openvpn")), self.StartStopCallback)
+	def startStop(self):
+		commands = self.stopCommands() if self.running else self.startCommands()
+		if commands:
+			self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
 
-	def updateService(self):
+	def autostart(self):
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not ServiceIsEnabled(self.initScript)), self.StartStopCallback)
+
+	def showLog(self):
+		self.session.open(self.logScreen)
+
+	def updateService(self, *args):
 		import process
-		p = process.ProcessList()
-		openvpn_process = str(p.named("openvpn")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_Vpn_active = False
-		self.my_vpn_run = False
-		if ServiceIsEnabled("openvpn"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_Vpn_active = True
-		if openvpn_process:
-			self.my_vpn_run = True
-		if self.my_vpn_run:
+		self.running = bool(process.ProcessList().named(self.process))
+		self["labactive"].setText(_("Enabled") if ServiceIsEnabled(self.initScript) else _("Disabled"))
+		self["labactive"].show()
+		if self.running:
 			self["labstop"].hide()
 			self["labrun"].show()
 			self["key_green"].setText(_("Stop"))
 			status_summary = self["lab2"].text + " " + self["labrun"].text
 		else:
-			self["labstop"].show()
 			self["labrun"].hide()
+			self["labstop"].show()
 			self["key_green"].setText(_("Start"))
 			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("OpenVpn Setup")
 		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
 		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
+			cb(self.summaryTitle, status_summary, autostartstatus_summary)
+
+
+class NetworkAfp(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("AFP"), _("AFP Setup"), "atalk", "afpd", package="packagegroup-base-appletalk netatalk", rebootAtEnd=True)
+
+
+class NetworkFtp(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("FTP"), _("FTP Setup"), "vsftpd", "vsftpd")
+
+
+class NetworkNfs(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("NFS"), _("NFS Setup"), "nfsserver", "nfsd", package="packagegroup-base-nfs", rebootAtEnd=True)
+
+
+class NetworkOpenvpn(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("OpenVPN"), _("OpenVpn Setup"), "openvpn", "openvpn", package="openvpn", logScreen=NetworkVpnLog)
 
 
 class NetworkVpnLog(LogBase):
@@ -1981,89 +1778,12 @@ class NetworkVpnLog(LogBase):
 		LogBase.__init__(self, session, "/etc/openvpn/tmp.log")
 
 
-class NetworkSamba(NSCommon, Screen):
+class NetworkSamba(NetworkService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("Samba"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_Samba_active = False
-		self.my_Samba_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.SambaStartStop,
-			"yellow": self.activateSamba,
-			"blue": self.Sambashowlog
-		})
-		self.service_name = "packagegroup-base-smbfs-server"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = True
+		NetworkService.__init__(self, session, _("Samba"), _("Samba Setup"), "samba", "smbd", package="packagegroup-base-smbfs-server", rebootAtEnd=True, logScreen=NetworkSambaLog)
 
-	def Sambashowlog(self):
-		self.session.open(NetworkSambaLog)
-
-	def SambaStartStop(self):
-		commands = []
-		if not self.my_Samba_run:
-			commands.append("/etc/init.d/samba start")
-		elif self.my_Samba_run:
-			commands.append("/etc/init.d/samba stop")
-			commands.append("killall nmbd")
-			commands.append("killall smbd")
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def activateSamba(self):
-		commands = []
-		commands.append(setServiceAutostart("samba", not ServiceIsEnabled("samba")))
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		samba_process = str(p.named("smbd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_Samba_active = False
-		if ServiceIsEnabled("samba"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_Samba_active = True
-
-		self.my_Samba_run = False
-		if samba_process:
-			self.my_Samba_run = True
-		if self.my_Samba_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("Samba Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
+	def stopCommands(self):
+		return NetworkService.stopCommands(self) + ["killall nmbd", "killall smbd"]
 
 
 class NetworkSambaLog(LogBase):
@@ -2071,81 +1791,19 @@ class NetworkSambaLog(LogBase):
 		LogBase.__init__(self, session, "/tmp/smb.log")
 
 
-class NetworkTelnet(NSCommon, Screen):
+class NetworkTelnet(NetworkService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("Telnet"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_telnet_active = False
-		self.my_telnet_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"green": self.TelnetStartStop,
-			"yellow": self.activateTelnet
-		})
-		self.onLayoutFinish.append(self.updateService)
-		self.reboot_at_end = False
+		NetworkService.__init__(self, session, _("Telnet"), _("Telnet Setup"), "telnetd.busybox", "telnetd")
 
-	def TelnetStartStop(self):
-		commands = []
+	def startCommands(self):
+		return ["/bin/su -l -c '/etc/init.d/telnetd.busybox start'"] if fileExists("/etc/init.d/telnetd.busybox") else []
+
+	def stopCommands(self):
+		return NetworkService.stopCommands(self) if fileExists("/etc/init.d/telnetd.busybox") else []
+
+	def autostart(self):
 		if fileExists("/etc/init.d/telnetd.busybox"):
-			if self.my_telnet_run:
-				commands.append("/etc/init.d/telnetd.busybox stop")
-			else:
-				commands.append("/bin/su -l -c '/etc/init.d/telnetd.busybox start'")
-			self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def activateTelnet(self):
-		commands = []
-		if fileExists("/etc/init.d/telnetd.busybox"):
-			commands.append(setServiceAutostart("telnetd.busybox", not ServiceIsEnabled("telnetd.busybox")))
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		telnet_process = str(p.named("telnetd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_telnet_active = False
-		self.my_telnet_run = False
-		if ServiceIsEnabled("telnetd.busybox"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_telnet_active = True
-
-		if telnet_process:
-			self.my_telnet_run = True
-		if self.my_telnet_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("Telnet Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
+			NetworkService.autostart(self)
 
 
 class NetworkInadyn(NSCommon, Screen):
