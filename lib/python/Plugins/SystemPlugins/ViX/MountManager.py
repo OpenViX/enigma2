@@ -203,7 +203,7 @@ def buildPartitionInfo(partition, partitionList):
 			_format = "auto"
 		item.value = mediamount.strip()
 		text = name + " " + description + " /dev/" + partition
-		partitionInfo = getConfigListEntry(text, item, partition, _format)
+		partitionInfo = getConfigListEntry(text, item, partition, _format, mediamount)
 	partitionList.append(partitionInfo)
 
 
@@ -414,12 +414,15 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 		self["lab1"].hide()
 
 	def saveconfMounts(self):
-		for x in self["config"].list:  # partitionInfo = getConfigListEntry(text, item, partition, _format)
+		changed = [x for x in self["config"].list if x[1].value != x[4]]  # partitionInfo = getConfigListEntry(text, item, partition, _format, mediamount)
+		if not changed:
+			self.close()
+			return
+		for x in changed:
 			self.device = x[2]
 			self.mountp = x[1].value
 			self.type = x[3]
 			# print("[MountManager][saveconfMount] mountp=%s device=%s type=%s" % (self.mountp, self.device, self.type))
-			self.Console.ePopen("umount %s" % self.device)
 			self.Console.ePopen("/sbin/blkid | grep " + self.device + " && opkg list-installed ntfs-3g", self.addconfFstab, [self.device, self.mountp])
 		message = _("Updating mount locations...")
 		ybox = self.session.openWithCallback(self.delay, MessageBox, message, type=MessageBox.TYPE_INFO, timeout=5, enable_input=False)
