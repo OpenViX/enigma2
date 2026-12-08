@@ -328,7 +328,7 @@ class VIXDevicesPanel(Screen):
 			self.Console.ePopen("umount " + self.device)
 			if self.mountp != "/media/hdd":
 				self.Console.ePopen("umount /media/hdd")
-				self.Console.ePopen("/sbin/blkid | grep " + self.device, self.addFstab, [self.device, self.mountp])
+				self.Console.ePopen("/sbin/blkid | grep " + self.device, self.addFstab, [self.device])
 			else:
 				self.session.open(MessageBox, _("This device is already mounted as HDD."), MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 
@@ -336,11 +336,10 @@ class VIXDevicesPanel(Screen):
 		# print("[MountManager] RESULT:", result)
 		if result:
 			self.device = extra_args[0]
-			self.mountp = extra_args[1]
 			self.device_uuid = "UUID=" + result.split("UUID=")[1].split(" ")[0].replace('"', '')
 			# print("[MountManager1][addFstab1]: device = %s, mountp=%s, UUID=%s" %(self.device, self.mountp, self.device_uuid))
-			if not path.exists(self.mountp):
-				mkdir(self.mountp, 0o755)
+			if not path.exists("/media/hdd"):
+				mkdir("/media/hdd", 0o755)
 			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[1:2] != ["/media/hdd"]])
 			rename("/etc/fstab.tmp", "/etc/fstab")
 			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if self.device not in x])
