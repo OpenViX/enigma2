@@ -893,7 +893,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		self.close(True)
 
 	def ok(self):
-		self.title = _("Network Setup") + " - " + _("Processing, please wait")
 		self.cleanup()
 		if self["menulist"].getCurrent()[1] == "edit":
 			if iNetwork.isWirelessInterface(self.iface):
@@ -926,7 +925,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		if self["menulist"].getCurrent()[1][0] == "extendedSetup":
 			self.extended = self["menulist"].getCurrent()[1][2]
 			self.extended(self.session, self.iface)
-		self.title = _("Network Setup")
 
 	def up(self):
 		self["menulist"].up()
