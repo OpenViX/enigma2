@@ -171,14 +171,9 @@ class RestoreWizard(WizardLanguage, Rc):
 				self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("A background update check is in progress, please try again."), type=MessageBox.TYPE_INFO, timeout=10, wizard=True)
 				self.buildListRef.setTitle(_("Restore wizard"))
 
-	def buildListfinishedCB(self, data):
-		# self.buildListRef = None
-		if data is True:
-			self.currStep = self.getStepWithID(self.NextStep)
-			self.afterAsyncCode()
-		else:
-			self.currStep = self.getStepWithID(self.NextStep)
-			self.afterAsyncCode()
+	def buildListfinishedCB(self, data=None):
+		self.currStep = self.getStepWithID(self.NextStep)
+		self.afterAsyncCode()
 
 	def settingsRestore_Started(self, result, retval, extra_args=None):
 		print("[RestoreWizard] Stage 2: Restoring settings")
@@ -336,20 +331,13 @@ class RestoreWizard(WizardLanguage, Rc):
 				self.NextStep = "noplugins"
 			self.buildListRef.close(True)
 
-	def doRestorePluginsQuestion(self):
-		if self.pluginslist or self.pluginslist2:
-			print("[RestoreWizard] Stage 6: Plugins to restore in feeds", self.pluginslist)
-			print("[RestoreWizard] Stage 6: Plugins to restore in extra location", self.pluginslist2)
-			if self.didSettingsRestore:
-				print("[RestoreWizard] Stage 6: proceed to question")
-				self.NextStep = "pluginsquestion"
-			else:
-				print("[RestoreWizard] Stage 6: proceed to restore")
-				self.NextStep = "pluginrestore"
+	def doRestorePluginsQuestion(self):  # only called when there are plugins to restore
+		print("[RestoreWizard] Stage 6: Plugins to restore in feeds", self.pluginslist)
+		print("[RestoreWizard] Stage 6: Plugins to restore in extra location", self.pluginslist2)
+		if self.didSettingsRestore:
+			print("[RestoreWizard] Stage 6: proceed to question")
+			self.NextStep = "pluginsquestion"
 		else:
-			print("[RestoreWizard] Stage 6: NO Plugins to restore")
-			if self.didSettingsRestore:
-				self.NextStep = "reboot"
-			else:
-				self.NextStep = "noplugins"
+			print("[RestoreWizard] Stage 6: proceed to restore")
+			self.NextStep = "pluginrestore"
 		self.buildListRef.close(True)
