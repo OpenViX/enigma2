@@ -691,17 +691,17 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 			num_configured_if = len(iNetwork.getConfiguredAdapters())
 			if num_configured_if >= 1:
 				if self.iface in iNetwork.getConfiguredAdapters():
-					self.applyConfig(True)
+					self.applyConfig()
 				else:
 					self.session.openWithCallback(self.secondIfaceFoundCB, MessageBox, _("A second configured interface has been found.\n\nDo you want to disable the second network interface?"), default=True)
 			else:
-				self.applyConfig(True)
+				self.applyConfig()
 		else:
 			self.keyCancel()
 
 	def secondIfaceFoundCB(self, data):
 		if data is False:
-			self.applyConfig(True)
+			self.applyConfig()
 		else:
 			configuredInterfaces = iNetwork.getConfiguredAdapters()
 			for interface in configuredInterfaces:
@@ -712,35 +712,32 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 
 	def deactivateSecondInterfaceCB(self, data):
 		if data is True:
-			self.applyConfig(True)
+			self.applyConfig()
 
-	def applyConfig(self, ret=False):
-		if ret is True:
-			self.applyConfigRef = None
-			iNetwork.setAdapterAttribute(self.iface, "up", self.activateInterfaceEntry.value)
-			iNetwork.setAdapterAttribute(self.iface, "dhcp", self.dhcpConfigEntry.value)
-			iNetwork.setAdapterAttribute(self.iface, "ip", self.ipConfigEntry.value)
-			iNetwork.setAdapterAttribute(self.iface, "netmask", self.netmaskConfigEntry.value)
-			if self.hasGatewayConfigEntry.value:
-				iNetwork.setAdapterAttribute(self.iface, "gateway", self.gatewayConfigEntry.value)
-			else:
-				iNetwork.removeAdapterAttribute(self.iface, "gateway")
-			if self.extended is not None and self.configStrings is not None:
-				iNetwork.setAdapterAttribute(self.iface, "configStrings", self.configStrings(self.iface))
-				self.ws.writeConfig(self.iface)
-			if self.activateInterfaceEntry.value is False:
-				iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
-				iNetwork.writeNetworkConfig()
-				self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is deactivated..."), type=MessageBox.TYPE_INFO, enable_input=False)
-			else:
-				if self.oldInterfaceState is False:
-					iNetwork.activateInterface(self.iface, self.deactivateInterfaceCB)
-				else:
-					iNetwork.deactivateInterface(self.iface, self.activateInterfaceCB)
-				iNetwork.writeNetworkConfig()
-				self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is activated..."), type=MessageBox.TYPE_INFO, enable_input=False)
+	def applyConfig(self):
+		self.applyConfigRef = None
+		iNetwork.setAdapterAttribute(self.iface, "up", self.activateInterfaceEntry.value)
+		iNetwork.setAdapterAttribute(self.iface, "dhcp", self.dhcpConfigEntry.value)
+		iNetwork.setAdapterAttribute(self.iface, "ip", self.ipConfigEntry.value)
+		iNetwork.setAdapterAttribute(self.iface, "netmask", self.netmaskConfigEntry.value)
+		if self.hasGatewayConfigEntry.value:
+			iNetwork.setAdapterAttribute(self.iface, "gateway", self.gatewayConfigEntry.value)
 		else:
-			self.keyCancel()
+			iNetwork.removeAdapterAttribute(self.iface, "gateway")
+		if self.extended is not None and self.configStrings is not None:
+			iNetwork.setAdapterAttribute(self.iface, "configStrings", self.configStrings(self.iface))
+			self.ws.writeConfig(self.iface)
+		if self.activateInterfaceEntry.value is False:
+			iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
+			iNetwork.writeNetworkConfig()
+			self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is deactivated..."), type=MessageBox.TYPE_INFO, enable_input=False)
+		else:
+			if self.oldInterfaceState is False:
+				iNetwork.activateInterface(self.iface, self.deactivateInterfaceCB)
+			else:
+				iNetwork.deactivateInterface(self.iface, self.activateInterfaceCB)
+			iNetwork.writeNetworkConfig()
+			self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is activated..."), type=MessageBox.TYPE_INFO, enable_input=False)
 
 	def deactivateInterfaceCB(self, data):
 		if data is True:
