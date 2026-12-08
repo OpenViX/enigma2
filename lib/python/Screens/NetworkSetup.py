@@ -2071,6 +2071,7 @@ class NetworkTelnet(NSCommon, Screen):
 			"green": self.TelnetStartStop,
 			"yellow": self.activateTelnet
 		})
+		self.onLayoutFinish.append(self.updateService)
 		self.reboot_at_end = False
 
 	def TelnetStartStop(self):
