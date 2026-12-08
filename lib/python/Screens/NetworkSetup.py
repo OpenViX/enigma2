@@ -3132,14 +3132,8 @@ class NetworkPassword(Setup):
 		self.container = eConsoleAppContainer()
 		self.container.appClosed.append(self.runFinished)
 		self.container.dataAvail.append(self.dataAvail)
-		retval = self.container.execute(*("/usr/bin/passwd", "/usr/bin/passwd", self.user))
-		if retval:
-			message = _("Unable to change password")
-			self.session.open(MessageBox, message, MessageBox.TYPE_ERROR)
-		else:
-			message = _("Password changed")
-			self.session.open(MessageBox, message, MessageBox.TYPE_INFO, timeout=5)
-			self.close()
+		if self.container.execute(*("/usr/bin/passwd", "/usr/bin/passwd", self.user)):  # passwd could not be started
+			self.runFinished(1)
 
 	def dataAvail(self, data):
 		# print("[NetworkPassword][dataAvail] data is:", data)
@@ -3150,4 +3144,7 @@ class NetworkPassword(Setup):
 		del self.container.dataAvail[:]
 		del self.container.appClosed[:]
 		del self.container
-		self.close()
+		if retval:
+			self.session.open(MessageBox, _("Unable to change password"), MessageBox.TYPE_ERROR)
+		else:
+			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Password changed"), MessageBox.TYPE_INFO, timeout=5)
