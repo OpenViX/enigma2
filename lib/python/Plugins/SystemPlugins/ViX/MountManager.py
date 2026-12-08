@@ -83,10 +83,10 @@ def getProcPartitions(partitionList, panel):
 
 
 def buildPartitionInfo(partition, partitionList, panel):
-	if re.search("mmcblk[0-1]p[0-3]", partition):
-		device = re.sub("p[0-9]", "", partition)
+	if partition.startswith("mmcblk"):
+		device = re.sub(r"p\d+$", "", partition)
 	else:
-		device = re.sub("[0-9]", "", partition)
+		device = re.sub(r"\d+$", "", partition)
 	physicalDevice = path.realpath(path.join("/sys/block", device, "device"))
 
 	# print("[MountManager] MachineBuild: %s" % getMachineBuild())
