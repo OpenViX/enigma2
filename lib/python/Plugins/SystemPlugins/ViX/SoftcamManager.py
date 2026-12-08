@@ -130,7 +130,7 @@ class VIXSoftcamManager(Screen):
 				"cancel": self.close,
 				"red": self.close,
 				"green": self.keyStart,
-				"yellow": self.getRestartPID,
+				"yellow": self.keyRestart,
 				"blue": self.changeSelectionState,
 				"log": self.showLog,  # KEY_INFO
 				"menu": self.createSetup,
@@ -148,8 +148,6 @@ class VIXSoftcamManager(Screen):
 		self.activecams = []
 		self.activityTimer = eTimer()
 		self.activityTimer.timeout.get().append(self.getActivecam)
-		self.restartTimer = eTimer()
-		self.restartTimer.callback.append(self.restartTimeout)
 		self.Console = Console()
 		self.showActivecam()
 		if self.selectionChanged not in self["list"].onSelectionChanged:
@@ -285,32 +283,16 @@ class VIXSoftcamManager(Screen):
 		else:
 			self.session.openWithCallback(self.showActivecam, VIXStartCam, selcam)
 
-	def getRestartPID(self):
+	def keyRestart(self):  # the stop screen kills the cam, the start screen opens when it closes, so there is a spinner the whole time
 		if getCams():
 			self.sel = self["list"].getCurrent()[0]
 			selectedcam = self.sel[0]
-			self.Console.ePopen("pidof " + selectedcam, self.keyRestart, selectedcam)
+			if self.isActive(selectedcam):
+				self.session.openWithCallback(lambda: self.restartStopped(selectedcam), VIXStopCam, selectedcam)
 
-	def keyRestart(self, result, retval, extra_args):
-		selectedcam = extra_args
-		if not self.isActive(selectedcam):
-			return
-		if retval == 0:
-			stopcam = result.replace("\n", "")
-			print("[SoftcamManager] Stopping " + selectedcam + " PID " + stopcam)
-			with open("/tmp/cam.check.log", "a") as output:
-				output.write(datetime.now().strftime("%Y-%m-%d %H:%M") + ": Stopping: " + selectedcam + "\n")
-			self.Console.ePopen("kill -9 " + stopcam)
-			self.restartCam = selectedcam
-			self["myactions"].setEnabled(False)  # wait for the cam to exit, without blocking the GUI
-			self.restartTimer.start(4000, True)
-		else:
-			print("[SoftcamManager] RESULT FAILED: " + result)
-			self.startCam(selectedcam)
-
-	def restartTimeout(self):
-		self["myactions"].setEnabled(True)
-		self.startCam(self.restartCam)
+	def restartStopped(self, selectedcam):
+		self.showActivecam()  # the cam is stopped even if it cannot be started again
+		self.startCam(selectedcam)
 
 	def showLog(self):
 		self.session.open(VIXSoftcamLog)
