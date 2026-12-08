@@ -315,7 +315,7 @@ class VIXDevicesPanel(Screen):
 			device = "/dev/" + sel[3]
 			exitStatus = system("mount %s" % device)
 			if exitStatus != 0:
-				self.session.open(MessageBox, _("Mount failed for '%s', error code = '%s'.") % (sel, exitStatus), MessageBox.TYPE_INFO, timeout=10)
+				self.session.open(MessageBox, _("Mount failed for '%s', error code = '%s'.") % (device, exitStatus), MessageBox.TYPE_INFO, timeout=10)
 			self.setTimer()
 
 	def saveMounts(self):
