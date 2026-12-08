@@ -410,27 +410,8 @@ class VIXStartCam(Screen):
 				filewrite.close()
 				rename("/tmp/SoftcamsDisableCheck.tmp", "/tmp/SoftcamsDisableCheck")
 		if startselectedcam.endswith(".sh"):
-			if path.exists("/tmp/SoftcamsScriptsRunning"):
-				file = open("/tmp/SoftcamsScriptsRunning")
-				data = file.read()
-				file.close()
-				if startselectedcam in data.splitlines():
-					filewrite = open("/tmp/SoftcamsScriptsRunning.tmp", "w")
-					fileread = open("/tmp/SoftcamsScriptsRunning")
-					filewrite.writelines([cam for cam in fileread.readlines() if cam.strip() != startselectedcam])
-					fileread.close()
-					filewrite.close()
-					rename("/tmp/SoftcamsScriptsRunning.tmp", "/tmp/SoftcamsScriptsRunning")
-				elif startselectedcam not in data.splitlines():
-					fileout = open("/tmp/SoftcamsScriptsRunning", "a")
-					line = startselectedcam + "\n"
-					fileout.write(line)
-					fileout.close()
-			else:
-				fileout = open("/tmp/SoftcamsScriptsRunning", "w")
-				line = startselectedcam + "\n"
-				fileout.write(line)
-				fileout.close()
+			with open("/tmp/SoftcamsScriptsRunning", "a") as fileout:  # Start is only offered for a script that is not listed
+				fileout.write(startselectedcam + "\n")
 			print("[SoftcamManager] Starting " + startselectedcam)
 			output = open("/tmp/cam.check.log", "a")
 			now = datetime.now()
