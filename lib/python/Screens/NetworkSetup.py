@@ -2935,6 +2935,7 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 		if fileExists("/etc/minidlna.conf"):
 			inme = open("/etc/minidlna.conf", "r")
 			out = open("/etc/minidlna.conf.tmp", "w")
+			mediaWritten = False
 			for line in inme.readlines():
 				line = line.replace("\n", "")
 				if line.startswith("friendly_name="):
@@ -2945,8 +2946,13 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 					line = ("port=" + str(self.minidlna_port.value))
 				elif line.startswith("serial="):
 					line = ("serial=" + str(self.minidlna_serialno.value))
-				elif line.startswith("media_dir="):
-					line = ("media_dir=" + ", ".join(self.mediafolders))
+				elif line.startswith("media_dir="):  # minidlna takes one folder per media_dir line, all are written in place of the first one
+					if mediaWritten:
+						continue
+					mediaWritten = True
+					if not self.mediafolders:
+						continue
+					line = "\n".join("media_dir=" + x for x in self.mediafolders)
 				elif line.startswith("inotify="):
 					if not self.minidlna_inotify.value:
 						line = "inotify=no"
@@ -2963,6 +2969,9 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 					else:
 						line = "strict_dlna=yes"
 				out.write((line + "\n"))
+			if not mediaWritten:
+				for folder in self.mediafolders:
+					out.write("media_dir=" + folder + "\n")
 			out.close()
 			inme.close()
 		else:
