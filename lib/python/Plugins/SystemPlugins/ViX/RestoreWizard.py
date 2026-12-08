@@ -246,8 +246,6 @@ class RestoreWizard(WizardLanguage, Rc):
 		self.installPluginTimeoutTimer.start(30000, True)  # 30 secs for the process to exit
 
 	def doRestorePluginsTest(self):
-		if self.delaymess:
-			self.delaymess.close()
 		print("[RestoreWizard] Stage 4: Feeds Test")
 		self.Console.ePopen("opkg update", self.doRestorePluginsTestComplete)
 
@@ -271,12 +269,15 @@ class RestoreWizard(WizardLanguage, Rc):
 			self.buildListRef.setTitle(_("Restore wizard"))
 		elif result.find("Collected errors") != -1:
 			print("[RestoreWizard] Stage 4: Update is in progress, delaying")
-			self.delaymess = self.session.openWithCallback(self.doRestorePluginsTest, MessageBox, _("A background update check is in progress, please try again."), type=MessageBox.TYPE_INFO, timeout=10, wizard=True)
+			self.delaymess = self.session.openWithCallback(self.delayClosed, MessageBox, _("A background update check is in progress, please try again."), type=MessageBox.TYPE_INFO, timeout=10, wizard=True)
 			self.delaymess.setTitle(_("Restore wizard"))
 		else:
 			print("[RestoreWizard] Stage 4: Feeds OK")
 			self.feeds = "OK"
 			self.doListPlugins()
+
+	def delayClosed(self, *args):
+		self.doRestorePluginsTest()
 
 	def doListPlugins(self):
 		print("[RestoreWizard] Stage 4: Feeds Test")
