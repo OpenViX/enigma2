@@ -338,7 +338,10 @@ class VIXDevicesPanel(Screen):
 		# print("[MountManager] RESULT:", result)
 		if result:
 			self.device = extra_args[0]
-			self.device_uuid = "UUID=" + result.split("UUID=")[1].split(" ")[0].replace('"', '')
+			uuid = re.search(r'\bUUID="([^"]+)"', result)
+			if not uuid:
+				return
+			self.device_uuid = "UUID=" + uuid.group(1)
 			# print("[MountManager1][addFstab1]: device = %s, mountp=%s, UUID=%s" %(self.device, self.mountp, self.device_uuid))
 			if not path.exists("/media/hdd"):
 				mkdir("/media/hdd", 0o755)
@@ -423,8 +426,8 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 		if result:
 			self.device = extra_args[0]
 			self.mountp = extra_args[1]
-			uuid = re.search('UUID=\"([^\"]+)\"', result)
-			type = re.search('TYPE=\"([^\"]+)\"', result)
+			uuid = re.search(r'\bUUID="([^"]+)"', result)
+			type = re.search(r'\bTYPE="([^"]+)"', result)
 			if uuid and type:
 				self.device_uuid = "UUID=" + uuid.group(1)
 				self.device_type = type.group(1)
