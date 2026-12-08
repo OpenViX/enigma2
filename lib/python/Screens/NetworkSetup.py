@@ -1381,6 +1381,9 @@ class NetworkAdapterTest(Screen, HelpableScreen):
 		self.nextStepTimer.start(1000)
 
 	def KeyOK(self):
+		if self.activebutton == 6:  # Edit Settings
+			self.session.open(AdapterSetup, self.iface)
+			return
 		self["infoshortcuts"].setEnabled(True)
 		self["shortcuts"].setEnabled(False)
 		if self.activebutton == 1:  # Adapter Check
@@ -1408,8 +1411,6 @@ class NetworkAdapterTest(Screen, HelpableScreen):
 			self["InfoTextBorder"].show()
 			self["InfoText"].show()
 			self["key_red"].setText(_("Back"))
-		if self.activebutton == 6:  # Edit Settings
-			self.session.open(AdapterSetup, self.iface)
 
 	def KeyYellow(self):
 		self.endTestRun()
