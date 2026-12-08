@@ -412,7 +412,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 			self.mountp = extra_args[1]
 			uuid = re.search(r'\bUUID="([^"]+)"', result)
 			type = re.search(r'\bTYPE="([^"]+)"', result)
-			if uuid and type:
+			if uuid and type and type.group(1) != "swap":
 				self.device_uuid = "UUID=" + uuid.group(1)
 				self.device_type = type.group(1)
 				# print("[MountManager][addFstab2] device_uuid:%s device_type:%s" % (self.device_uuid, self.device_type))
