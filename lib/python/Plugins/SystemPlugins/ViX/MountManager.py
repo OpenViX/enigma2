@@ -131,7 +131,6 @@ def buildPartitionInfo(partition, partitionList):
 	else:
 		mypixmap = "/usr/lib/enigma2/python/Plugins/SystemPlugins/ViX/images/dev_%s.png" % pngType
 
-	description = ""
 	mediamount = _("None")
 	_format = _("unavailable")
 	rw = _("None")
@@ -157,14 +156,12 @@ def buildPartitionInfo(partition, partitionList):
 	print(f"[MountManager1][buildPartitionInfo] mediamount:{mediamount}")
 	if mediamount == "/" and SystemInfo["HasKexecMultiboot"]:
 		return
-	if mediamount == _("None") or mediamount is None:
+	if mediamount == _("None"):
 		description = _("Size: ") + _("unavailable")
 	else:
 		stat = statvfs(mediamount)
 		# print("[MountManager1]mediamount: %s" % mediamount)
 		size = (stat.f_blocks * stat.f_bsize) / (1000 * 1000)  # get size in MB
-		if size < 1:  # is condition ever fulfilled?
-			description = _("Size: unavailable")
 		if size < 1000:
 			description = _("Size: %sMB") % str(int(size))
 		elif size < 1000 * 1000:
@@ -199,13 +196,9 @@ def buildPartitionInfo(partition, partitionList):
 		if mediamount.startswith("/") and (mediamount, mediamount) not in Gmedia:
 			Gmedia.append((mediamount, mediamount))
 		item = NoSave(ConfigSelection(default="/media/%s" % partition, choices=Gmedia))
-		if _format == "Linux":
-			_format = "ext4"
-		else:
-			_format = "auto"
 		item.value = mediamount.strip()
 		text = name + " " + description + " /dev/" + partition
-		partitionInfo = getConfigListEntry(text, item, partition, _format, mediamount)
+		partitionInfo = getConfigListEntry(text, item, partition, mediamount)
 	partitionList.append(partitionInfo)
 
 
@@ -247,7 +240,6 @@ class VIXDevicesPanel(Screen):
 		self["key_yellow"] = Label(_("Un-mount"))
 		self["key_blue"] = Label(_("Mount"))
 		self["lab1"] = Label(_("Please wait while scanning for devices..."))
-		self.onChangedEntry = []
 		self.partitionList = []
 		self["list"] = List(self.partitionList)
 		self["list"].onSelectionChanged.append(self.selectionChanged)
@@ -271,15 +263,6 @@ class VIXDevicesPanel(Screen):
 		sel = self["list"].getCurrent()  # partitionInfo = (name, description, png, partition, mediamount)
 		# print("[MountManager][selectionChanged] sel1=%s sel2=%s" % (sel[0], sel[1]))
 		self["key_red"].setText(_("Use as HDD") if sel[4] != "/media/hdd" else "")
-		name = description = ""
-		if sel:
-			try:
-				name = str(sel[0])
-				description = str(sel[1].replace("\t", "  "))
-			except Exception:
-				pass
-		for cb in self.onChangedEntry:
-			cb(name, description)
 
 	def setTimer(self, result=None, retval=None, extra_args=None):
 		self["lab1"].show()
@@ -308,7 +291,6 @@ class VIXDevicesPanel(Screen):
 				self.setTimer()
 			else:
 				self.session.open(MessageBox, _("Cannot unmount partition '%s'.  Make sure this partition is not in use.  (SWAP, record/timeshift, etc.)") % mountp, MessageBox.TYPE_INFO)
-				return -1
 
 	def mount(self):
 		sel = self["list"].getCurrent()
@@ -402,15 +384,13 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 		self["lab1"].hide()
 
 	def saveconfMounts(self):
-		changed = [x for x in self["config"].list if x[1].value != x[4]]  # partitionInfo = getConfigListEntry(text, item, partition, _format, mediamount)
+		changed = [x for x in self["config"].list if x[1].value != x[3]]  # partitionInfo = getConfigListEntry(text, item, partition, mediamount)
 		if not changed:
 			self.close()
 			return
 		for x in changed:
 			self.device = x[2]
 			self.mountp = x[1].value
-			self.type = x[3]
-			# print("[MountManager][saveconfMount] mountp=%s device=%s type=%s" % (self.mountp, self.device, self.type))
 			self.Console.ePopen("/sbin/blkid | grep '^/dev/%s:' && opkg list-installed ntfs-3g" % self.device, self.addconfFstab, [self.device, self.mountp])
 		message = _("Updating mount locations...")
 		ybox = self.session.openWithCallback(self.delay, MessageBox, message, type=MessageBox.TYPE_INFO, timeout=5, enable_input=False)
