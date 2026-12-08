@@ -293,10 +293,10 @@ class VIXDevicesPanel(Screen):
 			device = "/dev/" + sel[3]
 			exitStatus = subprocess.run(["umount", unescapeMount(mountp)]).returncode
 			if exitStatus == 0:
-				self.session.open(MessageBox, _("Partition: %s  Mount: %s unmounted successfully; if all partitions now unmounted you can remove device.") % (device, mountp), MessageBox.TYPE_INFO)
+				self.session.open(MessageBox, _("Partition: %s  Mount: %s unmounted successfully; if all partitions now unmounted you can remove device.") % (device, unescapeMount(mountp)), MessageBox.TYPE_INFO)
 				self.setTimer()
 			else:
-				self.session.open(MessageBox, _("Cannot unmount partition '%s'.  Make sure this partition is not in use.  (SWAP, record/timeshift, etc.)") % mountp, MessageBox.TYPE_INFO)
+				self.session.open(MessageBox, _("Cannot unmount partition '%s'.  Make sure this partition is not in use.  (SWAP, record/timeshift, etc.)") % unescapeMount(mountp), MessageBox.TYPE_INFO)
 
 	def mount(self):
 		sel = self["list"].getCurrent()
