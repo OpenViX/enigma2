@@ -1,4 +1,5 @@
 import errno
+import subprocess
 from os import mkdir, path, rename, statvfs, system
 import re
 
@@ -148,7 +149,6 @@ def buildPartitionInfo(partition, partitionList, panel):
 # Use blkid to get the info we need....
 #
 				if _format == 'fuseblk':
-					import subprocess
 					res = subprocess.run(['blkid', '-sTYPE', '-ovalue', parts[0]], capture_output=True)
 					if res.returncode == 0:
 						_format = res.stdout.decode().strip()
@@ -291,7 +291,7 @@ class VIXDevicesPanel(Screen):
 		if sel and sel[4].startswith("/"):
 			mountp = sel[4]
 			device = "/dev/" + sel[3]
-			exitStatus = system("umount '%s'" % unescapeMount(mountp))
+			exitStatus = subprocess.run(["umount", unescapeMount(mountp)]).returncode
 			if exitStatus == 0:
 				self.session.open(MessageBox, _("Partition: %s  Mount: %s unmounted successfully; if all partitions now unmounted you can remove device.") % (device, mountp), MessageBox.TYPE_INFO)
 				self.setTimer()
