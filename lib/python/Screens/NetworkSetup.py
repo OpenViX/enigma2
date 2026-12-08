@@ -121,18 +121,36 @@ class NSCommon:
 	def operationComplete(self, reboot=False):
 		if reboot:
 			Notifications.AddNotification(TryQuitMainloop, 2)
-		self.message.close()
 		self.close()
 
 	def doRemove(self, callback, pkgname):
-		self.message = self.session.open(MessageBox, _("Please wait..."), MessageBox.TYPE_INFO, enable_input=False)
-		self.message.setTitle(_("Removing Service"))
-		self.ConsoleB.ePopen("/usr/bin/opkg remove " + pkgname + " --force-remove --autoremove", callback)
+		self.runOpkg(callback, _("Removing Service"), "/usr/bin/opkg remove " + pkgname + " --force-remove --autoremove")
 
 	def doInstall(self, callback, pkgname):
-		self.message = self.session.open(MessageBox, _("Please wait..."), MessageBox.TYPE_INFO, timeout=10, enable_input=True)
-		self.message.setTitle(_("Installing Service"))
-		self.ConsoleB.ePopen("/usr/bin/opkg install " + pkgname, callback)
+		self.runOpkg(callback, _("Installing Service"), "/usr/bin/opkg install " + pkgname)
+
+	# The "Please wait" message stays until opkg has finished, unless it is closed with OK or exit. The result
+	# is only handled once the message has closed, as a screen closes later than close() is called: a screen
+	# opened or closed before that would act on the message instead.
+	def runOpkg(self, callback, title, command):
+		self.opkgResult = None
+		self.message = self.session.openWithCallback(self.messageClosed, MessageBox, _("Please wait..."), MessageBox.TYPE_INFO)
+		self.message.setTitle(title)
+		self.ConsoleB.ePopen(command, self.opkgFinished, callback)
+
+	def opkgFinished(self, result, retval, callback):
+		if self.message is not None:
+			self.opkgResult = (callback, result, retval)
+			self.message.close()
+		else:  # the message was closed already
+			callback(result, retval)
+
+	def messageClosed(self, *args):
+		self.message = None
+		if self.opkgResult:
+			callback, result, retval = self.opkgResult
+			self.opkgResult = None
+			callback(result, retval)
 
 	def checkNetworkState(self, str, retval, extra_args):
 		if "Collected errors" in str:
