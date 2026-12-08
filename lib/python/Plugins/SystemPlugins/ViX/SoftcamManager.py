@@ -420,7 +420,7 @@ class VIXStartCam(Screen):
 				if startselectedcam in data.splitlines():
 					output = open("/tmp/cam.check.log", "a")
 					now = datetime.now()
-					output.write(now.strftime("%Y-%m-%d %H:%M") + ": Initialised timed check for " + stopselectedcam + "\n")
+					output.write(now.strftime("%Y-%m-%d %H:%M") + ": Initialised timed check for " + startselectedcam + "\n")
 					output.close()
 					fileread = open("/tmp/SoftcamsDisableCheck")
 					filewrite = open("/tmp/SoftcamsDisableCheck.tmp", "w")
