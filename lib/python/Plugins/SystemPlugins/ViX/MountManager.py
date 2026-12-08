@@ -138,8 +138,8 @@ def buildPartitionInfo(partition, partitionList):
 
 	with open("/proc/mounts", "r") as f:
 		for line in f.readlines():
-			if line.find(partition) != -1:
-				parts = line.strip().split()
+			parts = line.strip().split()
+			if parts[:1] == ["/dev/" + partition]:
 				if MODEL in ("dm900", "dm920") and partition == "mmcblk0p3" and parts[1] == "/":
 					continue
 				mediamount = parts[1]		# media mount e.g. /media/xxxxx
