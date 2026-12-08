@@ -291,7 +291,7 @@ class VIXDevicesPanel(Screen):
 		if sel and sel[4].startswith("/"):
 			mountp = sel[4]
 			device = "/dev/" + sel[3]
-			exitStatus = system("umount %s" % mountp)
+			exitStatus = system("umount '%s'" % unescapeMount(mountp))
 			if exitStatus == 0:
 				self.session.open(MessageBox, _("Partition: %s  Mount: %s unmounted successfully; if all partitions now unmounted you can remove device.") % (device, mountp), MessageBox.TYPE_INFO)
 				self.setTimer()
