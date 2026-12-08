@@ -181,7 +181,7 @@ def buildPartitionInfo(partition, partitionList):
 			rw = ""
 		description += "\t" + _("Mount: ") + mediamount + "\n" + _("Device: ") + "/dev/" + partition + "\t" + _("Type: ") + _format + rw
 		png = LoadPixmap(mypixmap)
-		partitionInfo = (name, description, png)
+		partitionInfo = (name, description, png, partition, mediamount)
 	else:
 		Gmedia = [
 			("/media/" + device, "/media/" + device),
@@ -266,7 +266,7 @@ class VIXDevicesPanel(Screen):
 		# print("[MountManager][selectionChanged] self.partitionList=%s" % self.partitionList)
 		if len(self.partitionList) == 0:
 			return
-		sel = self["list"].getCurrent()  # partitionInfo = (name, description, png)
+		sel = self["list"].getCurrent()  # partitionInfo = (name, description, png, partition, mediamount)
 		# print("[MountManager][selectionChanged] sel1=%s sel2=%s" % (sel[0], sel[1]))
 		line = sel[1]
 		# print("[MountManager1][selectionChanged] line=%s" % line)
@@ -304,12 +304,8 @@ class VIXDevicesPanel(Screen):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][unmount] sel1=%s sel2=%s" % (sel[0], sel[1]))
 		if sel:
-			des = sel[1]
-			des = des.replace("\n", "\t")
-			parts = des.strip().split("\t")
-			mountp = parts[1].replace(_("Mount: "), "")
-			device = parts[2].replace(_("Device: "), "")
-			# print("[MountManager][unmount] mountp=%s device=%s" % (mountp, device))
+			mountp = sel[4]
+			device = "/dev/" + sel[3]
 			exitStatus = system("umount %s" % mountp)
 			if exitStatus == 0:
 				self.session.open(MessageBox, _("Partition: %s  Mount: %s unmounted successfully; if all partitions now unmounted you can remove device.") % (device, mountp), MessageBox.TYPE_INFO)
@@ -322,12 +318,7 @@ class VIXDevicesPanel(Screen):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][mount] sel1=%s sel2=%s" % (sel[0], sel[1]))
 		if sel:
-			des = sel[1]
-			des = des.replace("\n", "\t")
-			parts = des.strip().split("\t")
-			# mountp = parts[1].replace(_("Mount: "), "")
-			device = parts[2].replace(_("Device: "), "")
-			# print("[MountManager][mount] mountp=%s device=%s" % (mountp, device))
+			device = "/dev/" + sel[3]
 			exitStatus = system("mount %s" % device)
 			if exitStatus != 0:
 				self.session.open(MessageBox, _("Mount failed for '%s', error code = '%s'.") % (sel, exitStatus), MessageBox.TYPE_INFO, timeout=10)
@@ -337,9 +328,8 @@ class VIXDevicesPanel(Screen):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][saveMounts] selection=%s" % sel)
 		if sel:
-			parts = sel[1].split()
-			self.device = parts[5]
-			self.mountp = parts[3]
+			self.device = "/dev/" + sel[3]
+			self.mountp = sel[4]
 			# print("[MountManager1]saveMounts: device = %s, mountp = %s" %(self.device, self.mountp))
 			self.Console.ePopen("umount " + self.device)
 			if self.mountp.find("/media/hdd") < 0:
