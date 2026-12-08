@@ -538,20 +538,14 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 	def layoutFinished(self):
 		self["DNS1"].setText(self.primaryDNS.getText())
 		self["DNS2"].setText(self.secondaryDNS.getText())
-		if self.ipConfigEntry.getText() is not None:
-			if self.ipConfigEntry.getText() == "0.0.0.0":
-				self["IP"].setText(_("N/A"))
-			else:
-				self["IP"].setText(self.ipConfigEntry.getText())
-		else:
+		if self.ipConfigEntry.getText() == "0.0.0.0":
 			self["IP"].setText(_("N/A"))
-		if self.netmaskConfigEntry.getText() is not None:
-			if self.netmaskConfigEntry.getText() == "0.0.0.0":
-				self["Mask"].setText(_("N/A"))
-			else:
-				self["Mask"].setText(self.netmaskConfigEntry.getText())
 		else:
-			self["IP"].setText(_("N/A"))
+			self["IP"].setText(self.ipConfigEntry.getText())
+		if self.netmaskConfigEntry.getText() == "0.0.0.0":
+			self["Mask"].setText(_("N/A"))
+		else:
+			self["Mask"].setText(self.netmaskConfigEntry.getText())
 		if iNetwork.getAdapterAttribute(self.iface, "gateway"):
 			if self.gatewayConfigEntry.getText() == "0.0.0.0":
 				self["Gatewaytext"].setText(_("Gateway"))
