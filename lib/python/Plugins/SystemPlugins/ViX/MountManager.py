@@ -45,6 +45,10 @@ def getDiskName(partition):  # sda1 -> sda, mmcblk0p3 -> mmcblk0
 	return re.sub(r"\d+$", "", partition)
 
 
+def unescapeMount(mountpoint):  # /proc/mounts escapes spaces etc. as \040
+	return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), mountpoint)
+
+
 def getProcPartitions(partitionList, panel):
 	partitions = []
 	with open("/proc/partitions", "r") as fd:
@@ -155,7 +159,7 @@ def buildPartitionInfo(partition, partitionList, panel):
 	if mediamount == _("None"):
 		description = _("Size: ") + _("unavailable")
 	else:
-		stat = statvfs(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), mediamount))  # /proc/mounts escapes spaces etc. as \040
+		stat = statvfs(unescapeMount(mediamount))
 		size = (stat.f_blocks * stat.f_bsize) / (1000 * 1000)  # get size in MB
 		if size < 1000:
 			description = _("Size: %sMB") % str(int(size))
