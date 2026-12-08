@@ -150,6 +150,7 @@ class VIXBackupManager(Screen):
 		self.BackupRunning = False
 		self.restoreOutcome = None
 		self.BackupDirectory = " "
+		self.backupFiles = None  # the files in the backup folder when the list was built
 		self.onChangedEntry = []
 		self["list"] = MenuList([])
 		self.populate_List()
@@ -186,7 +187,17 @@ class VIXBackupManager(Screen):
 				self.BackupRunning = True
 		self["key_green"].text = _("View progress") if self.BackupRunning else _("New backup")
 		self.activityTimer.startLongTimer(5)
-		self.populate_List()
+		if self.backupFilesChanged():
+			self.populate_List()
+
+	def backupFilesChanged(self):  # files added or removed, e.g. by a finished backup or by FTP
+		if self.BackupDirectory == " ":  # no backup location yet
+			return True
+		try:
+			files = sorted(listdir(self.BackupDirectory))
+		except OSError:
+			files = None
+		return files != self.backupFiles
 
 	def getJobName(self, job):
 		return "%s: %s (%d%%)" % (job.getStatustext(), job.name, int(100 * job.progress / float(job.end)))
@@ -245,7 +256,8 @@ class VIXBackupManager(Screen):
 				if not path.exists(self.BackupDirectory):
 					mkdir(self.BackupDirectory, 0o755)
 				mtimes = []
-				for fil in listdir(self.BackupDirectory):
+				self.backupFiles = sorted(listdir(self.BackupDirectory))
+				for fil in self.backupFiles:
 					if fil.endswith(".tar.gz") and ("vix" in fil.lower() or fil.startswith(defaultprefix)):
 						mtimes.append((fil, fil.startswith(defaultprefix), stat(path.join(self.BackupDirectory, fil)).st_mtime))
 				backups = [x[0] for x in sorted(mtimes, key=lambda x: (x[1], x[2]), reverse=True)]
@@ -260,6 +272,7 @@ class VIXBackupManager(Screen):
 				self["key_green"].show()
 				self["optionalActions"].setEnabled(True)
 			except OSError as err:
+				self.backupFiles = None
 				print("[BackupManager] populate_List:", err)
 				self["lab1"].setText(
 					_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + "\n" +
