@@ -384,6 +384,21 @@ class VIXStartCam(Screen):
 	def startShow(self):
 		self.count = 0
 		self["connect"].setPixmapNum(0)
+		if path.exists("/tmp/SoftcamsDisableCheck"):
+			file = open("/tmp/SoftcamsDisableCheck")
+			data = file.read()
+			file.close()
+			if startselectedcam in data.splitlines():
+				output = open("/tmp/cam.check.log", "a")
+				now = datetime.now()
+				output.write(now.strftime("%Y-%m-%d %H:%M") + ": Initialised timed check for " + startselectedcam + "\n")
+				output.close()
+				fileread = open("/tmp/SoftcamsDisableCheck")
+				filewrite = open("/tmp/SoftcamsDisableCheck.tmp", "w")
+				filewrite.writelines([cam for cam in fileread.readlines() if cam.strip() != startselectedcam])
+				fileread.close()
+				filewrite.close()
+				rename("/tmp/SoftcamsDisableCheck.tmp", "/tmp/SoftcamsDisableCheck")
 		if startselectedcam.endswith(".sh"):
 			if path.exists("/tmp/SoftcamsScriptsRunning"):
 				file = open("/tmp/SoftcamsScriptsRunning")
@@ -413,21 +428,6 @@ class VIXStartCam(Screen):
 			output.close()
 			self.Console.ePopen("/usr/softcams/" + startselectedcam + " start")
 		else:
-			if path.exists("/tmp/SoftcamsDisableCheck"):
-				file = open("/tmp/SoftcamsDisableCheck")
-				data = file.read()
-				file.close()
-				if startselectedcam in data.splitlines():
-					output = open("/tmp/cam.check.log", "a")
-					now = datetime.now()
-					output.write(now.strftime("%Y-%m-%d %H:%M") + ": Initialised timed check for " + startselectedcam + "\n")
-					output.close()
-					fileread = open("/tmp/SoftcamsDisableCheck")
-					filewrite = open("/tmp/SoftcamsDisableCheck.tmp", "w")
-					filewrite.writelines([cam for cam in fileread.readlines() if cam.strip() != startselectedcam])
-					fileread.close()
-					filewrite.close()
-					rename("/tmp/SoftcamsDisableCheck.tmp", "/tmp/SoftcamsDisableCheck")
 			print("[SoftcamManager] Starting " + startselectedcam)
 			output = open("/tmp/cam.check.log", "a")
 			now = datetime.now()
