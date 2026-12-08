@@ -381,17 +381,20 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 		self["lab1"].hide()
 
 	def saveconfMounts(self):
-		changed = [x for x in self["config"].list if x[1].value != x[3]]  # partitionInfo = getConfigListEntry(text, item, partition, mediamount)
-		if not changed:
+		self.changed = [x for x in self["config"].list if x[1].value != x[3]]  # partitionInfo = getConfigListEntry(text, item, partition, mediamount)
+		if not self.changed:
 			self.close()
 			return
-		for x in changed:
-			self.device = x[2]
-			self.mountp = x[1].value
-			self.Console.ePopen("/sbin/blkid | grep '^/dev/%s:' && opkg list-installed ntfs-3g" % self.device, self.addconfFstab, [self.device, self.mountp])
-		message = _("Updating mount locations...")
-		ybox = self.session.openWithCallback(self.delay, MessageBox, message, type=MessageBox.TYPE_INFO, timeout=5, enable_input=False)
-		ybox.setTitle(_("Please wait."))
+		self.updateBox = self.session.openWithCallback(self.delay, MessageBox, _("Updating mount locations..."), type=MessageBox.TYPE_INFO, enable_input=False)
+		self.updateBox.setTitle(_("Please wait."))
+		self.nextMount()
+
+	def nextMount(self):
+		if self.changed:
+			x = self.changed.pop(0)
+			self.Console.ePopen("/sbin/blkid | grep '^/dev/%s:' && opkg list-installed ntfs-3g" % x[2], self.addconfFstab, [x[2], x[1].value])
+		else:
+			self.updateBox.close()
 
 	def delay(self, val):
 		message = _("The changes need a system restart to take effect.\nRestart your %s %s now?") % (DISPLAYBRAND, MACHINENAME)
@@ -424,6 +427,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 				with open("/etc/fstab", "a") as fd:
 					line = self.device_uuid + "\t" + self.mountp + "\t" + self.device_type + "\tdefaults\t0 0\n"
 					fd.write(line)
+		self.nextMount()
 
 	def restartBox(self, answer):
 		if answer is True:
