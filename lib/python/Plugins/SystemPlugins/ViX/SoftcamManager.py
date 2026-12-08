@@ -504,8 +504,11 @@ class VIXStopCam(Screen):
 			output.write(now.strftime("%Y-%m-%d %H:%M") + ": Stopping " + stopselectedcam + "\n")
 			output.close()
 			self.Console.ePopen("/usr/softcams/" + stopselectedcam + " stop")
-			if path.exists("/tmp/SoftcamsScriptsRunning"):
-				remove("/tmp/SoftcamsScriptsRunning")
+			if path.exists("/tmp/SoftcamsScriptsRunning"):  # remove only this script, others may still be running
+				with open("/tmp/SoftcamsScriptsRunning") as file:
+					running = [line for line in file.read().splitlines() if line.strip() != stopselectedcam]
+				with open("/tmp/SoftcamsScriptsRunning", "w") as file:
+					file.write("".join(line + "\n" for line in running))
 			if "/usr/softcams/" + stopselectedcam in config.softcammanager.softcams_autostart.value:
 				print("[SoftcamManager] Temporarily disabled timed check for " + stopselectedcam)
 				output = open("/tmp/cam.check.log", "a")
