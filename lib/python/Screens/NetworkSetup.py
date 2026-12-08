@@ -1190,8 +1190,10 @@ class NetworkAdapterTest(Screen, HelpableScreen):
 		self["updown_actions"].setEnabled(False)
 		self["infoshortcuts"].setEnabled(False)
 		self.onClose.append(self.delTimer)
+		self.onClose.append(self.endTestRun)
 		self.onLayoutFinish.append(self.layoutFinished)
 		self.steptimer = False
+		self.testRun = 0  # counts the test runs, so that the result of a stopped run is ignored
 		self.nextstep = 0
 		self.activebutton = 0
 		self.nextStepTimer = eTimer()
@@ -1213,6 +1215,9 @@ class NetworkAdapterTest(Screen, HelpableScreen):
 	def delTimer(self):
 		del self.steptimer
 		del self.nextStepTimer
+
+	def endTestRun(self):
+		self.testRun += 1
 
 	def nextStepTimerFire(self):
 		self.nextStepTimer.stop()
@@ -1333,14 +1338,16 @@ class NetworkAdapterTest(Screen, HelpableScreen):
 	def doStep5(self):
 		self["IPtext"].setForegroundColorNum(1)
 		self["IP"].setText(_("Please wait..."))
-		iNetwork.checkNetworkState(self.NetworkStatedataAvail)
+		testRun = self.testRun
+		iNetwork.checkNetworkState(lambda data: testRun == self.testRun and self.NetworkStatedataAvail(data))
 
 	def doStep6(self):
 		self.steptimer = False
 		self.nextStepTimer.stop()
 		self["DNStext"].setForegroundColorNum(1)
 		self["DNS"].setText(_("Please wait..."))
-		iNetwork.checkDNSLookup(self.DNSLookupdataAvail)
+		testRun = self.testRun
+		iNetwork.checkDNSLookup(lambda data: testRun == self.testRun and self.DNSLookupdataAvail(data))
 
 	def KeyGreen(self):
 		self["shortcutsgreen"].setEnabled(False)
@@ -1405,6 +1412,7 @@ class NetworkAdapterTest(Screen, HelpableScreen):
 			self.session.open(AdapterSetup, self.iface)
 
 	def KeyYellow(self):
+		self.endTestRun()
 		self.nextstep = 0
 		self["shortcutsgreen_restart"].setEnabled(True)
 		self["shortcutsgreen"].setEnabled(False)
