@@ -39,6 +39,12 @@ def readFile(filename):
 	return data
 
 
+def getDiskName(partition):  # sda1 -> sda, mmcblk0p3 -> mmcblk0
+	if partition.startswith("mmcblk"):
+		return re.sub(r"p\d+$", "", partition)
+	return re.sub(r"\d+$", "", partition)
+
+
 def getProcPartitions(partitionList, panel):
 	partitions = []
 	with open("/proc/partitions", "r") as fd:
@@ -83,10 +89,7 @@ def getProcPartitions(partitionList, panel):
 
 
 def buildPartitionInfo(partition, partitionList, panel):
-	if partition.startswith("mmcblk"):
-		device = re.sub(r"p\d+$", "", partition)
-	else:
-		device = re.sub(r"\d+$", "", partition)
+	device = getDiskName(partition)
 	physicalDevice = path.realpath(path.join("/sys/block", device, "device"))
 
 	# print("[MountManager] MachineBuild: %s" % getMachineBuild())
