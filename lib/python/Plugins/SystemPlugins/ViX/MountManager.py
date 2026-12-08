@@ -242,8 +242,8 @@ class VIXDevicesPanel(Screen):
 		self.setTitle(_("Mount manager"))
 		self["key_red"] = Label("")
 		self["key_green"] = Label(_("Setup mounts"))
-		self["key_yellow"] = Label(_("Un-mount"))
-		self["key_blue"] = Label(_("Mount"))
+		self["key_yellow"] = Label("")
+		self["key_blue"] = Label("")
 		self["lab1"] = Label(_("Please wait while scanning for devices..."))
 		self.partitionList = []
 		self["list"] = List(self.partitionList)
@@ -262,11 +262,11 @@ class VIXDevicesPanel(Screen):
 		self.setTimer()
 
 	def selectionChanged(self):
-		# print("[MountManager][selectionChanged] self.partitionList=%s" % self.partitionList)
-		if len(self.partitionList) == 0:
-			return
 		sel = self["list"].getCurrent()  # partitionInfo = (name, description, png, partition, mediamount)
-		# print("[MountManager][selectionChanged] sel1=%s sel2=%s" % (sel[0], sel[1]))
+		if not sel:
+			for key in ("key_red", "key_yellow", "key_blue"):
+				self[key].setText("")
+			return
 		self["key_red"].setText(_("Use as HDD") if sel[4] != "/media/hdd" else "")
 		self["key_yellow"].setText(_("Un-mount") if sel[4].startswith("/") else "")
 		self["key_blue"].setText("" if sel[4].startswith("/") else _("Mount"))
@@ -281,6 +281,7 @@ class VIXDevicesPanel(Screen):
 		getProcPartitions(self.partitionList, True)
 		self["list"].list = self.partitionList
 		self["lab1"].hide()
+		self.selectionChanged()  # the selection may not move when the list is replaced
 
 	def setupMounts(self):
 		self.session.openWithCallback(self.setTimer, DeviceMountSetup)  # print("[MountManager][setupMounts")
