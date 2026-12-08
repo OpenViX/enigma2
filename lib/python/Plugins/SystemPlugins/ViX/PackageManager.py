@@ -193,7 +193,6 @@ class PackageManager(Screen):
 					# therefore add this text to the last packet description
 					last_packet = self.packetlist[-1]
 					last_packet[2] = last_packet[2] + x
-					self.packetlist[:-1] + last_packet
 		cmd = self.ipkg.ipkg + " list_installed"
 		self.Console.ePopen(cmd, self.OpkgListInstalled_Finished)
 
