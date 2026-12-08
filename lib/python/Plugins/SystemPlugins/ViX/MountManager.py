@@ -326,6 +326,9 @@ class VIXDevicesPanel(Screen):
 			if not uuid:
 				self.session.open(MessageBox, _("Cannot read the UUID of '%s'.") % self.device, MessageBox.TYPE_ERROR, timeout=10)
 				return
+			if re.search(r'\bTYPE="swap"', result):
+				self.session.open(MessageBox, _("'%s' is a swap partition and cannot be used as HDD.") % self.device, MessageBox.TYPE_ERROR, timeout=10)
+				return
 			self.device_uuid = "UUID=" + uuid.group(1)
 			# print("[MountManager1][addFstab1]: device = %s, mountp=%s, UUID=%s" %(self.device, self.mountp, self.device_uuid))
 			if not path.exists("/media/hdd"):
