@@ -304,13 +304,9 @@ class VIXDevicesPanel(Screen):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][saveMounts] selection=%s" % sel)
 		if sel:
-			self.device = "/dev/" + sel[3]
-			self.mountp = sel[4]
-			# print("[MountManager1]saveMounts: device = %s, mountp = %s" %(self.device, self.mountp))
-			self.Console.ePopen("umount " + self.device)
-			if self.mountp != "/media/hdd":
-				self.Console.ePopen("umount /media/hdd")
-				self.Console.ePopen("/sbin/blkid | grep '^%s:'" % self.device, self.addFstab, [self.device])
+			device = "/dev/" + sel[3]
+			if sel[4] != "/media/hdd":
+				self.Console.ePopen("/sbin/blkid | grep '^%s:'" % device, self.addFstab, [device])
 			else:
 				self.session.open(MessageBox, _("This device is already mounted as HDD."), MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 
@@ -334,7 +330,7 @@ class VIXDevicesPanel(Screen):
 			with open("/etc/fstab", "a") as fd:
 				line = self.device_uuid + "\t/media/hdd\tauto\tdefaults\t0 0\n"
 				fd.write(line)
-			self.Console.ePopen("mount -a", self.setTimer)
+			self.Console.ePopen("umount %s; umount /media/hdd; mount -a" % self.device, self.setTimer)
 
 
 class DeviceMountSetup(ConfigListScreen, Screen):
