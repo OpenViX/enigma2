@@ -263,6 +263,7 @@ class VIXDevicesPanel(Screen):
 		# print("[MountManager][selectionChanged] sel1=%s sel2=%s" % (sel[0], sel[1]))
 		self["key_red"].setText(_("Use as HDD") if sel[4] != "/media/hdd" else "")
 		self["key_yellow"].setText(_("Un-mount") if sel[4].startswith("/") else "")
+		self["key_blue"].setText("" if sel[4].startswith("/") else _("Mount"))
 
 	def setTimer(self, result=None, retval=None, extra_args=None):
 		self["lab1"].show()
@@ -294,7 +295,7 @@ class VIXDevicesPanel(Screen):
 	def mount(self):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][mount] sel1=%s sel2=%s" % (sel[0], sel[1]))
-		if sel:
+		if sel and not sel[4].startswith("/"):
 			device = "/dev/" + sel[3]
 			exitStatus = system("mount %s" % device)
 			if exitStatus != 0:
