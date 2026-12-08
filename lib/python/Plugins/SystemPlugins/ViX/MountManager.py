@@ -422,8 +422,8 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 					self.device_type = "ntfs-3g"
 				elif self.device_type.startswith("ntfs") and result.find("ntfs-3g") == -1:
 					self.device_type = "ntfs"
-				if not path.exists(self.mountp):
-					mkdir(self.mountp, 0o755)
+				if not path.exists(unescapeMount(self.mountp)):
+					mkdir(unescapeMount(self.mountp), 0o755)
 				open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[:1] != ["/dev/" + self.device]])
 				rename("/etc/fstab.tmp", "/etc/fstab")
 				open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[:1] != [self.device_uuid]])
