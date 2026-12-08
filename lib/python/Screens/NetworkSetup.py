@@ -1,4 +1,3 @@
-import glob
 from os import rename, system, unlink
 from os.path import exists
 import netifaces as ni
@@ -11,7 +10,7 @@ from Components.ActionMap import ActionMap, NumberActionMap, HelpableActionMap
 from Components.config import config, ConfigYesNo, ConfigIP, ConfigText, ConfigPassword, ConfigSelection, getConfigListEntry, ConfigNumber, NoSave, ConfigMacText
 from Components.ConfigList import ConfigListScreen
 from Components.Console import Console
-from Components.ServiceAutostart import setServiceAutostart
+from Components.ServiceAutostart import serviceIsEnabled, setServiceAutostart
 from Components.FileList import MultiFileSelectList
 from Components.Label import Label, MultiColorLabel
 from Components.MenuList import MenuList
@@ -39,17 +38,6 @@ if isPluginInstalled("WirelessLan"):
 	wirelessLan = True
 	from Plugins.SystemPlugins.WirelessLan.Wlan import brcmWLConfig, iStatus, wpaSupplicant
 	from Plugins.SystemPlugins.WirelessLan.plugin import WlanScan, WlanStatus
-
-# Define a function to determine whether a service is configured to
-# start at boot time.
-# This checks for a start file in rc2.d (rc4.d might be more
-# appropriate, but historically it's been rc2.d, so...).
-#
-
-
-def ServiceIsEnabled(service_name):
-	starter_list = glob.glob("/etc/rc2.d/S*" + service_name)
-	return len(starter_list) > 0
 
 
 class LogBase(TextBox):
@@ -1729,7 +1717,7 @@ class NetworkService(NSCommon, Screen):
 			self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
 
 	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not ServiceIsEnabled(self.initScript)), self.StartStopCallback)
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.StartStopCallback)
 
 	def showLog(self):
 		self.session.open(self.logScreen)
@@ -1737,7 +1725,7 @@ class NetworkService(NSCommon, Screen):
 	def updateService(self, *args):
 		import process
 		self.running = bool(process.ProcessList().named(self.process))
-		self["labactive"].setText(_("Enabled") if ServiceIsEnabled(self.initScript) else _("Disabled"))
+		self["labactive"].setText(_("Enabled") if serviceIsEnabled(self.initScript) else _("Disabled"))
 		self["labactive"].show()
 		if self.running:
 			self["labstop"].hide()
@@ -1854,7 +1842,7 @@ class NetworkSetupService(NSCommon, Screen):
 		self.ConsoleB.ePopen(self.startStopCommand("stop" if self.running else "start"), self.StartStopCallback)
 
 	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not ServiceIsEnabled(self.initScript)), self.StartStopCallback)
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.StartStopCallback)
 
 	def setup(self):
 		self.session.openWithCallback(self.setupClosed, self.setupScreen)
@@ -1865,7 +1853,7 @@ class NetworkSetupService(NSCommon, Screen):
 	def updateService(self, *args):
 		import process
 		self.running = bool(process.ProcessList().named(self.process))
-		if ServiceIsEnabled(self.initScript):
+		if serviceIsEnabled(self.initScript):
 			self["labdisabled"].hide()
 			self["labactive"].show()
 			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
