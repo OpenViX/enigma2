@@ -2337,10 +2337,6 @@ class NetworkInadynLog(LogBase):
 		LogBase.__init__(self, session, "/var/log/inadyn.log")
 
 
-config.networkushare = ConfigSubsection()
-config.networkushare.mediafolders = NoSave(ConfigLocations(default=""))
-
-
 class NetworkuShare(NSCommon, Screen):
 	def __init__(self, session):
 		Screen.__init__(self, session)
@@ -2510,9 +2506,18 @@ class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
 		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")}
 		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
 		self.setTitle(_("uShare Setup"))
+		self.mediafolders = self.readMediaFolders()  # written back by keySave, so read them even when the shares are not changed
 		self.updateList()
 
-	def updateList(self, ret=None):
+	def readMediaFolders(self):
+		if fileExists("/etc/ushare.conf"):
+			with open("/etc/ushare.conf") as f:
+				for line in f:
+					if line.startswith("USHARE_DIR="):
+						return [x for x in line.strip()[11:].split(", ") if x]
+		return []
+
+	def updateList(self):
 		self.list = []
 		self.ushare_user = NoSave(ConfigText(default=BOXTYPE, fixed_size=False))
 		self.ushare_iface = NoSave(ConfigText(fixed_size=False))
@@ -2591,7 +2596,7 @@ class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
 				elif line.startswith("USHARE_TELNET_PORT="):
 					line = ("USHARE_TELNET_PORT=" + str(self.ushare_telnetport.value))
 				elif line.startswith("USHARE_DIR="):
-					line = ("USHARE_DIR=" + ", ".join(config.networkushare.mediafolders.value))
+					line = ("USHARE_DIR=" + ", ".join(self.mediafolders))
 				elif line.startswith("ENABLE_WEB="):
 					if not self.ushare_web.value:
 						line = "ENABLE_WEB=no"
@@ -2624,25 +2629,22 @@ class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
 		self.close()
 
 	def selectfolders(self):
-		self.session.openWithCallback(self.updateList, uShareSelection)
+		self.session.openWithCallback(self.foldersSelected, uShareSelection, self.mediafolders)
+
+	def foldersSelected(self, folders=None):
+		if folders is not None:
+			self.mediafolders = folders
 
 
 class uShareSelection(Screen):
-	def __init__(self, session):
+	def __init__(self, session, mediafolders):
 		Screen.__init__(self, session)
 		self.setTitle(_("Select Folders"))
 		self["key_red"] = StaticText(_("Cancel"))
 		self["key_green"] = StaticText(_("Save"))
 		self["key_yellow"] = StaticText()
 
-		if fileExists("/etc/ushare.conf"):
-			f = open("/etc/ushare.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("USHARE_DIR="):
-					line = line[11:]
-					self.mediafolders = line
-		self.selectedFiles = [str(n) for n in self.mediafolders.split(", ")]
+		self.selectedFiles = mediafolders[:]
 		defaultDir = "/media/"
 		self.filelist = MultiFileSelectList(self.selectedFiles, defaultDir, showFiles=False)
 		self["checkList"] = self.filelist
@@ -2692,9 +2694,7 @@ class uShareSelection(Screen):
 		self.selectedFiles = self["checkList"].getSelectedList()
 
 	def saveSelection(self):
-		self.selectedFiles = self["checkList"].getSelectedList()
-		config.networkushare.mediafolders.value = self.selectedFiles
-		self.close(None)
+		self.close(self["checkList"].getSelectedList())
 
 	def exit(self):
 		self.close(None)
@@ -2864,7 +2864,7 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 	def __init__(self, session):
 		Screen.__init__(self, session)
 		HelpableScreen.__init__(self)
-		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Selct shares")}
+		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")}
 		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
 		self.setTitle(_("MiniDLNA Setup"))
 		self.skinName = ["NetworkMiniDLNASetup", "Setup"]
