@@ -326,7 +326,7 @@ class VIXDevicesPanel(Screen):
 			self.mountp = sel[4]
 			# print("[MountManager1]saveMounts: device = %s, mountp = %s" %(self.device, self.mountp))
 			self.Console.ePopen("umount " + self.device)
-			if self.mountp.find("/media/hdd") < 0:
+			if self.mountp != "/media/hdd":
 				self.Console.ePopen("umount /media/hdd")
 				self.Console.ePopen("/sbin/blkid | grep " + self.device, self.addFstab, [self.device, self.mountp])
 			else:
@@ -341,7 +341,7 @@ class VIXDevicesPanel(Screen):
 			# print("[MountManager1][addFstab1]: device = %s, mountp=%s, UUID=%s" %(self.device, self.mountp, self.device_uuid))
 			if not path.exists(self.mountp):
 				mkdir(self.mountp, 0o755)
-			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if "/media/hdd" not in x])
+			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[1:2] != ["/media/hdd"]])
 			rename("/etc/fstab.tmp", "/etc/fstab")
 			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if self.device not in x])
 			rename("/etc/fstab.tmp", "/etc/fstab")
