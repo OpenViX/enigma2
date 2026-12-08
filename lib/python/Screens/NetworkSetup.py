@@ -6,7 +6,7 @@ import string
 
 from enigma import eTimer, eConsoleAppContainer
 
-from Components.ActionMap import ActionMap, NumberActionMap, HelpableActionMap
+from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import config, ConfigYesNo, ConfigIP, ConfigText, ConfigPassword, ConfigSelection, getConfigListEntry, ConfigNumber, NoSave, ConfigMacText
 from Components.ConfigList import ConfigListScreen
 from Components.Console import Console
@@ -1143,9 +1143,10 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			self["statuspic"].show()
 
 
-class NetworkAdapterTest(Screen):
+class NetworkAdapterTest(Screen, HelpableScreen):
 	def __init__(self, session, iface=None):
 		Screen.__init__(self, session)
+		HelpableScreen.__init__(self)
 		self.setTitle(_("Network Test"))
 		self.iface = iface
 		self.oldInterfaceState = iNetwork.getAdapterAttribute(self.iface, "up")
@@ -1153,37 +1154,36 @@ class NetworkAdapterTest(Screen):
 		self.onClose.append(self.cleanup)
 		self.onHide.append(self.cleanup)
 
-		self["updown_actions"] = NumberActionMap(["WizardActions", "ShortcutActions"],
+		self["updown_actions"] = HelpableActionMap(self, ["WizardActions", "ShortcutActions"],
 		{
-			"ok": self.KeyOK,
-			"blue": self.KeyOK,
-			"up": lambda: self.updownhandler("up"),
-			"down": lambda: self.updownhandler("down"),
+			"ok": (self.KeyOK, _("Show information about the selected test")),
+			"blue": (self.KeyOK, _("Show information about the selected test")),
+			"up": (lambda: self.updownhandler("up"), _("Select the previous test")),
+			"down": (lambda: self.updownhandler("down"), _("Select the next test")),
+		}, prio=-2)
 
-		}, -2)
-
-		self["shortcuts"] = ActionMap(["ShortcutActions", "WizardActions"],
+		self["shortcuts"] = HelpableActionMap(self, ["ShortcutActions", "WizardActions"],
 		{
-			"red": self.cancel,
-			"back": self.cancel,
-		}, -2)
-		self["infoshortcuts"] = ActionMap(["ShortcutActions", "WizardActions"],
+			"red": (self.cancel, _("Close the network test")),
+			"back": (self.cancel, _("Close the network test")),
+		}, prio=-2)
+		self["infoshortcuts"] = HelpableActionMap(self, ["ShortcutActions", "WizardActions"],
 		{
-			"red": self.closeInfo,
-			"back": self.closeInfo,
-		}, -2)
-		self["shortcutsgreen"] = ActionMap(["ShortcutActions"],
+			"red": (self.closeInfo, _("Close the information")),
+			"back": (self.closeInfo, _("Close the information")),
+		}, prio=-2)
+		self["shortcutsgreen"] = HelpableActionMap(self, ["ShortcutActions"],
 		{
-			"green": self.KeyGreen,
-		}, -2)
-		self["shortcutsgreen_restart"] = ActionMap(["ShortcutActions"],
+			"green": (self.KeyGreen, _("Start the network test")),
+		}, prio=-2)
+		self["shortcutsgreen_restart"] = HelpableActionMap(self, ["ShortcutActions"],
 		{
-			"green": self.KeyGreenRestart,
-		}, -2)
-		self["shortcutsyellow"] = ActionMap(["ShortcutActions"],
+			"green": (self.KeyGreenRestart, _("Restart the network test")),
+		}, prio=-2)
+		self["shortcutsyellow"] = HelpableActionMap(self, ["ShortcutActions"],
 		{
-			"yellow": self.KeyYellow,
-		}, -2)
+			"yellow": (self.KeyYellow, _("Stop the network test")),
+		}, prio=-2)
 
 		self["shortcutsgreen_restart"].setEnabled(False)
 		self["updown_actions"].setEnabled(False)
