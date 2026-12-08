@@ -2521,74 +2521,10 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 			self.mediafolders = folders
 
 
-class MiniDLNASelection(Screen):
+class MiniDLNASelection(uShareSelection):
 	def __init__(self, session, mediafolders):
-		Screen.__init__(self, session)
-		self.setTitle(_("Select Folders"))
+		uShareSelection.__init__(self, session, mediafolders)
 		self.skinName = "uShareSelection"
-		self["key_red"] = StaticText(_("Cancel"))
-		self["key_green"] = StaticText(_("Save"))
-		self["key_yellow"] = StaticText()
-
-		self.selectedFiles = mediafolders[:]
-		defaultDir = "/media/"
-		self.filelist = MultiFileSelectList(self.selectedFiles, defaultDir, showFiles=False)
-		self["checkList"] = self.filelist
-
-		self["actions"] = ActionMap(["DirectionActions", "OkCancelActions", "ShortcutActions"],
-		{
-			"cancel": self.exit,
-			"red": self.exit,
-			"yellow": self.changeSelectionState,
-			"green": self.saveSelection,
-			"ok": self.okClicked,
-			"left": self.left,
-			"right": self.right,
-			"down": self.down,
-			"up": self.up
-		}, -1)
-		if self.selectionChanged not in self["checkList"].onSelectionChanged:
-			self["checkList"].onSelectionChanged.append(self.selectionChanged)
-		self.onLayoutFinish.append(self.layoutFinished)
-
-	def layoutFinished(self):
-		idx = 0
-		self["checkList"].moveToIndex(idx)
-		self.selectionChanged()
-
-	def selectionChanged(self):
-		current = self["checkList"].getCurrent()[0]
-		if current[2] is True:
-			self["key_yellow"].setText(_("De-select"))
-		else:
-			self["key_yellow"].setText(_("Select"))
-
-	def up(self):
-		self["checkList"].up()
-
-	def down(self):
-		self["checkList"].down()
-
-	def left(self):
-		self["checkList"].pageUp()
-
-	def right(self):
-		self["checkList"].pageDown()
-
-	def changeSelectionState(self):
-		self["checkList"].changeSelectionState()
-		self.selectedFiles = self["checkList"].getSelectedList()
-
-	def saveSelection(self):
-		self.close(self["checkList"].getSelectedList())
-
-	def exit(self):
-		self.close(None)
-
-	def okClicked(self):
-		if self.filelist.canDescent():
-			self.filelist.descent()
-
 
 class NetworkMiniDLNALog(LogBase):
 	def __init__(self, session):
