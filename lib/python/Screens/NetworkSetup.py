@@ -1929,7 +1929,7 @@ class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
 	def __init__(self, session):
 		Screen.__init__(self, session)
 		HelpableScreen.__init__(self)
-		self.setTitle(_("NetworkInadynSetup"))
+		self.setTitle(_("Inadyn Setup"))
 		self.skinName = ["NetworkInadynSetup", "Setup"]
 		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True)
 		self.updateList()
