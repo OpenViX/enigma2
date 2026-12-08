@@ -81,7 +81,7 @@ def getProcPartitions(partitionList, panel):
 						continue
 			if device in partitions:  # If device is already in partition list ignore it.
 				continue
-			if UBIMB and SystemInfo["canMultiBoot"] and SystemInfo["BootDevice"][0:3] == device[0:3]:  # don,t show boot device
+			if UBIMB and SystemInfo["canMultiBoot"] and getDiskName(SystemInfo["BootDevice"]) == getDiskName(device):  # don't show the boot device
 				partitions.append(device)
 				continue
 			buildPartitionInfo(device, partitionList, panel)
