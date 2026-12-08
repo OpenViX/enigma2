@@ -8,7 +8,7 @@ import string
 from enigma import eTimer, eConsoleAppContainer
 
 from Components.ActionMap import ActionMap, NumberActionMap, HelpableActionMap
-from Components.config import config, ConfigSubsection, ConfigYesNo, ConfigIP, ConfigText, ConfigPassword, ConfigSelection, getConfigListEntry, ConfigNumber, ConfigLocations, NoSave, ConfigMacText
+from Components.config import config, ConfigYesNo, ConfigIP, ConfigText, ConfigPassword, ConfigSelection, getConfigListEntry, ConfigNumber, NoSave, ConfigMacText
 from Components.ConfigList import ConfigListScreen
 from Components.Console import Console
 from Components.ServiceAutostart import setServiceAutostart
@@ -2709,10 +2709,6 @@ class NetworkuShareLog(LogBase):
 		LogBase.__init__(self, session, "/tmp/uShare.log")
 
 
-config.networkminidlna = ConfigSubsection()
-config.networkminidlna.mediafolders = NoSave(ConfigLocations(default=""))
-
-
 class NetworkMiniDLNA(NSCommon, Screen):
 	def __init__(self, session):
 		Screen.__init__(self, session)
@@ -2868,9 +2864,19 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
 		self.setTitle(_("MiniDLNA Setup"))
 		self.skinName = ["NetworkMiniDLNASetup", "Setup"]
+		self.mediafolders = self.readMediaFolders()  # written back by keySave, so read them even when the shares are not changed
 		self.updateList()
 
-	def updateList(self, ret=None):
+	def readMediaFolders(self):
+		folders = []
+		if fileExists("/etc/minidlna.conf"):
+			with open("/etc/minidlna.conf") as f:
+				for line in f:
+					if line.startswith("media_dir="):
+						folders += [x for x in line.strip()[10:].split(", ") if x]
+		return folders
+
+	def updateList(self):
 		self.list = []
 		self.minidlna_name = NoSave(ConfigText(default=BOXTYPE, fixed_size=False))
 		self.minidlna_iface = NoSave(ConfigText(fixed_size=False))
@@ -2940,7 +2946,7 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 				elif line.startswith("serial="):
 					line = ("serial=" + str(self.minidlna_serialno.value))
 				elif line.startswith("media_dir="):
-					line = ("media_dir=" + ", ".join(config.networkminidlna.mediafolders.value))
+					line = ("media_dir=" + ", ".join(self.mediafolders))
 				elif line.startswith("inotify="):
 					if not self.minidlna_inotify.value:
 						line = "inotify=no"
@@ -2967,11 +2973,15 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 		self.close()
 
 	def selectfolders(self):
-		self.session.openWithCallback(self.updateList, MiniDLNASelection)
+		self.session.openWithCallback(self.foldersSelected, MiniDLNASelection, self.mediafolders)
+
+	def foldersSelected(self, folders=None):
+		if folders is not None:
+			self.mediafolders = folders
 
 
 class MiniDLNASelection(Screen):
-	def __init__(self, session):
+	def __init__(self, session, mediafolders):
 		Screen.__init__(self, session)
 		self.setTitle(_("Select Folders"))
 		self.skinName = "uShareSelection"
@@ -2979,14 +2989,7 @@ class MiniDLNASelection(Screen):
 		self["key_green"] = StaticText(_("Save"))
 		self["key_yellow"] = StaticText()
 
-		if fileExists("/etc/minidlna.conf"):
-			f = open("/etc/minidlna.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("media_dir="):
-					line = line[11:]
-					self.mediafolders = line
-		self.selectedFiles = [str(n) for n in self.mediafolders.split(", ")]
+		self.selectedFiles = mediafolders[:]
 		defaultDir = "/media/"
 		self.filelist = MultiFileSelectList(self.selectedFiles, defaultDir, showFiles=False)
 		self["checkList"] = self.filelist
@@ -3036,9 +3039,7 @@ class MiniDLNASelection(Screen):
 		self.selectedFiles = self["checkList"].getSelectedList()
 
 	def saveSelection(self):
-		self.selectedFiles = self["checkList"].getSelectedList()
-		config.networkminidlna.mediafolders.value = self.selectedFiles
-		self.close(None)
+		self.close(self["checkList"].getSelectedList())
 
 	def exit(self):
 		self.close(None)
