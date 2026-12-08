@@ -253,7 +253,7 @@ class VIXSoftcamManager(Screen):
 			else:
 				self.startCam(self.sel[0])
 
-	def startCam(self, selcam):
+	def startCam(self, selcam, restart=False):
 		cam = selcam.lower()
 		message = None
 		if cam.startswith("cccam"):
@@ -281,18 +281,14 @@ class VIXSoftcamManager(Screen):
 		if message:
 			self.session.open(MessageBox, message, MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 		else:
-			self.session.openWithCallback(self.showActivecam, VIXStartCam, selcam)
+			self.session.openWithCallback(self.showActivecam, VIXStartCam, selcam, restart)
 
-	def keyRestart(self):  # the stop screen kills the cam, the start screen opens when it closes, so there is a spinner the whole time
+	def keyRestart(self):
 		if getCams():
 			self.sel = self["list"].getCurrent()[0]
 			selectedcam = self.sel[0]
 			if self.isActive(selectedcam):
-				self.session.openWithCallback(lambda: self.restartStopped(selectedcam), VIXStopCam, selectedcam)
-
-	def restartStopped(self, selectedcam):
-		self.showActivecam()  # the cam is stopped even if it cannot be started again
-		self.startCam(selectedcam)
+				self.startCam(selectedcam, restart=True)
 
 	def showLog(self):
 		self.session.open(VIXSoftcamLog)
@@ -301,9 +297,10 @@ class VIXSoftcamManager(Screen):
 class VIXStartCam(Screen):
 	skin = None
 
-	def __init__(self, session, selectedcam):
+	def __init__(self, session, selectedcam, restart=False):
 		Screen.__init__(self, session)
 		Screen.setTitle(self, _("Softcam starting..."))
+		self.startDelay = 33 if restart else 0  # spinner steps of 120ms to wait for a restarted cam to exit
 		if VIXStartCam.skin is None:
 			VIXStartCam.skin = spinnerSkin("VIXStartCam")
 		self["connect"] = MultiPixmap()
@@ -319,6 +316,31 @@ class VIXStartCam(Screen):
 	def startShow(self):
 		self.count = 0
 		self["connect"].setPixmapNum(0)
+		if self.startDelay:
+			self.stopCam()
+		else:
+			self.doStart()
+		self.activityTimer.start(1)
+
+	def stopCam(self):
+		print("[SoftcamManager] Stopping " + self.selectedcam)
+		with open("/tmp/cam.check.log", "a") as output:
+			output.write(datetime.now().strftime("%Y-%m-%d %H:%M") + ": Stopping: " + self.selectedcam + "\n")
+		if self.selectedcam.endswith(".sh"):
+			self.Console.ePopen("/usr/softcams/" + self.selectedcam + " stop")
+			if path.exists("/tmp/SoftcamsScriptsRunning"):  # doStart adds it again
+				with open("/tmp/SoftcamsScriptsRunning") as file:
+					running = [line for line in file.read().splitlines() if line.strip() != self.selectedcam]
+				with open("/tmp/SoftcamsScriptsRunning", "w") as file:
+					file.write("".join(line + "\n" for line in running))
+		else:
+			self.Console.ePopen("pidof " + self.selectedcam, self.killCam)
+
+	def killCam(self, result, retval, extra_args):
+		if retval == 0:
+			self.Console.ePopen("kill -9 " + result.replace("\n", " ").strip())
+
+	def doStart(self):
 		if path.exists("/tmp/SoftcamsDisableCheck"):
 			file = open("/tmp/SoftcamsDisableCheck")
 			data = file.read()
@@ -364,11 +386,12 @@ class VIXStartCam(Screen):
 				self.Console.ePopen("start-stop-daemon --start --quiet --background --exec /usr/bin/gbox")
 			else:
 				self.Console.ePopen("ulimit -s 1024;/usr/softcams/" + self.selectedcam)
-		self.activityTimer.start(1)
 
 	def updatepix(self):
 		self.activityTimer.stop()
-		maxcount = 120 if self.selectedcam.lower().startswith("cccam") else 25
+		if self.startDelay and self.count == self.startDelay:
+			self.doStart()
+		maxcount = self.startDelay + (120 if self.selectedcam.lower().startswith("cccam") else 25)
 		if self.count < maxcount:  # timer on screen
 			self["connect"].setPixmapNum(self.count % 24)
 			self.activityTimer.start(120)  # cycle speed
