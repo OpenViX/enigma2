@@ -159,9 +159,15 @@ def buildPartitionInfo(partition, partitionList, panel):
 	if mediamount == _("None"):
 		description = _("Size: ") + _("unavailable")
 	else:
-		stat = statvfs(unescapeMount(mediamount))
-		size = (stat.f_blocks * stat.f_bsize) / (1000 * 1000)  # get size in MB
-		if size < 1000:
+		try:
+			stat = statvfs(unescapeMount(mediamount))
+			size = (stat.f_blocks * stat.f_bsize) / (1000 * 1000)  # get size in MB
+		except OSError as err:  # e.g. a dead network or pulled USB mount
+			print("[MountManager] Error: statvfs('%s') failed! %s" % (mediamount, err))
+			size = 0
+		if size < 1:
+			description = _("Size: unavailable")
+		elif size < 1000:
 			description = _("Size: %sMB") % str(int(size))
 		elif size < 1000 * 1000:
 			description = _("Size: %sGB") % format(size / 1000, '.2f')
