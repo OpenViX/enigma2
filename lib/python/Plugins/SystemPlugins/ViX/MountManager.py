@@ -268,13 +268,7 @@ class VIXDevicesPanel(Screen):
 			return
 		sel = self["list"].getCurrent()  # partitionInfo = (name, description, png, partition, mediamount)
 		# print("[MountManager][selectionChanged] sel1=%s sel2=%s" % (sel[0], sel[1]))
-		line = sel[1]
-		# print("[MountManager1][selectionChanged] line=%s" % line)
-		if line.find("Mount") >= 0:
-			if line.find("/media/hdd") < 0:
-				self["key_red"].setText(_("Use as HDD"))
-		else:
-			self["key_red"].setText("")
+		self["key_red"].setText(_("Use as HDD") if sel[4] != "/media/hdd" else "")
 		name = description = ""
 		if sel:
 			try:
