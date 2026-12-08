@@ -436,20 +436,21 @@ class NameserverSetup(ConfigListScreen, HelpableScreen, Screen):
 
 
 class NetworkMacSetup(ConfigListScreen, HelpableScreen, Screen):
-	def __init__(self, session):
+	def __init__(self, session, iface=None):
 		Screen.__init__(self, session)
 		HelpableScreen.__init__(self)
 		# print("[NetworkSetup][NetworkMacSetup]")
 		self.skinName = ["NetworkMacSetup", "Setup"]
 		self.setTitle(_("MAC Address Settings"))
-		ifacex = "wlan0"
-		ifacey = "wlan3"
-		if iNetwork.getAdapterAttribute(ifacex, "up"):
-			self.mode = ifacex
-			self.curMac = self.getmac(ifacex)
-		elif iNetwork.getAdapterAttribute(ifacey, "up"):
-			self.mode = ifacey
-			self.curMac = self.getmac(ifacey)
+		if iface:  # the MAC can only be set for eth0 (hwmac) and wlan0/wlan3 (resetWiFiMac)
+			self.mode = iface
+			self.curMac = self.getmac(iface) if iface in ("eth0", "wlan0", "wlan3") else None
+		elif iNetwork.getAdapterAttribute("wlan0", "up"):
+			self.mode = "wlan0"
+			self.curMac = self.getmac("wlan0")
+		elif iNetwork.getAdapterAttribute("wlan3", "up"):
+			self.mode = "wlan3"
+			self.curMac = self.getmac("wlan3")
 		else:
 			self.mode = "eth0"
 			self.curMac = self.getmac("eth0")
@@ -926,7 +927,7 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		if self["menulist"].getCurrent()[1] == "dns":
 			self.session.open(NameserverSetup)
 		if self["menulist"].getCurrent()[1] == "mac":
-			self.session.open(NetworkMacSetup)
+			self.session.open(NetworkMacSetup, self.iface)
 		if self["menulist"].getCurrent()[1] == "scanwlan":
 			if wirelessLan and self.queryWirelessDevice(self.iface):
 				self.session.openWithCallback(self.WlanScanClosed, WlanScan, self.iface)
