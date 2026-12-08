@@ -269,8 +269,8 @@ class VIXDevicesPanel(Screen):
 			for key in ("key_red", "key_yellow", "key_blue"):
 				self[key].setText("")
 			return
-		self["key_red"].setText(_("Use as HDD") if sel[4] != "/media/hdd" else "")
-		self["key_yellow"].setText(_("Un-mount") if sel[4].startswith("/") else "")
+		self["key_red"].setText(_("Use as HDD") if sel[4] not in ("/media/hdd", "/") else "")
+		self["key_yellow"].setText(_("Un-mount") if sel[4].startswith("/") and sel[4] != "/" else "")
 		self["key_blue"].setText("" if sel[4].startswith("/") else _("Mount"))
 
 	def setTimer(self, result=None, retval=None, extra_args=None):
@@ -291,7 +291,7 @@ class VIXDevicesPanel(Screen):
 	def unmount(self):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][unmount] sel1=%s sel2=%s" % (sel[0], sel[1]))
-		if sel and sel[4].startswith("/"):
+		if sel and sel[4].startswith("/") and sel[4] != "/":
 			mountp = sel[4]
 			device = "/dev/" + sel[3]
 			exitStatus = subprocess.run(["umount", unescapeMount(mountp)]).returncode
@@ -314,7 +314,7 @@ class VIXDevicesPanel(Screen):
 	def saveMounts(self):
 		sel = self["list"].getCurrent()
 		# print("[MountManager][saveMounts] selection=%s" % sel)
-		if sel:
+		if sel and sel[4] != "/":
 			device = "/dev/" + sel[3]
 			if sel[4] != "/media/hdd":
 				self.Console.ePopen("/sbin/blkid | grep '^%s:'" % device, self.addFstab, [device])
