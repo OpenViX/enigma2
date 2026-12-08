@@ -1806,17 +1806,92 @@ class NetworkTelnet(NetworkService):
 			NetworkService.autostart(self)
 
 
-class NetworkInadyn(NSCommon, Screen):
-	def __init__(self, session):
+class NetworkSetupService(NSCommon, Screen):
+	"""A service with its own setup screen, whose settings the subclass shows in updateSettings."""
+	def __init__(self, session, title, summaryTitle, initScript, process, setupScreen, logScreen):
 		Screen.__init__(self, session)
-		self.setTitle(_("Inadyn"))
+		self.setTitle(title)
+		self.summaryTitle = summaryTitle
+		self.initScript = initScript
+		self.process = process
+		self.setupScreen = setupScreen
+		self.logScreen = logScreen
 		self.onChangedEntry = []
 		self["autostart"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Active")))
-		self["labdisabled"] = Label(_(_("Disabled")))
+		self["labactive"] = Label(_("Active"))
+		self["labdisabled"] = Label(_("Disabled"))
 		self["status"] = Label(_("Current Status:"))
 		self["labstop"] = Label(_("Stopped"))
 		self["labrun"] = Label(_("Running"))
+		self["key_red"] = Label(_("Remove Service"))
+		self["key_green"] = Label(_("Start"))
+		self["key_yellow"] = Label(_("Autostart"))
+		self["key_blue"] = Label(_("Show Log"))
+		self["key_menu"] = StaticText(_("MENU"))
+		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
+		{
+			"ok": self.setup,
+			"back": self.close,
+			"menu": self.setup,
+			"red": self.UninstallCheck,
+			"green": self.startStop,
+			"yellow": self.autostart,
+			"blue": self.showLog
+		})
+		self.Console = Console()
+		self.ConsoleB = Console(binary=True)
+		self.service_name = initScript
+		self.running = False  # until updateService has read the state
+		self.onLayoutFinish.append(self.InstallCheck)
+		self.reboot_at_end = False
+
+	def startStopCommand(self, action):
+		return "/etc/init.d/%s %s" % (self.initScript, action)
+
+	def startStop(self):
+		self.ConsoleB.ePopen(self.startStopCommand("stop" if self.running else "start"), self.StartStopCallback)
+
+	def autostart(self):
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not ServiceIsEnabled(self.initScript)), self.StartStopCallback)
+
+	def setup(self):
+		self.session.openWithCallback(self.setupClosed, self.setupScreen)
+
+	def showLog(self):
+		self.session.open(self.logScreen)
+
+	def updateService(self, *args):
+		import process
+		self.running = bool(process.ProcessList().named(self.process))
+		if ServiceIsEnabled(self.initScript):
+			self["labdisabled"].hide()
+			self["labactive"].show()
+			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
+		else:
+			self["labactive"].hide()
+			self["labdisabled"].show()
+			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
+		if self.running:
+			self["labstop"].hide()
+			self["labrun"].show()
+			self["key_green"].setText(_("Stop"))
+			status_summary = self["status"].text + " " + self["labrun"].text
+		else:
+			self["labrun"].hide()
+			self["labstop"].show()
+			self["key_green"].setText(_("Start"))
+			status_summary = self["status"].text + " " + self["labstop"].text
+		self.updateSettings()
+		for cb in self.onChangedEntry:
+			cb(self.summaryTitle, status_summary, autostartstatus_summary)
+
+	def updateSettings(self):
+		pass
+
+
+class NetworkInadyn(NetworkSetupService):
+	def __init__(self, session):
+		NetworkSetupService.__init__(self, session, _("Inadyn"), _("Inadyn Setup"), "inadyn-mt", "inadyn-mt", NetworkInadynSetup, NetworkInadynLog)
 		self["time"] = Label(_("Time Update in Minutes:"))
 		self["labtime"] = Label()
 		self["username"] = Label(_("Username") + ":")
@@ -1829,71 +1904,9 @@ class NetworkInadyn(NSCommon, Screen):
 		self["sinactive"] = Pixmap()
 		self["system"] = Label(_("System") + ":")
 		self["labsys"] = Label()
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self["key_menu"] = StaticText(_("MENU"))
-		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
-		{
-			"ok": self.setupinadyn,
-			"back": self.close,
-			"menu": self.setupinadyn,
-			"red": self.UninstallCheck,
-			"green": self.InadynStartStop,
-			"yellow": self.autostart,
-			"blue": self.inaLog
-		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.service_name = "inadyn-mt"
-		self.my_inadyn_run = False  # until updateService has read the state
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
 
-	def InadynStartStop(self):
-		if not self.my_inadyn_run:
-			self.ConsoleB.ePopen("/etc/init.d/inadyn-mt start", self.StartStopCallback)
-		elif self.my_inadyn_run:
-			self.ConsoleB.ePopen("/etc/init.d/inadyn-mt stop", self.StartStopCallback)
-
-	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart("inadyn-mt", not ServiceIsEnabled("inadyn-mt")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		inadyn_process = str(p.named("inadyn-mt")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].hide()
-		self["labdisabled"].hide()
+	def updateSettings(self):
 		self["sactive"].hide()
-		self.my_inadyn_active = False
-		self.my_inadyn_run = False
-		if ServiceIsEnabled("inadyn-mt"):
-			self["labdisabled"].hide()
-			self["labactive"].show()
-			self.my_inadyn_active = True
-			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
-		else:
-			self["labactive"].hide()
-			self["labdisabled"].show()
-			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
-		if inadyn_process:
-			self.my_inadyn_run = True
-		if self.my_inadyn_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["status"].text + " " + self["labrun"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-
-		# self.my_nabina_state = False
 		if fileExists("/etc/inadyn.conf"):
 			f = open("/etc/inadyn.conf", "r")
 			for line in f.readlines():
@@ -1920,17 +1933,6 @@ class NetworkInadyn(NSCommon, Screen):
 						self["sactive"].show()
 					self["labsys"].setText(line)
 			f.close()
-		title = _("Inadyn Setup")
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-	def setupinadyn(self):
-		self.session.openWithCallback(self.setupClosed, NetworkInadynSetup)
-
-	def inaLog(self):
-		self.session.open(NetworkInadynLog)
-
 
 class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
 	def __init__(self, session):
@@ -2026,17 +2028,9 @@ class NetworkInadynLog(LogBase):
 		LogBase.__init__(self, session, "/var/log/inadyn.log")
 
 
-class NetworkuShare(NSCommon, Screen):
+class NetworkuShare(NetworkSetupService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("uShare"))
-		self.onChangedEntry = []
-		self["autostart"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Active")))
-		self["labdisabled"] = Label(_(_("Disabled")))
-		self["status"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
+		NetworkSetupService.__init__(self, session, _("uShare"), _("uShare Setup"), "ushare", "ushare", NetworkuShareSetup, NetworkuShareLog)
 		self["username"] = Label(_("uShare Name") + ":")
 		self["labuser"] = Label()
 		self["iface"] = Label(_("Interface") + ":")
@@ -2060,73 +2054,12 @@ class NetworkuShare(NSCommon, Screen):
 		self["dlnaactive"] = Pixmap()
 		self["dlnainactive"] = Pixmap()
 
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self["key_menu"] = StaticText(_("MENU"))
-		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
-		{
-			"ok": self.setupushare,
-			"back": self.close,
-			"menu": self.setupushare,
-			"red": self.UninstallCheck,
-			"green": self.uShareStartStop,
-			"yellow": self.autostart,
-			"blue": self.ushareLog
-		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.service_name = "ushare"
-		self.my_ushare_run = False  # until updateService has read the state
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
+	def startStopCommand(self, action):
+		return NetworkSetupService.startStopCommand(self, action) + " >> /tmp/uShare.log"
 
-	def uShareStartStop(self):
-		if not self.my_ushare_run:
-			self.ConsoleB.ePopen("/etc/init.d/ushare start >> /tmp/uShare.log", self.StartStopCallback)
-		elif self.my_ushare_run:
-			self.ConsoleB.ePopen("/etc/init.d/ushare stop >> /tmp/uShare.log", self.StartStopCallback)
-
-	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart("ushare", not ServiceIsEnabled("ushare")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		ushare_process = str(p.named("ushare")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].hide()
-		self["labdisabled"].hide()
-		self.my_ushare_active = False
-		self.my_ushare_run = False
+	def updateSettings(self):
 		if not fileExists("/tmp/uShare.log"):
-			f = open("/tmp/uShare.log", "w")
-			f.write("")
-			f.close()
-		if ServiceIsEnabled("ushare"):
-			self["labdisabled"].hide()
-			self["labactive"].show()
-			self.my_ushare_active = True
-			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
-		else:
-			self["labactive"].hide()
-			self["labdisabled"].show()
-			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
-		if ushare_process:
-			self.my_ushare_run = True
-		if self.my_ushare_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["status"].text + " " + self["labrun"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-
+			open("/tmp/uShare.log", "w").close()
 		if fileExists("/etc/ushare.conf"):
 			f = open("/etc/ushare.conf", "r")
 			for line in f.readlines():
@@ -2176,17 +2109,6 @@ class NetworkuShare(NSCommon, Screen):
 						self["dlnaactive"].show()
 						self["dlnainactive"].hide()
 			f.close()
-		title = _("uShare Setup")
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-	def setupushare(self):
-		self.session.openWithCallback(self.setupClosed, NetworkuShareSetup)
-
-	def ushareLog(self):
-		self.session.open(NetworkuShareLog)
-
 
 class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
 	def __init__(self, session):
@@ -2399,17 +2321,9 @@ class NetworkuShareLog(LogBase):
 		LogBase.__init__(self, session, "/tmp/uShare.log")
 
 
-class NetworkMiniDLNA(NSCommon, Screen):
+class NetworkMiniDLNA(NetworkSetupService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("MiniDLNA"))
-		self.onChangedEntry = []
-		self["autostart"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Active")))
-		self["labdisabled"] = Label(_(_("Disabled")))
-		self["status"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
+		NetworkSetupService.__init__(self, session, _("MiniDLNA"), _("MiniDLNA Setup"), "minidlna", "minidlnad", NetworkMiniDLNASetup, NetworkMiniDLNALog)
 		self["username"] = Label(_("Name") + ":")
 		self["labuser"] = Label()
 		self["iface"] = Label(_("Interface") + ":")
@@ -2430,69 +2344,7 @@ class NetworkMiniDLNA(NSCommon, Screen):
 		self["dlnaactive"] = Pixmap()
 		self["dlnainactive"] = Pixmap()
 
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self["key_menu"] = StaticText(_("MENU"))
-		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
-		{
-			"ok": self.setupminidlna,
-			"back": self.close,
-			"menu": self.setupminidlna,
-			"red": self.UninstallCheck,
-			"green": self.MiniDLNAStartStop,
-			"yellow": self.autostart,
-			"blue": self.minidlnaLog
-		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.service_name = "minidlna"
-		self.my_minidlna_run = False  # until updateService has read the state
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
-
-	def MiniDLNAStartStop(self):
-		if not self.my_minidlna_run:
-			self.ConsoleB.ePopen("/etc/init.d/minidlna start", self.StartStopCallback)
-		elif self.my_minidlna_run:
-			self.ConsoleB.ePopen("/etc/init.d/minidlna stop", self.StartStopCallback)
-
-	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart("minidlna", not ServiceIsEnabled("minidlna")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		minidlna_process = str(p.named("minidlnad")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].hide()
-		self["labdisabled"].hide()
-		self.my_minidlna_active = False
-		self.my_minidlna_run = False
-		if ServiceIsEnabled("minidlna"):
-			self["labdisabled"].hide()
-			self["labactive"].show()
-			self.my_minidlna_active = True
-			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
-		else:
-			self["labactive"].hide()
-			self["labdisabled"].show()
-			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
-		if minidlna_process:
-			self.my_minidlna_run = True
-		if self.my_minidlna_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["status"].text + " " + self["labrun"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-
+	def updateSettings(self):
 		if fileExists("/etc/minidlna.conf"):
 			f = open("/etc/minidlna.conf", "r")
 			for line in f.readlines():
@@ -2535,17 +2387,6 @@ class NetworkMiniDLNA(NSCommon, Screen):
 						self["dlnaactive"].show()
 						self["dlnainactive"].hide()
 			f.close()
-		title = _("MiniDLNA Setup")
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-	def setupminidlna(self):
-		self.session.openWithCallback(self.setupClosed, NetworkMiniDLNASetup)
-
-	def minidlnaLog(self):
-		self.session.open(NetworkMiniDLNALog)
-
 
 class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 	def __init__(self, session):
