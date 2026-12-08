@@ -2262,7 +2262,8 @@ class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
 		self.ina_alias = NoSave(ConfigText(fixed_size=False))
 		self.ina_period = NoSave(ConfigNumber())
 		self.ina_sysactive = NoSave(ConfigYesNo(default=False))
-		self.ina_system = NoSave(ConfigSelection(default="dyndns@dyndns.org", choices=[("dyndns@dyndns.org", "dyndns@dyndns.org"), ("statdns@dyndns.org", "statdns@dyndns.org"), ("custom@dyndns.org", "custom@dyndns.org"), ("default@no-ip.com", "default@no-ip.com")]))
+		systems = [(x, x) for x in ("dyndns@dyndns.org", "statdns@dyndns.org", "custom@dyndns.org", "default@no-ip.com")]
+		self.ina_system = NoSave(ConfigSelection(default="dyndns@dyndns.org", choices=systems))
 
 		if fileExists("/etc/inadyn.conf"):
 			f = open("/etc/inadyn.conf", "r")
@@ -2293,9 +2294,10 @@ class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
 						line = line[15:]
 					self.ina_sysactive = NoSave(ConfigYesNo(default=default))  # overwrite so we start with the correct defaults
 					self.list.append(getConfigListEntry(_("Set system") + ":", self.ina_sysactive))
-					# self.ina_value = line # looks like dead code
-					ina_system1 = getConfigListEntry(_("System") + ":", self.ina_system)
-					self.list.append(ina_system1)
+					if line and (line, line) not in systems:  # keep a system that is not in the list
+						systems.append((line, line))
+					self.ina_system = NoSave(ConfigSelection(default=line or "dyndns@dyndns.org", choices=systems))  # overwrite so we start with the correct defaults
+					self.list.append(getConfigListEntry(_("System") + ":", self.ina_system))
 
 			f.close()
 		self["config"].list = self.list
