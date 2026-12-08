@@ -2338,8 +2338,8 @@ class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
 			out.close()
 			inme.close()
 		else:
-			self.session.open(MessageBox, _("Sorry your Inadyn config is missing"), MessageBox.TYPE_INFO)
-			self.close()
+			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Sorry your Inadyn config is missing"), MessageBox.TYPE_INFO)
+			return
 		if fileExists("/etc/inadyn.conf.tmp"):
 			rename("/etc/inadyn.conf.tmp", "/etc/inadyn.conf")
 		self.close()
@@ -2636,8 +2636,8 @@ class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
 			inme.close()
 		else:
 			open("/tmp/uShare.log", "a").write(_("Sorry your uShare config is missing") + "\n")
-			self.session.open(MessageBox, _("Sorry your uShare config is missing"), MessageBox.TYPE_INFO)
-			self.close()
+			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Sorry your uShare config is missing"), MessageBox.TYPE_INFO)
+			return
 		if fileExists("/etc/ushare.conf.tmp"):
 			rename("/etc/ushare.conf.tmp", "/etc/ushare.conf")
 		self.close()
@@ -2990,8 +2990,8 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 			out.close()
 			inme.close()
 		else:
-			self.session.open(MessageBox, _("Sorry your MiniDLNA config is missing"), MessageBox.TYPE_INFO)
-			self.close()
+			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Sorry your MiniDLNA config is missing"), MessageBox.TYPE_INFO)
+			return
 		if fileExists("/etc/minidlna.conf.tmp"):
 			rename("/etc/minidlna.conf.tmp", "/etc/minidlna.conf")
 		self.close()
