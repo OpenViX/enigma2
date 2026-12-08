@@ -187,8 +187,6 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 		HelpableScreen.__init__(self)
 		self.setTitle(_("Device"))
 		# print("[NetworkSetup][NetworkAdapterSelection]")
-		self.wlan_errortext = _("No working wireless network adapter found.\nPlease verify that you have attached a compatible WLAN device and your network is configured correctly.")
-		self.lan_errortext = _("No working local network adapter found.\nPlease verify that you have attached a network cable and your network is configured correctly.")
 		self.oktext = _("Press OK on your remote control to continue.")
 		self.edittext = _("Press OK to edit the settings.")
 		self.defaulttext = _("Press yellow to set this interface as the default interface.")
@@ -836,7 +834,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		self["devicepic"] = MultiPixmap()
 
 		self.oktext = _("Press OK on your remote control to continue.")
-		self.reboottext = _("Your STB will restart after pressing OK on your remote control.")
 		self.errortext = _("No working wireless network interface found.\n Please verify that you have attached a compatible WLAN device or enable your local network interface.")
 		self.missingwlanplugintxt = _("The wireless LAN plugin is not installed!\nPlease install it.")
 
@@ -989,9 +986,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			iNetwork.getLinkState(self.iface, self.dataAvail)
 			self["devicepic"].setPixmapNum(0)
 		self["devicepic"].show()
-
-	def doNothing(self):
-		pass
 
 	def genMainMenu(self):
 		menu = [(_("Adapter settings"), "edit"), (_("Nameserver settings"), "dns"), (_("Network test"), "test"), (_("Restart network"), "lanrestart")]
@@ -2386,7 +2380,6 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 		self.minidlna_iface = NoSave(ConfigText(fixed_size=False))
 		self.minidlna_port = NoSave(ConfigNumber())
 		self.minidlna_serialno = NoSave(ConfigNumber())
-		self.minidlna_web = NoSave(ConfigYesNo(default=True))
 		self.minidlna_inotify = NoSave(ConfigYesNo(default=True))
 		self.minidlna_tivo = NoSave(ConfigYesNo(default=True))
 		self.minidlna_strictdlna = NoSave(ConfigYesNo(default=True))
