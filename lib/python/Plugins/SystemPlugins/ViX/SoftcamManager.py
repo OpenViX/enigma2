@@ -623,7 +623,7 @@ class SoftcamAutoPoller:
 		if path.exists("/tmp/SoftcamRuningCheck.tmp"):
 			remove("/tmp/SoftcamRuningCheck.tmp")
 
-		if config.softcammanager.softcams_autostart:
+		if config.softcammanager.softcams_autostart.value:
 			Components.Task.job_manager.AddJob(self.createCheckJob())
 
 		if config.softcammanager.softcamtimerenabled.value:
