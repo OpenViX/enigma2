@@ -390,6 +390,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 		if not self.changed:
 			self.close()
 			return
+		self.written = False
 		self.updateBox = self.session.openWithCallback(self.delay, MessageBox, _("Updating mount locations..."), type=MessageBox.TYPE_INFO, enable_input=False)
 		self.updateBox.setTitle(_("Please wait."))
 		self.nextMount()
@@ -402,6 +403,9 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 			self.updateBox.close()
 
 	def delay(self, val):
+		if not self.written:  # e.g. only swap or unformatted partitions
+			self.close()
+			return
 		message = _("The changes need a system restart to take effect.\nRestart your %s %s now?") % (DISPLAYBRAND, MACHINENAME)
 		ybox = self.session.openWithCallback(self.restartBox, MessageBox, message, MessageBox.TYPE_YESNO)
 		ybox.setTitle(_("Restart %s %s.") % (DISPLAYBRAND, MACHINENAME))
@@ -432,6 +436,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 				with open("/etc/fstab", "a") as fd:
 					line = self.device_uuid + "\t" + self.mountp + "\t" + self.device_type + "\tdefaults\t0 0\n"
 					fd.write(line)
+				self.written = True
 		self.nextMount()
 
 	def restartBox(self, answer):
