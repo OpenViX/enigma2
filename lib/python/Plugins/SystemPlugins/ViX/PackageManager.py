@@ -112,6 +112,7 @@ class PackageManager(Screen):
 
 	def go(self, returnValue=None):
 		if cur := self["list"].getCurrent():
+			self.cur = cur
 			status = cur[3]
 			package = cur[0]
 			self.wasRemove = False
@@ -130,17 +131,32 @@ class PackageManager(Screen):
 		if result:
 			self.session.openWithCallback(self.runCommandFinished, Ipkg, cmdList=[self.cmd])
 
-	def runCommandFinished(self):
-		msg = _("Removal has completed.") if self.wasRemove else _("Update has completed.")
-		self.session.openWithCallback(self.Reboot, MessageBox, msg + "\n" + _("Do you want to reboot your receiver?"), MessageBox.TYPE_YESNO)
+	def runCommandFinished(self):  # the Ipkg screen does not report errors, so check what is installed now
+		self.Console.ePopen(self.ipkg.ipkg + " list-installed " + self.cur[0], self.commandChecked)
+
+	def commandChecked(self, result, retval, extra_args=None):
+		name, version, description, state = self.cur[:4]
+		installed = self.parseResult(result).get(name)
+		if installed is None:
+			newState = "installable"
+			self.installed_packetlist.pop(name, None)
+		elif state == "upgradeable" and installed == self.installed_packetlist.get(name):
+			newState = "upgradeable"  # the old version is still installed
+		else:
+			newState = "installed"
+			self.installed_packetlist[name] = installed
+		self.list[self.list.index(self.cur)] = self.buildEntryComponent(name, version, description, newState)
+		self.filterList()
+		if newState == state:
+			self.session.open(MessageBox, _("The command failed for the package:\n") + name, MessageBox.TYPE_ERROR)
+		else:
+			self.reloadPluginlist()
+			msg = _("Removal has completed.") if self.wasRemove else _("Update has completed.")
+			self.session.openWithCallback(self.Reboot, MessageBox, msg + "\n" + _("Do you want to reboot your receiver?"), MessageBox.TYPE_YESNO)
 
 	def Reboot(self, result):
 		if result:
 			self.session.open(TryQuitMainloop, retvalue=3)
-		elif cur := self["list"].getCurrent():
-			self.list[self.list.index(cur)] = self.buildEntryComponent(cur[0], cur[1], cur[2], "installable" if self.wasRemove else "installed")
-			self.filterList()
-			self.reloadPluginlist()
 
 	def ipkgCallback(self, event, param):
 		if event == IpkgComponent.EVENT_ERROR:
