@@ -330,7 +330,7 @@ class VIXDevicesPanel(Screen):
 			self.Console.ePopen("umount " + self.device)
 			if self.mountp != "/media/hdd":
 				self.Console.ePopen("umount /media/hdd")
-				self.Console.ePopen("/sbin/blkid | grep " + self.device, self.addFstab, [self.device])
+				self.Console.ePopen("/sbin/blkid | grep '^%s:'" % self.device, self.addFstab, [self.device])
 			else:
 				self.session.open(MessageBox, _("This device is already mounted as HDD."), MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 
@@ -344,9 +344,9 @@ class VIXDevicesPanel(Screen):
 				mkdir("/media/hdd", 0o755)
 			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[1:2] != ["/media/hdd"]])
 			rename("/etc/fstab.tmp", "/etc/fstab")
-			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if self.device not in x])
+			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[:1] != [self.device]])
 			rename("/etc/fstab.tmp", "/etc/fstab")
-			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if self.device_uuid not in x])
+			open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[:1] != [self.device_uuid]])
 			rename("/etc/fstab.tmp", "/etc/fstab")
 			with open("/etc/fstab", "a") as fd:
 				line = self.device_uuid + "\t/media/hdd\tauto\tdefaults\t0 0\n"
@@ -408,7 +408,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 			self.mountp = x[1].value
 			self.type = x[3]
 			# print("[MountManager][saveconfMount] mountp=%s device=%s type=%s" % (self.mountp, self.device, self.type))
-			self.Console.ePopen("/sbin/blkid | grep " + self.device + " && opkg list-installed ntfs-3g", self.addconfFstab, [self.device, self.mountp])
+			self.Console.ePopen("/sbin/blkid | grep '^/dev/%s:' && opkg list-installed ntfs-3g" % self.device, self.addconfFstab, [self.device, self.mountp])
 		message = _("Updating mount locations...")
 		ybox = self.session.openWithCallback(self.delay, MessageBox, message, type=MessageBox.TYPE_INFO, timeout=5, enable_input=False)
 		ybox.setTitle(_("Please wait."))
@@ -437,9 +437,9 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 					self.device_type = "ntfs"
 				if not path.exists(self.mountp):
 					mkdir(self.mountp, 0o755)
-				open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if self.device not in x])
+				open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[:1] != ["/dev/" + self.device]])
 				rename("/etc/fstab.tmp", "/etc/fstab")
-				open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if self.device_uuid not in x])
+				open("/etc/fstab.tmp", "w").writelines([x for x in open("/etc/fstab").readlines() if x.split()[:1] != [self.device_uuid]])
 				rename("/etc/fstab.tmp", "/etc/fstab")
 				with open("/etc/fstab", "a") as fd:
 					line = self.device_uuid + "\t" + self.mountp + "\t" + self.device_type + "\tdefaults\t0 0\n"
