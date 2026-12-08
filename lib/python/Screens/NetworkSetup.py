@@ -389,17 +389,14 @@ class NameserverSetup(ConfigListScreen, HelpableScreen, Screen):
 		HelpableScreen.__init__(self)
 		self.setTitle(_("Nameserver Settings"))
 		self.skinName = ["NameserverSetup", "Setup"]
-		self.backupNameserverList = iNetwork.getNameserverList()[:]
-		# print("[NetworkSetup][NameserverSetup] backup-list:%s" % self.backupNameserverList)
 		yellow_button = {"text": _("Add"), "function": self.add, "helptext": _("Add a nameserver entry")}
 		blue_button = {"text": _("Remove"), "function": self.remove, "helptext": _("Remove a nameserver entry")}
 		ConfigListScreen.__init__(self, [], session=session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button, blue_button=blue_button)
 		self.createConfig()
 		self.createSetup()
 
-	def createConfig(self):
-		self.nameservers = iNetwork.getNameserverList()
-		self.nameserverEntries = [NoSave(ConfigIP(default=nameserver)) for nameserver in self.nameservers]
+	def createConfig(self):  # the nameservers are only changed in iNetwork when saved
+		self.nameserverEntries = [NoSave(ConfigIP(default=nameserver)) for nameserver in iNetwork.getNameserverList()]
 
 	def createSetup(self):
 		self["config"].list = [getConfigListEntry(_("Nameserver %d") % (i + 1), x) for i, x in enumerate(self.nameserverEntries)]  # noqa: E226
@@ -415,23 +412,16 @@ class NameserverSetup(ConfigListScreen, HelpableScreen, Screen):
 		self.keySave()
 
 	def keyCancel(self):
-		iNetwork.clearNameservers()
-		print("[NameserverSetup] backup-list:%s" % self.backupNameserverList)
-		for nameserver in self.backupNameserverList:
-			iNetwork.addNameserver(nameserver)
 		self.close()
 
 	def add(self):
-		iNetwork.addNameserver([0, 0, 0, 0])
-		self.createConfig()
+		self.nameserverEntries.append(NoSave(ConfigIP(default=[0, 0, 0, 0])))
 		self.createSetup()
 
 	def remove(self):
-		print("[NameserverSetup] currentIndex:%s" % self["config"].getCurrentIndex())
 		index = self["config"].getCurrentIndex()
-		if index < len(self.nameservers):
-			iNetwork.removeNameserver(self.nameservers[index])
-			self.createConfig()
+		if index < len(self.nameserverEntries):
+			del self.nameserverEntries[index]
 			self.createSetup()
 
 
