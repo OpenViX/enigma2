@@ -496,20 +496,16 @@ class VIXStopCam(Screen):
 			self.Console.ePopen("/usr/softcams/" + stopselectedcam + " stop")
 			if path.exists("/tmp/SoftcamsScriptsRunning"):
 				remove("/tmp/SoftcamsScriptsRunning")
-			if path.exists("/etc/SoftcamsAutostart"):
-				file = open("/etc/SoftcamsAutostart")
-				data = file.read()
-				file.close()
-				if data.find(stopselectedcam) >= 0:
-					print("[SoftcamManager] Temporarily disabled timed check for " + stopselectedcam)
-					output = open("/tmp/cam.check.log", "a")
-					now = datetime.now()
-					output.write(now.strftime("%Y-%m-%d %H:%M") + ": Temporarily disabled timed check for " + stopselectedcam + "\n")
-					output.close()
-					fileout = open("/tmp/SoftcamsDisableCheck", "a")
-					line = stopselectedcam + "\n"
-					fileout.write(line)
-					fileout.close()
+			if "/usr/softcams/" + stopselectedcam in config.softcammanager.softcams_autostart.value:
+				print("[SoftcamManager] Temporarily disabled timed check for " + stopselectedcam)
+				output = open("/tmp/cam.check.log", "a")
+				now = datetime.now()
+				output.write(now.strftime("%Y-%m-%d %H:%M") + ": Temporarily disabled timed check for " + stopselectedcam + "\n")
+				output.close()
+				fileout = open("/tmp/SoftcamsDisableCheck", "a")
+				line = stopselectedcam + "\n"
+				fileout.write(line)
+				fileout.close()
 			self.activityTimer.start(1)
 		else:
 			# print("[SoftcamManager][VIXStopCam] ePopen start command selectedCam=%s" % stopselectedcam)
@@ -521,20 +517,16 @@ class VIXStopCam(Screen):
 			self["connect"].setPixmapNum(0)
 			stopcam = result
 			print("[SoftcamManager][startShow] stopcam=%s" % stopcam)
-			if path.exists("/etc/SoftcamsAutostart"):
-				file = open("/etc/SoftcamsAutostart")
-				data = file.read()
-				file.close()
-				if data.find(stopselectedcam) >= 0:
-					print("[SoftcamManager] Temporarily disabled timed check for " + stopselectedcam)
-					output = open("/tmp/cam.check.log", "a")
-					now = datetime.now()
-					output.write(now.strftime("%Y-%m-%d %H:%M") + ": Temporarily disabled timed check for " + stopselectedcam + "\n")
-					output.close()
-					fileout = open("/tmp/SoftcamsDisableCheck", "a")
-					line = stopselectedcam + "\n"
-					fileout.write(line)
-					fileout.close()
+			if "/usr/softcams/" + stopselectedcam in config.softcammanager.softcams_autostart.value:
+				print("[SoftcamManager] Temporarily disabled timed check for " + stopselectedcam)
+				output = open("/tmp/cam.check.log", "a")
+				now = datetime.now()
+				output.write(now.strftime("%Y-%m-%d %H:%M") + ": Temporarily disabled timed check for " + stopselectedcam + "\n")
+				output.close()
+				fileout = open("/tmp/SoftcamsDisableCheck", "a")
+				line = stopselectedcam + "\n"
+				fileout.write(line)
+				fileout.close()
 			print("[SoftcamManager] Stopping " + stopselectedcam + " PID " + stopcam.replace("\n", ""))
 			output = open("/tmp/cam.check.log", "a")
 			now = datetime.now()
