@@ -39,7 +39,7 @@ def readFile(filename):
 	return data
 
 
-def getProcPartitions(partitionList):
+def getProcPartitions(partitionList, panel):
 	partitions = []
 	with open("/proc/partitions", "r") as fd:
 		for line in fd.readlines():
@@ -78,11 +78,11 @@ def getProcPartitions(partitionList):
 			if UBIMB and SystemInfo["canMultiBoot"] and SystemInfo["BootDevice"][0:3] == device[0:3]:  # don,t show boot device
 				partitions.append(device)
 				continue
-			buildPartitionInfo(device, partitionList)
+			buildPartitionInfo(device, partitionList, panel)
 			partitions.append(device)
 
 
-def buildPartitionInfo(partition, partitionList):
+def buildPartitionInfo(partition, partitionList, panel):
 	if re.search("mmcblk[0-1]p[0-3]", partition):
 		device = re.sub("p[0-9]", "", partition)
 	else:
@@ -93,7 +93,6 @@ def buildPartitionInfo(partition, partitionList):
 	# print("[MountManager] partition: %s" % partition)
 	# print("[MountManager] device: %s" % device)
 	# print("[MountManager] physicalDevice: %s" % physicalDevice)
-	# print("[MountManager] Type: %s" % SystemInfo["MountManager"])
 
 	print(f"[MountManager][port] physicalDevice:{physicalDevice}")
 	print(f"[MountManager][port] list(getDeviceDB().items() {list(getDeviceDB().items())}")
@@ -169,7 +168,7 @@ def buildPartitionInfo(partition, partitionList):
 		else:
 			description = _("Size: %sTB") % format(size / (1000 * 1000), '.2f')
 
-	if SystemInfo["MountManager"]:  # called by VIXDevicesPanel else DeviceMountSetup
+	if panel:  # VIXDevicesPanel, else DeviceMountSetup
 		if rw.startswith("rw"):
 			rw = " R/W"
 		elif rw.startswith("ro"):
@@ -271,8 +270,7 @@ class VIXDevicesPanel(Screen):
 	def findPartitions(self):
 		self.activityTimer.stop()
 		self.partitionList = []
-		SystemInfo["MountManager"] = True
-		getProcPartitions(self.partitionList)
+		getProcPartitions(self.partitionList, True)
 		self["list"].list = self.partitionList
 		self["lab1"].hide()
 
@@ -377,8 +375,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 	def findconfPartitions(self):
 		self.activityTimer.stop()
 		self.partitionList = []
-		SystemInfo["MountManager"] = False
-		getProcPartitions(self.partitionList)
+		getProcPartitions(self.partitionList, False)
 		self["config"].list = self.partitionList
 		self["config"].l.setList(self.partitionList)
 		self["lab1"].hide()
