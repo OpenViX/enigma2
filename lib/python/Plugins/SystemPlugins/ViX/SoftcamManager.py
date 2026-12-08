@@ -189,7 +189,6 @@ class VIXSoftcamManager(Screen):
 				self["key_blue"].setText(_("Disable startup"))
 			else:
 				self["key_blue"].setText(_("Enable startup"))
-			self.saveSelection()
 		desc = _("Active:") + " " + self["activecam"].text
 		for cb in self.onChangedEntry:
 			cb(selcam, desc)
@@ -200,7 +199,7 @@ class VIXSoftcamManager(Screen):
 			cams = listdir("/usr/softcams")
 		if cams:
 			self["list"].changeSelectionState()
-			self.selectedFiles = self["list"].getSelectedList()
+			self.saveSelection()
 
 	def saveSelection(self):
 		self.selectedFiles = self["list"].getSelectedList()
