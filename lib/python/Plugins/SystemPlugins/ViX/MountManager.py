@@ -200,6 +200,8 @@ def buildPartitionInfo(partition, partitionList, panel):
 			Gmedia.append(("/media/mmc", "/media/mmc"))
 		if mediamount.startswith("/") and (mediamount, mediamount) not in Gmedia:
 			Gmedia.append((mediamount, mediamount))
+		elif mediamount == _("None"):  # not mounted: shown as None, so it only counts as changed when a mount point is chosen
+			Gmedia.insert(0, (mediamount, mediamount))
 		item = NoSave(ConfigSelection(default="/media/%s" % partition, choices=Gmedia))
 		item.value = mediamount.strip()
 		text = name + " " + description + " /dev/" + partition
