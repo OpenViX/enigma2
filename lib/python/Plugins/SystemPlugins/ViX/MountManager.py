@@ -324,6 +324,7 @@ class VIXDevicesPanel(Screen):
 			self.device = extra_args[0]
 			uuid = re.search(r'\bUUID="([^"]+)"', result)
 			if not uuid:
+				self.session.open(MessageBox, _("Cannot read the UUID of '%s'.") % self.device, MessageBox.TYPE_ERROR, timeout=10)
 				return
 			self.device_uuid = "UUID=" + uuid.group(1)
 			# print("[MountManager1][addFstab1]: device = %s, mountp=%s, UUID=%s" %(self.device, self.mountp, self.device_uuid))
