@@ -184,7 +184,7 @@ def buildPartitionInfo(partition, partitionList):
 		partitionInfo = (name, description, png, partition, mediamount)
 	else:
 		Gmedia = [
-			("/media/" + device, "/media/" + device),
+			("/media/" + partition, "/media/" + partition),
 			("/media/hdd", "/media/hdd"),
 			("/media/hdd2", "/media/hdd2"),
 			("/media/hdd3", "/media/hdd3"),
