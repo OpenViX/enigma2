@@ -94,21 +94,16 @@ def buildPartitionInfo(partition, partitionList, panel):
 	# print("[MountManager] device: %s" % device)
 	# print("[MountManager] physicalDevice: %s" % physicalDevice)
 
-	print(f"[MountManager][port] physicalDevice:{physicalDevice}")
-	print(f"[MountManager][port] list(getDeviceDB().items() {list(getDeviceDB().items())}")
 	portDescription = ""
 	for physdevprefix, pdescription in list(getDeviceDB().items()):
-		print(f"[MountManager][port] physdevprefix:{physdevprefix} pdescription:{pdescription}")
 		if physicalDevice.replace("/sys", "").startswith(physdevprefix):
 			portDescription = _(pdescription)
-	print(f"[MountManager] portDescription:{portDescription}")
 
 	description = readFile(path.join(physicalDevice, "model"))
 	if description is None:
 		description = readFile(path.join(physicalDevice, "name"))
 	if description is None:
 		description = _("Device %s") % partition
-	print(f"[MountManager] description:{description}")
 	description = portDescription + " " + str(description).replace("\n", "")
 
 	hotplugBuses = ("usb", "mmc", "ata")
@@ -152,14 +147,12 @@ def buildPartitionInfo(partition, partitionList, panel):
 						_format = res.stdout.decode().strip()
 				rw = parts[3]			# read/write
 				break
-	print(f"[MountManager1][buildPartitionInfo] mediamount:{mediamount}")
 	if mediamount == "/" and SystemInfo["HasKexecMultiboot"]:
 		return
 	if mediamount == _("None"):
 		description = _("Size: ") + _("unavailable")
 	else:
 		stat = statvfs(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), mediamount))  # /proc/mounts escapes spaces etc. as \040
-		# print("[MountManager1]mediamount: %s" % mediamount)
 		size = (stat.f_blocks * stat.f_bsize) / (1000 * 1000)  # get size in MB
 		if size < 1000:
 			description = _("Size: %sMB") % str(int(size))
