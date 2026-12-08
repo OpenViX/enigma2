@@ -342,11 +342,9 @@ class RestoreWizard(WizardLanguage, Rc):
 			if self.didSettingsRestore:
 				print("[RestoreWizard] Stage 6: proceed to question")
 				self.NextStep = "pluginsquestion"
-				self.buildListRef.close(True)
 			else:
 				print("[RestoreWizard] Stage 6: proceed to restore")
 				self.NextStep = "pluginrestore"
-				self.buildListRef.close(True)
 		else:
 			print("[RestoreWizard] Stage 6: NO Plugins to restore")
 			if self.didSettingsRestore:
