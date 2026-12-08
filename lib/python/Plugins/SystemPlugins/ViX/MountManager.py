@@ -406,7 +406,7 @@ class DeviceMountSetup(ConfigListScreen, Screen):
 		else:
 			self.updateBox.close()
 
-	def delay(self, val):
+	def delay(self, *args):
 		if not self.written:  # e.g. only swap or unformatted partitions
 			self.close()
 			return
