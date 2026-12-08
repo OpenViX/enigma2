@@ -875,17 +875,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			"red": (self.close, _("Exit network adapter setup menu")),
 		})
 
-		self["actions"] = NumberActionMap(["WizardActions", "ShortcutActions"],
-		{
-			"ok": self.ok,
-			"back": self.close,
-			"up": self.up,
-			"down": self.down,
-			"red": self.close,
-			"left": self.left,
-			"right": self.right,
-		}, -2)  # noqa: E123
-
 		self.updateStatusbar()
 		self.onClose.append(self.cleanup)
 		if self.selectionChanged not in self["menulist"].onSelectionChanged:
@@ -1592,17 +1581,6 @@ class NetworkMountsMenu(Screen, HelpableScreen):
 		{
 			"red": (self.close, _("Exit networkadapter setup menu")),
 		})
-
-		self["actions"] = NumberActionMap(["WizardActions", "ShortcutActions"],
-		{
-			"ok": self.ok,
-			"back": self.close,
-			"up": self.up,
-			"down": self.down,
-			"red": self.close,
-			"left": self.left,
-			"right": self.right,
-		}, -2)  # noqa: E123
 
 		if self.selectionChanged not in self["menulist"].onSelectionChanged:
 			self["menulist"].onSelectionChanged.append(self.selectionChanged)
