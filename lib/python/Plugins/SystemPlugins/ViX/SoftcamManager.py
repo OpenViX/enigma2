@@ -534,6 +534,9 @@ class VIXStopCam(Screen):
 			output.close()
 			self.Console.ePopen("kill -9 " + stopcam.replace("\n", ""))
 			self.activityTimer.start(1)
+		else:  # not running (any more), nothing to stop
+			print("[SoftcamManager] %s is not running" % stopselectedcam)
+			self.close()
 
 	def updatepix(self):
 		self.activityTimer.stop()
