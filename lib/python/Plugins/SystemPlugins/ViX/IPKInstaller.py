@@ -133,10 +133,14 @@ class VIXIPKInstaller(Screen):
 			if sel:
 				cmd1 = f"/usr/bin/opkg install {sel}"
 				print(f"[IPKinstaller]4 sel:{sel}, cmd1:{cmd1}")
-				self.console = self.session.openWithCallback(self.installFinished, Console, title=_("Installing..."), cmdlist=[cmd1], closeOnSuccess=True)
+				self.installFailed = False
+				self.console = self.session.openWithCallback(self.installFinished, Console, title=_("Installing..."), cmdlist=[cmd1], finishedCallback=self.consoleFinished, closeOnSuccess=True)
+
+	def consoleFinished(self):  # runs before the Console screen closes, which clears its attributes
+		self.installFailed = self.console.errorOcurred
 
 	def installFinished(self):
-		if self.console.errorOcurred:  # the opkg output was shown, nothing to restart for
+		if self.installFailed:  # the opkg output was shown, nothing to restart for
 			return
 		message = _("Do you want to restart GUI now ?")
 		ybox = self.session.openWithCallback(self.restBox, MessageBox, message, MessageBox.TYPE_YESNO)
