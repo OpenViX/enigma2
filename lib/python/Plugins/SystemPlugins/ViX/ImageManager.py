@@ -981,7 +981,7 @@ class ImageBackup(Screen):
 		task.weighting = 5
 
 		task = Components.Task.ConditionTask(job, _("Creating SWAP.."), timeoutCount=120)
-		task.check = lambda: self.SwapCreated
+		task.check = self.checkSwap
 		task.weighting = 5
 
 		task = Components.Task.PythonTask(job, _("Backing up kernel..."))
@@ -1104,13 +1104,25 @@ class ImageBackup(Screen):
 	def MemCheck3(self, result, retval, extra_args=None):
 		if retval == 0:
 			self.ConsoleB.ePopen(f"mkswap {self.swapdevice}{config.imagemanager.folderprefix.value}-{MACHINEBUILD}-{IMAGETYPE}-swapfile_backup", self.MemCheck4)
+		else:
+			self.startError = _("Creating the swap file failed.")
 
 	def MemCheck4(self, result, retval, extra_args=None):
 		if retval == 0:
 			self.ConsoleB.ePopen(f"swapon {self.swapdevice}{config.imagemanager.folderprefix.value}-{MACHINEBUILD}-{IMAGETYPE}-swapfile_backup", self.MemCheck5)
+		else:
+			self.startError = _("Creating the swap file failed.")
 
 	def MemCheck5(self, result, retval, extra_args=None):
-		self.SwapCreated = True
+		if retval == 0:
+			self.SwapCreated = True
+		else:
+			self.startError = _("Creating the swap file failed.")
+
+	def checkSwap(self):
+		if self.startError:  # ends the job, the job manager shows the message
+			raise Exception(self.startError)
+		return self.SwapCreated
 
 	def doBackup1(self):
 		print("[ImageManager] Stage1: Creating tmp folders.", self.BackupDirectory)
