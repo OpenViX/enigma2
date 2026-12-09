@@ -410,7 +410,7 @@ class VIXBackupManager(Screen):
 		if answer is True:
 			self.ConsoleB.ePopen("tar -xzvf " + self.BackupDirectory + self.sel + " -C /", self.Stage1SettingsComplete)
 		elif answer is False:
-			self.ConsoleB.ePopen("tar -xzvf " + self.BackupDirectory + self.sel + " -C / tmp/ExtraInstalledPlugins tmp/3rdPartyPlugins", self.Stage1PluginsComplete)
+			self.ConsoleB.ePopen("tar -xzvf " + self.BackupDirectory + self.sel + " -C / tmp/ExtraInstalledPlugins tmp/3rdPartyPlugins tmp/3rdPartyPluginsLocation", self.Stage1PluginsComplete)
 
 	def Stage1SettingsComplete(self, result, retval, extra_args):
 		print("[BackupManager] Restoring Stage 1 RESULT:", result)
