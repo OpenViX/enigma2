@@ -1028,6 +1028,7 @@ class BackupFiles(Screen):
 		self.Stage2Completed = False
 		self.Stage3Completed = False
 		self.Stage4Completed = False
+		self.startError = None
 		self.softwareUpdateIcon = False
 
 	def createBackupJob(self):
@@ -1038,7 +1039,7 @@ class BackupFiles(Screen):
 		task.weighting = 1
 
 		task = Components.Task.ConditionTask(job, _("Starting..."), timeoutCount=30)
-		task.check = lambda: self.Stage1Completed
+		task.check = self.checkStage1
 		task.weighting = 1
 
 		task = Components.Task.PythonTask(job, _("Creating list of installed plugins..."))
@@ -1119,9 +1120,14 @@ class BackupFiles(Screen):
 		s = statvfs(self.BackupDevice)
 		free = (s.f_bsize * s.f_bavail) // (1024 * 1024)
 		if int(free) < 50:
-			self.session.open(MessageBox, _("The backup location does not have enough free space."), MessageBox.TYPE_INFO, timeout=10)
+			self.startError = _("The backup location does not have enough free space.")
 		else:
 			self.Stage1Complete()
+
+	def checkStage1(self):
+		if self.startError:  # ends the job, the job manager shows the message
+			raise Exception(self.startError)
+		return self.Stage1Completed
 
 	def Stage1Complete(self):
 		self.Stage1Completed = True
