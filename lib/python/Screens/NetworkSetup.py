@@ -419,13 +419,8 @@ class NameserverSetup(Setup):
 			self.createSetup()
 
 
-class NetworkMacSetup(ConfigListScreen, HelpableScreen, Screen):
+class NetworkMacSetup(Setup):
 	def __init__(self, session, iface=None):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		# print("[NetworkSetup][NetworkMacSetup]")
-		self.skinName = ["NetworkMacSetup", "Setup"]
-		self.setTitle(_("MAC Address Settings"))
 		if iface:  # the MAC can only be set for eth0 (hwmac) and wlan0/wlan3 (resetWiFiMac)
 			self.mode = iface
 			self.curMac = self.getmac(iface) if iface in ("eth0", "wlan0", "wlan3") else None
@@ -441,9 +436,8 @@ class NetworkMacSetup(ConfigListScreen, HelpableScreen, Screen):
 		# print("[NetworkSetup]self.mode=, MacWiFiLan=", self.mode, "   ", self.curMac)
 		if self.curMac:
 			self.getConfigMac = NoSave(ConfigMacText(default=self.curMac))
-
-		ConfigListScreen.__init__(self, [], session=session, on_change=self.changedEntry, fullUI=True)
-		self.createSetup()
+		Setup.__init__(self, session)  # skinName: the class name, then "Setup"
+		self.setTitle(_("MAC Address Settings"))
 
 	def getmac(self, iface):
 		nit = ni.ifaddresses(iface)
