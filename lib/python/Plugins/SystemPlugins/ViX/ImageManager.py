@@ -866,6 +866,7 @@ class AutoImageManagerTimer:
 			self.backupupdate(60)
 
 	def doBackup(self, answer):
+		global BackupTime
 		now = int(time())
 		if answer is False:
 			if config.imagemanager.backupretrycount.value < 2:
