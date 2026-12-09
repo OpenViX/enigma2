@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 12:13+0200\n"
-"PO-Revision-Date: 2026-12-02 19:19+0200\n"
+"POT-Creation-Date: 2026-12-09 15:20+0200\n"
+"PO-Revision-Date: 2026-12-09 16:22+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -1041,6 +1041,10 @@ msgstr "%s: %s"
 #, python-format
 msgid "'%s' already exists"
 msgstr "Hakemisto %s on jo olemassa"
+
+#, python-format
+msgid "'%s' is a swap partition and cannot be used as HDD."
+msgstr "'%s' on swap-osio, eikä sitä voi käyttää kiintolevynä."
 
 msgid "'Network peer' automatically detects other Enigma2 receivers on the local network. You can also manually enter the URL or IP address."
 msgstr "'Vertaiskone' havaitsee automaattisesti toiset Enigma2-laitteet lähiverkossasi. Voit myös syöttää URL:n tai IP:n käsin."
@@ -3064,9 +3068,6 @@ msgstr "CCcam jakojen tietoja"
 msgid "CCcam can't run whilst MGcamd is running"
 msgstr "CCcam ei voi käynnistyä kun MGcamd on käynnissä"
 
-msgid "CCcam can't run whilst MGcamd is running."
-msgstr "CCcam ei voi käynnistyä kun MGcamd on käynnissä."
-
 msgid "CEC address *"
 msgstr "CEC-osoite *"
 
@@ -3220,6 +3221,10 @@ msgstr "Signaalia ei löydy... keskeytetään !"
 
 msgid "Cannot move to the trash can"
 msgstr "Ei voida siirtää roskakoriin"
+
+#, python-format
+msgid "Cannot read the UUID of '%s'."
+msgstr "'%s':n UUID:tä ei voida lukea."
 
 #, python-format
 msgid "Cannot unmount partition '%s'.  Make sure this partition is not in use.  (SWAP, record/timeshift, etc.)"
@@ -3710,6 +3715,12 @@ msgstr "Sulje näyttö"
 
 msgid "Close the Chkroot MultiBoot Manager"
 msgstr "Sulje Chkroot MultiBoot hallinta"
+
+msgid "Close the information"
+msgstr "Sulje tiedot"
+
+msgid "Close the network test"
+msgstr "Sulje verkkotesti"
 
 msgid "Close title selection"
 msgstr "Sulje otsikon valinta"
@@ -4418,6 +4429,9 @@ msgstr "Luodaan luettelo asennetuista lisäosista..."
 msgid "Creating partition"
 msgstr "Luodaan osiota"
 
+msgid "Creating the swap file failed."
+msgstr "Swap-tiedoston luominen epäonnistui."
+
 msgid "Creating zip..."
 msgstr "Luodaan zip..."
 
@@ -4827,9 +4841,6 @@ msgstr "Viikonpäivä Vuosi/KK/P"
 
 msgid "Dayname Year/MM/DD"
 msgstr "Viikonpäivä Vuosi/KK/PP"
-
-msgid "De-select"
-msgstr "Uudelleen valitse"
 
 msgid "Deactivate"
 msgstr "Poista käytöstä"
@@ -9567,9 +9578,6 @@ msgstr "Mysteeri"
 msgid "Märchen"
 msgstr "Satu"
 
-msgid "N"
-msgstr "N"
-
 msgid "N/A"
 msgstr "Ei saatavilla"
 
@@ -9766,9 +9774,6 @@ msgstr "Ohjattu verkkoasennus"
 msgid "Network:"
 msgstr "Sovitin:"
 
-msgid "NetworkInadynSetup"
-msgstr "Inadyn-verkon asetukset"
-
 msgid "Neue Medien"
 msgstr "Uusmedia"
 
@@ -9913,25 +9918,11 @@ msgstr ""
 "/etc/tuxbox/config -polkuun"
 
 msgid ""
-"No config files found, please setup Ncam first\n"
-"in /etc/tuxbox/config."
-msgstr ""
-"Asetustiedostoja ei löytynyt, määritä Ncam ensiksi\n"
-"/etc/tuxbox/config -polkuun."
-
-msgid ""
 "No config files found, please setup Oscam first\n"
 "in /etc/tuxbox/config"
 msgstr ""
 "Asetustiedostoja ei löytynyt, määritä Oscam\n"
 "/etc/tuxbox/config-tiedostossa"
-
-msgid ""
-"No config files found, please setup Oscam first\n"
-"in /etc/tuxbox/config."
-msgstr ""
-"Asetus-tiedostoa ei löytynyt, asenna Oscam-asetukset\n"
-"hakemistoon /etc/tuxbox/config."
 
 msgid ""
 "No config files found, please setup gbox first\n"
@@ -10046,20 +10037,6 @@ msgstr "Käyttäjän asentamia lisäosia ei löydy"
 
 msgid "No wireless networks found! Searching..."
 msgstr "WLAN-verkkoja ei löytynyt! Etsitään..."
-
-msgid ""
-"No working local network adapter found.\n"
-"Please verify that you have attached a network cable and your network is configured correctly."
-msgstr ""
-"Toimivaa paikallisverkkosovitinta ei löytynyt.\n"
-"Tarkista, että olet kytkenyt verkkokaapelin ja lähiverkon asetukset ovat oikein."
-
-msgid ""
-"No working wireless network adapter found.\n"
-"Please verify that you have attached a compatible WLAN device and your network is configured correctly."
-msgstr ""
-"Toimivaa langatonta verkkosovitinta ei löytynyt.\n"
-"Tarkista, että olet kytkenyt yhteensopivan WLAN-laitteen ja verkko on määritelty oikein."
 
 msgid ""
 "No working wireless network interface found.\n"
@@ -11538,9 +11515,6 @@ msgstr ""
 msgid "Processing"
 msgstr "Käsitellään"
 
-msgid "Processing, please wait"
-msgstr "Käsitellään, odota hetki."
-
 #, python-format
 msgid "Processor temperature:\t%s"
 msgstr "Prosessorin lämpötila:\t%s"
@@ -12401,6 +12375,9 @@ msgstr "Käynnistä softcam uudelleen"
 msgid "Restart test"
 msgstr "Käynnistä testi uudelleen"
 
+msgid "Restart the network test"
+msgstr "Käynnistä verkkotesti uudelleen"
+
 msgid "Restart your network connection and interfaces.\n"
 msgstr "Käynnistä verkkokortti ja yhteys uudelleen.\n"
 
@@ -12585,9 +12562,6 @@ msgstr "Rust versio:\t%s\n"
 
 msgid "Rwanda"
 msgstr "Ruanda"
-
-msgid "S"
-msgstr "S"
 
 msgid "S-Video"
 msgstr "S-video (Y/C)"
@@ -13037,9 +13011,6 @@ msgstr "Hakupalkin aktivointi"
 msgid "Seekbar sensibility"
 msgstr "Hakupalkin hypyn herkkyys"
 
-msgid "Selct shares"
-msgstr "Valitse jaot"
-
 msgid "Select"
 msgstr "Valitse"
 
@@ -13401,8 +13372,14 @@ msgstr "Valitse tallennehakemisto"
 msgid "Select the next item in list or move cursor right"
 msgstr "Valitse seuraava kohde listalta tai siirrä kursori oikealle"
 
+msgid "Select the next test"
+msgstr "Valitse seuraava testi"
+
 msgid "Select the previous item in list or move cursor left"
 msgstr "Valitse edellinen kohde listalta tai siirrä kursori vasemmalle"
+
+msgid "Select the previous test"
+msgstr "Valitse edellinen testi"
 
 msgid "Select the protocol used by your SCR device. Choices are 'SCR Unicable' (Unicable), or 'SCR JESS' (JESS, also known as Unicable II)."
 msgstr "Valitse SCR:n käyttämä protokolla. Vaihtoehdot ovat 'SCR Unicable' (Unicable) tai 'SCR JESS' (JESS, tunnetaan myös Unicable II:na)."
@@ -14118,6 +14095,9 @@ msgstr "Näytä tietopalkki ohjelman vaihtuessa"
 
 msgid "Show infobar on skip forward/backward"
 msgstr "Näytä tietopalkki kelauksien/hyppyjen aikana"
+
+msgid "Show information about the selected test"
+msgstr "Näytä valitun testin tiedot"
 
 msgid "Show job tasks in extensions"
 msgstr "Näytä tehtävät (job tasks) laajennusvalikossa"
@@ -14915,6 +14895,9 @@ msgstr "Käynnistä Chkroot-alustus"
 msgid "Start the UBI Multiboot initialization"
 msgstr "Käynnistä UBI Multiboot -alustus"
 
+msgid "Start the network test"
+msgstr "Aloita verkkotesti"
+
 msgid "Start time"
 msgstr "Aloitusaika"
 
@@ -15025,6 +15008,9 @@ msgstr "Monenko toimimattoman transponderin jälkeen testaus lopetetaan"
 
 msgid "Stop testing plane after # successful transponders"
 msgstr "Monenko toimivan transponderin jälkeen testaus lopetetaan"
+
+msgid "Stop the network test"
+msgstr "Pysäytä verkkotesti"
 
 msgid "Stop this recording"
 msgid_plural "Stop these recordings"
@@ -15413,7 +15399,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 02.12.2026 ---\n"
+"--- 09.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -15685,8 +15671,8 @@ msgstr ""
 "Muutokset edellyttävät järjestelmän uudelleenkäynnistystä, jotta ne tulevat voimaan.\n"
 "Uudelleenkäynnistä %s %s nyt?"
 
-msgid "The chosen location does not exist, using /media/hdd."
-msgstr "Valittua hakemistoa ei ole, käytetään /media/hdd."
+msgid "The command failed for the package:\n"
+msgstr "Komento epäonnistui paketin kohdalla:\n"
 
 msgid "The command to wake from standby will be sent multiple times."
 msgstr "Herätyskomento valmiustilasta lähetetään useita kertoja."
@@ -15759,6 +15745,9 @@ msgstr "Kanava on lisätty suosikkeihin."
 
 msgid "The service has been added to the selected bouquet."
 msgstr "Kanava on lisätty valitulle suosikkilistalle."
+
+msgid "The settings backup failed. Do you want to continue anyway?"
+msgstr "Asetusten varmuuskopiointi epäonnistui. Haluatko silti jatkaa?"
 
 #, python-format
 msgid "The user interface of your %s %s is restarting"
@@ -18158,9 +18147,6 @@ msgstr ""
 "%s %s käynnistyy uudelleen palvelun poistamisen jälkeen\n"
 "Poistetaanko palvelu nyt?"
 
-msgid "Your STB will restart after pressing OK on your remote control."
-msgstr "Laite käynnistyy uudelleen kun painat kaukosäätimen OK-näppäintä."
-
 msgid "Your collection exceeds the size of a single layer medium, you will need a blank dual layer DVD!"
 msgstr "Tallenteet eivät mahdu yksipuoliselle DVD:lle, tarvitset tyhjän dual layer DVD-levyn!"
 
@@ -18704,9 +18690,6 @@ msgstr "Päällä"
 msgid "end cut here"
 msgstr "Lopeta leikkaus tähän"
 
-msgid "ene"
-msgstr "ene"
-
 msgid "entertainment (10-16 year old)"
 msgstr "viihde (10-16 vuotiaat)"
 
@@ -18724,9 +18707,6 @@ msgstr "Virhe haun aloituksessa"
 
 msgid "error while scanning"
 msgstr "Virhe haun aikana"
-
-msgid "ese"
-msgstr "ese"
 
 msgid "et4000"
 msgstr "et4000"
@@ -19046,9 +19026,6 @@ msgstr "Ei saatavilla"
 msgid "nature/animals/environment"
 msgstr "luonto/eläimet/ympäristö"
 
-msgid "ne"
-msgstr "ne"
-
 msgid "never"
 msgstr "Ei koskaan"
 
@@ -19072,12 +19049,6 @@ msgstr "uutiset/ajankohtaisohjelmat (yleinen)"
 
 msgid "news/weather report"
 msgstr "uutiset/säätiedotus"
-
-msgid "nne"
-msgstr "nne"
-
-msgid "nnw"
-msgstr "nnw"
 
 msgid "no"
 msgstr "Ei"
@@ -19126,9 +19097,6 @@ msgstr "Epäkelpo selainpuoli"
 
 msgid "nothing connected"
 msgstr "Ei kytketty"
-
-msgid "nw"
-msgstr "nw"
 
 msgid "of a DUAL layer medium used."
 msgstr "DL-DVD-levystä käytetty."
@@ -19316,9 +19284,6 @@ msgstr "Haun tila"
 msgid "science fiction/fantasy/horror"
 msgstr "scifi/fantasia/kauhu"
 
-msgid "se"
-msgstr "se"
-
 msgid "sec"
 msgstr "sek"
 
@@ -19445,12 +19410,6 @@ msgstr "urheilu (yleinen)"
 msgid "sports magazine"
 msgstr "urheilumakasiini"
 
-msgid "sse"
-msgstr "sse"
-
-msgid "ssw"
-msgstr "ssw"
-
 msgid "standby "
 msgstr "Valmiustila "
 
@@ -19465,9 +19424,6 @@ msgstr "vain svg"
 
 msgid "svg, then png"
 msgstr "svg, sitten png"
-
-msgid "sw"
-msgstr "sw"
 
 msgid "switch to bookmarks"
 msgstr "Vaihda kirjanmerkkeihin"
@@ -19664,14 +19620,8 @@ msgstr "tekstillä"
 msgid "with tuner name"
 msgstr "virittimen nimellä"
 
-msgid "wnw"
-msgstr "wnw"
-
 msgid "working"
 msgstr "Työskentelee"
-
-msgid "wsw"
-msgstr "wsw"
 
 msgid "yellow"
 msgstr "Keltainen"
