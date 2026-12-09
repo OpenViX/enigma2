@@ -453,7 +453,17 @@ class VIXImageManager(Screen):
 		for job in Components.Task.job_manager.getPendingJobs():
 			if job.name.startswith(_("Backup manager")):
 				break
-		self.session.openWithCallback(self.keyRestore3, JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
+		self.session.openWithCallback(self.settingsBackupDone, JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
+
+	def settingsBackupDone(self, *args):
+		if self.BackupFiles.backupSucceeded:
+			self.keyRestore3()
+		else:
+			self.session.openWithCallback(self.settingsBackupFailedAnswer, MessageBox, _("The settings backup failed. Do you want to continue anyway?"), MessageBox.TYPE_YESNO, default=False)
+
+	def settingsBackupFailedAnswer(self, answer):
+		if answer:
+			self.keyRestore3()
 
 	def keyRestore(self):
 		self.sel = self["list"].getCurrent()  # (name, link)
