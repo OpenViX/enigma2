@@ -107,17 +107,11 @@ cleanup()
 
 
 def ImageManagerautostart(reason, session=None, **kwargs):
-	"""called with reason=1 to during /sbin/shutdown.sysvinit, with reason=0 at startup?"""
+	"""called at session start"""
 	global autoImageManagerTimer
-	if reason == 0:
-		print("[ImageManager] AutoStart Enabled")
-		if session is not None:
-			if autoImageManagerTimer is None:
-				autoImageManagerTimer = AutoImageManagerTimer(session)
-	else:
-		if autoImageManagerTimer is not None:
-			print("[ImageManager] Stop")
-			autoImageManagerTimer.stop()
+	print("[ImageManager] AutoStart Enabled")
+	if session is not None and autoImageManagerTimer is None:
+		autoImageManagerTimer = AutoImageManagerTimer(session)
 
 
 class tmp:
@@ -288,40 +282,17 @@ class VIXImageManager(Screen):
 		Components.Task.job_manager.in_background = in_background
 
 	def populate_List(self):
-		# --------------------------------------------------------------------------------------
-		# TO DO:
-		#
-		# As far as I can work out this section is complete nonsense because:
-		# 1) In the case of ConfigSelection, if the value in the settings file is not in
-		#    the "choices" list that value will not be loaded. Instead .value will return
-		#    the default. In a case where "choices" list is zero length .value will return "".
-		#
-		# 2) Any swapping from the value in the settings file to /media/hdd would have been
-		#    done internally inside the ConfigSelection before this code is ever reached.
-		#
-		# So the only time we would see the "Device: None available" message is if "choices"
-		# is zero length. And we would never see the "The chosen location does not exist,
-		# using /media/hdd." message ever. And "Press 'Menu' to select a storage device"
-		# would not be of any help because "Backup location" would not be populated.
-		# --------------------------------------------------------------------------------------
-		mount = config.imagemanager.backuplocation.value, path.normpath(config.imagemanager.backuplocation.value)
-		hdd = "/media/hdd/", "/media/hdd"
 		self["mainactions"].setEnabled(False)
 		self.mountAvailable = False
 		self["key_red"].hide()
 		self["key_green"].hide()
 		self["key_yellow"].hide()
 		self["key_blue"].hide()
-		if mount not in config.imagemanager.backuplocation.choices.choices and hdd not in config.imagemanager.backuplocation.choices.choices:
+		if not config.imagemanager.backuplocation.choices.choices:  # the location is always one of the choices, unless there are none
 			self["lab1"].setText(_("Device: None available") + "\n" + _("Press 'Menu' to select a storage device"))
 		else:
-			if mount not in config.imagemanager.backuplocation.choices.choices:
-				config.imagemanager.backuplocation.value = hdd[0]
-				config.imagemanager.backuplocation.save()
-				self["lab1"].setText(_("The chosen location does not exist, using /media/hdd.") + "\n" + _("Select an image to flash."))
-			else:
-				s = statvfs(config.imagemanager.backuplocation.value)
-				self["lab1"].setText(_("Device: ") + path.normpath(config.imagemanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select an image to flash."))
+			s = statvfs(config.imagemanager.backuplocation.value)
+			self["lab1"].setText(_("Device: ") + path.normpath(config.imagemanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select an image to flash."))
 			self.BackupDirectory = path.join(config.imagemanager.backuplocation.value, "imagebackups", "")
 			try:
 				if not path.exists(self.BackupDirectory):
@@ -1596,7 +1567,6 @@ class ImageManagerDownload(Screen):
 			"menu": self.close,
 		}, -1)
 		self.imagesList = {}
-		self.setIndex = 0
 		self.expanded = []
 		self.onChangedEntry = []
 		self["list"] = ChoiceList(list=[ChoiceEntryComponent("", ((_("No images found on the selected download server...if password check validity")), "Waiter"))])
@@ -1664,13 +1634,6 @@ class ImageManagerDownload(Screen):
 		if imglist:
 			# print("[ImageManager] [GetImageDistro] imglist: %s" % imglist)
 			self["list"].setList(imglist)
-			if self.setIndex:
-				self["list"].moveToIndex(self.setIndex if self.setIndex < len(list) else len(list) - 1)
-				if self["list"].getCurrent()[0][1] == "Expander":
-					self.setIndex -= 1
-					if self.setIndex:
-						self["list"].moveToIndex(self.setIndex if self.setIndex < len(list) else len(list) - 1)
-				self.setIndex = 0
 			self.selectionChanged()
 
 	def selectionChanged(self):
