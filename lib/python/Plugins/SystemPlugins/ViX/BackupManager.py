@@ -147,6 +147,20 @@ class PluginInstaller:
 		self.timer.start(30000, True)  # 30 secs for the process to exit
 
 
+def feedsStatus(result):  # result is the output of "opkg update"
+	if "wget returned 4" in result:  # probably no network adaptor connected
+		return "NONETWORK"
+	if "wget returned 8" in result:  # the server returned an error
+		return "NOCONNECT"
+	if "bad address" in result:  # probably DNS lookup failed
+		return "BAD"
+	if any(error in result for error in ("wget returned 1", "wget returned 255", "404 Not Found")):  # page not found or generic wget error
+		return "DOWN"
+	if "Collected errors" in result:  # background update check already in progress
+		return "BUSY"
+	return "OK"
+
+
 def opkgPackages(result):  # package names from the output of "opkg list" or "opkg list-installed"
 	return {p.split()[0] for line in result.split("\n") if (p := line.strip())}
 
@@ -550,22 +564,8 @@ class VIXBackupManager(Screen):
 
 	def Stage2Complete(self, result, retval, extra_args):
 		print("[BackupManager] Restoring Stage 2: Result", result)
-
-		if "wget returned 4" in result:  # probably no network adaptor connected
-			self.feeds = "NONETWORK"
-
-		elif any(error in result for error in {
-			"wget returned 8",
-			"wget returned 1",
-			"wget returned 255",
-			"404 Not Found",
-		}):  # Page not found or generic wget error.
-			self.feeds = "DOWN"
-
-		elif "bad address" in result:  # probably DNS lookup failed
-			self.feeds = "BAD"
-
-		elif "Collected errors" in result:  # Background update check already in progress.
+		self.feeds = feedsStatus(result)
+		if self.feeds == "BUSY":
 			AddPopupWithCallback(
 				self.Stage2,
 				_("A background update check is in progress, please try again."),
@@ -574,11 +574,7 @@ class VIXBackupManager(Screen):
 				NOPLUGINS
 			)
 			return
-
-		else:
-			print("[BackupManager] Restoring Stage 2: Complete")
-			self.feeds = "OK"
-
+		print("[BackupManager] Restoring Stage 2: Complete")
 		self.Stage2Completed = True
 
 	def Stage3(self):
@@ -595,7 +591,7 @@ class VIXBackupManager(Screen):
 				15,
 				NOPLUGINS
 			)
-		elif self.feeds == "DOWN":
+		elif self.feeds in ("NOCONNECT", "DOWN"):
 			print("[BackupManager] Restoring Stage 3: Feeds are down, plugin restore not possible")
 			AddPopupWithCallback(
 				self.Stage6,
@@ -613,9 +609,6 @@ class VIXBackupManager(Screen):
 				15,
 				NOPLUGINS
 			)
-		else:
-			print("[BackupManager] Restoring Stage 3: Feeds state is unknown aborting")
-			self.Stage6()
 
 	def Stage3Part2(self, result, retval, extra_args):
 		self.opkg_available_packages = opkgPackages(result)  # list of all packages available from the feeds

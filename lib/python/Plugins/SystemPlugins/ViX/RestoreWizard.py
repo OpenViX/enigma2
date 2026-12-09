@@ -10,7 +10,7 @@ from Screens.WizardLanguage import WizardLanguage
 from Tools.Directories import fileHas, resolveFilename, SCOPE_PLUGINS
 from Tools.Multiboot import bootmviSlot, createInfo
 
-from .BackupManager import PluginInstaller, opkgPackages, pluginsToRestore
+from .BackupManager import PluginInstaller, feedsStatus, opkgPackages, pluginsToRestore
 
 
 class RestoreWizard(WizardLanguage, Rc):
@@ -180,29 +180,24 @@ class RestoreWizard(WizardLanguage, Rc):
 
 	def doRestorePluginsTestComplete(self, result='', retval=None, extra_args=None):
 		print("[RestoreWizard] Stage 4: Feeds Test Result", result)
-		if result.find("wget returned 4") != -1:
-			self.NextStep = "reboot"
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Your %s %s is not connected to a network. Please try using the Backup manager to restore plugins later when a network connection is available.") % (DISPLAYBRAND, MACHINENAME), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
-			self.buildListRef.setTitle(_("Restore wizard"))
-		elif result.find("wget returned 8") != -1:
-			self.NextStep = "reboot"
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Your %s %s could not connect to the plugin feeds at this time. Please try using the Backup manager to restore plugins later.") % (DISPLAYBRAND, MACHINENAME), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
-			self.buildListRef.setTitle(_("Restore wizard"))
-		elif result.find("bad address") != -1:
-			self.NextStep = "reboot"
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Your %s %s is not connected to the Internet. Please try using the Backup manager to restore plugins later.") % (DISPLAYBRAND, MACHINENAME), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
-			self.buildListRef.setTitle(_("Restore wizard"))
-		elif result.find("wget returned 1") != -1 or result.find("wget returned 255") != -1 or result.find("404 Not Found") != -1:
-			self.NextStep = "reboot"
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Sorry the feeds are down for maintenance. Please try using the Backup manager to restore plugins later."), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
-			self.buildListRef.setTitle(_("Restore wizard"))
-		elif result.find("Collected errors") != -1:
+		status = feedsStatus(result)
+		if status == "OK":
+			print("[RestoreWizard] Stage 4: Feeds OK")
+			self.doListPlugins()
+		elif status == "BUSY":
 			print("[RestoreWizard] Stage 4: Update is in progress, delaying")
 			self.delaymess = self.session.openWithCallback(self.delayClosed, MessageBox, _("A background update check is in progress, please try again."), type=MessageBox.TYPE_INFO, timeout=10, wizard=True)
 			self.delaymess.setTitle(_("Restore wizard"))
 		else:
-			print("[RestoreWizard] Stage 4: Feeds OK")
-			self.doListPlugins()
+			messages = {
+				"NONETWORK": _("Your %s %s is not connected to a network. Please try using the Backup manager to restore plugins later when a network connection is available.") % (DISPLAYBRAND, MACHINENAME),
+				"NOCONNECT": _("Your %s %s could not connect to the plugin feeds at this time. Please try using the Backup manager to restore plugins later.") % (DISPLAYBRAND, MACHINENAME),
+				"BAD": _("Your %s %s is not connected to the Internet. Please try using the Backup manager to restore plugins later.") % (DISPLAYBRAND, MACHINENAME),
+				"DOWN": _("Sorry the feeds are down for maintenance. Please try using the Backup manager to restore plugins later."),
+			}
+			self.NextStep = "reboot"
+			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, messages[status], type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
+			self.buildListRef.setTitle(_("Restore wizard"))
 
 	def delayClosed(self, *args):
 		self.doRestorePluginsTest()
