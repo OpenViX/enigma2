@@ -381,17 +381,13 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 			self.session.openWithCallback(self.AdapterSetupClosed, NetworkWizard, selection[0])
 
 
-class NameserverSetup(ConfigListScreen, HelpableScreen, Screen):
+class NameserverSetup(Setup):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		self.setTitle(_("Nameserver Settings"))
-		self.skinName = ["NameserverSetup", "Setup"]
 		yellow_button = {"text": _("Add"), "function": self.add, "helptext": _("Add a nameserver entry")}
 		blue_button = {"text": _("Remove"), "function": self.remove, "helptext": _("Remove a nameserver entry")}
-		ConfigListScreen.__init__(self, [], session=session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button, blue_button=blue_button)
 		self.createConfig()
-		self.createSetup()
+		Setup.__init__(self, session, yellow_button=yellow_button, blue_button=blue_button)  # skinName: the class name, then "Setup"
+		self.setTitle(_("Nameserver Settings"))
 
 	def createConfig(self):  # the nameservers are only changed in iNetwork when saved
 		self.nameserverEntries = [NoSave(ConfigIP(default=nameserver)) for nameserver in iNetwork.getNameserverList()]
