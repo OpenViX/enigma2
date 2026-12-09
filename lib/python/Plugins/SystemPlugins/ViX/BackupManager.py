@@ -1174,19 +1174,33 @@ class BackupFiles(Screen):
 		self.ConsoleB.ePopen("tar -T " + BackupFiles.tar_flist + " -czvf " + self.Backupfile, self.Stage4Complete)
 
 	def Stage4Complete(self, result, retval, extra_args):
+		# tar also fails on a listed file that does not exist, so its return code says nothing about the archive: read it back instead
 		if path.exists(self.Backupfile):
-			chmod(self.Backupfile, 0o644)
-			print("[BackupManager] Complete.")
-			remove("/tmp/ExtraInstalledPlugins")
-			self.Stage4Completed = True
+			self.ConsoleB.ePopen(["tar", "tar", "-tzf", self.Backupfile], self.Stage4Checked, [result])
 		else:
-			self.session.openWithCallback(self.BackupComplete, MessageBox, _("Backup failed - e. g. wrong backup destination or no space left on backup device."), MessageBox.TYPE_INFO, timeout=10)
-			print("[BackupManager] Result.", result)
-			print("{BackupManager] Backup failed - e. g. wrong backup destination or no space left on backup device")
+			self.backupFailed(result)
 		try:  # Delete the list of backup files now that it's finished. Ignore any failure here, as there's nothing useful we could do anyway...
 			remove(BackupFiles.tar_flist)
 		except:
 			pass
+
+	def Stage4Checked(self, result, retval, extra_args):
+		if retval == 0:
+			chmod(self.Backupfile, 0o644)
+			print("[BackupManager] Complete.")
+			remove("/tmp/ExtraInstalledPlugins")
+			self.Stage4Completed = True
+		else:  # truncated or damaged, e.g. the device is full
+			try:
+				remove(self.Backupfile)
+			except OSError:
+				pass
+			self.backupFailed(extra_args[0])
+
+	def backupFailed(self, result):
+		self.session.openWithCallback(self.BackupComplete, MessageBox, _("Backup failed - e. g. wrong backup destination or no space left on backup device."), MessageBox.TYPE_INFO, timeout=10)
+		print("[BackupManager] Result.", result)
+		print("{BackupManager] Backup failed - e. g. wrong backup destination or no space left on backup device")
 
 	def BackupComplete(self, answer=None):
 		self.Stage1Completed = True
