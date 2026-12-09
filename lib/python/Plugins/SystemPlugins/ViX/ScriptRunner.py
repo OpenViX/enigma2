@@ -22,11 +22,6 @@ def updateExtensions(configElement):
 config.scriptrunner.showinextensions.addNotifier(updateExtensions, initial_call=False)
 
 
-def ScriptRunnerAutostart(reason, session=None, **kwargs):
-	"""called with reason=1 during /sbin/shutdown.sysvinit, with reason=0 at startup"""
-	pass
-
-
 class VIXScriptRunner(IpkgInstaller):
 	def __init__(self, session, list=None):
 		if not list:
