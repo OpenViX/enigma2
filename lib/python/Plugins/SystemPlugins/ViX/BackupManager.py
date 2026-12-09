@@ -1007,6 +1007,7 @@ class AutoBackupManagerTimer:
 			sched_t = int(mktime((sched.tm_year, sched.tm_mon, sched.tm_mday, 12, 0, 0, sched.tm_wday, sched.tm_yday, sched.tm_isdst)))
 			config.backupmanager.lastbackup.value = sched_t
 			config.backupmanager.lastbackup.save()
+			self.backupupdate(60)  # set the next backup now, as BackupComplete is not reached when the job fails
 
 
 class BackupFiles(Screen):
@@ -1257,8 +1258,3 @@ class BackupFiles(Screen):
 						remove(self.BackupDirectory + fil)
 		except Exception as err:
 			print("[BackupManager] BackupComplete: error while pruning", err)
-		if config.backupmanager.schedule.value:
-			atLeast = 60
-			autoBackupManagerTimer.backupupdate(atLeast)
-		else:
-			autoBackupManagerTimer.backupstop()
