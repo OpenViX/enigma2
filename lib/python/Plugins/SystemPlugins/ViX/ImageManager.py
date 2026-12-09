@@ -899,6 +899,7 @@ class AutoImageManagerTimer:
 			sched_t = int(mktime((sched.tm_year, sched.tm_mon, sched.tm_mday, 12, 0, 0, sched.tm_wday, sched.tm_yday, sched.tm_isdst)))
 			config.imagemanager.lastbackup.value = sched_t
 			config.imagemanager.lastbackup.save()
+			self.backupupdate(60)  # set the next backup now, as BackupComplete is not reached when the job fails
 		# self.close()
 
 
@@ -1561,11 +1562,6 @@ class ImageBackup(Screen):
 						remove(self.BackupDirectory + fil)
 		except Exception as err:
 			print("[ImageManager] BackupComplete: error while pruning", err)
-		if config.imagemanager.schedule.value:
-			atLeast = 60
-			autoImageManagerTimer.backupupdate(atLeast)
-		else:
-			autoImageManagerTimer.backupstop()
 
 
 class ImageManagerDownload(Screen):
