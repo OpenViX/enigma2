@@ -582,9 +582,13 @@ class VIXImageManager(Screen):
 	def restoreInfoboxClosed(self):
 		self.restore_infobox = None
 
-	def closeRestoreInfobox(self, *args):  # it may already have closed itself on its timeout, and closing it twice is fatal
+	def closeRestoreInfobox(self, callback=None):  # it may already have closed itself on its timeout, and closing it twice is fatal
 		if self.restore_infobox:
+			# The session runs the callback once Image Manager is back on top: a dialog opened straight after close() raises "Modal open are allowed only from a screen which is modal".
+			self.restore_infobox.callback = (lambda *args: callback()) if callback else None
 			self.restore_infobox.close()
+		elif callback:
+			callback()
 
 	def keyRestore4(self, result, retval, extra_args=None):
 		if retval == 0:
@@ -598,14 +602,12 @@ class VIXImageManager(Screen):
 				MAINDEST = "%s/%s" % (self.TEMPDESTROOT, SystemInfo["imagedir"])
 				if pathExists("%s/SDAbackup" % MAINDEST) and self.multibootslot != 1:
 					print("[ImageManager] SF8008 mmc restore to SDcard failed")
-					self.closeRestoreInfobox()
-					self.session.openWithCallback(self.closeAfterError, MessageBox, _("Multiboot only able to restore this backup to mmc slot1"), MessageBox.TYPE_INFO, timeout=20)
+					self.closeRestoreInfobox(lambda: self.session.openWithCallback(self.closeAfterError, MessageBox, _("Multiboot only able to restore this backup to mmc slot1"), MessageBox.TYPE_INFO, timeout=20))
 				else:
 					self.keyRestore6(0)
 		else:
 			print("[ImageManager] unzip failed:\n", result)
-			self.closeRestoreInfobox()  # first, so that Image Manager is closed from the top of the dialog stack
-			self.session.openWithCallback(self.closeAfterError, MessageBox, _("Unzip error (also sent to any debug log):\n%s") % result, MessageBox.TYPE_INFO, timeout=20)
+			self.closeRestoreInfobox(lambda: self.session.openWithCallback(self.closeAfterError, MessageBox, _("Unzip error (also sent to any debug log):\n%s") % result, MessageBox.TYPE_INFO, timeout=20))  # Image Manager must be on top again before it can close
 
 	def closeAfterError(self, *args):
 		self.close()
@@ -658,7 +660,9 @@ class VIXImageManager(Screen):
 		if fbInstance:
 			fbInstance.unlock()
 		print("[ImageManager] ofgwrite retval :", retval)
-		self.closeRestoreInfobox()
+		self.closeRestoreInfobox(lambda: self.ofgwriteResult2(result, retval))
+
+	def ofgwriteResult2(self, result, retval):
 		if retval == 0:
 			if SystemInfo["HasHiSi"] and SystemInfo["HasRootSubdir"] is False and self.HasSDmmc is False:  # sf8008 receiver 1 eMMC parition, No SD card
 				self.session.open(TryQuitMainloop, 2)
