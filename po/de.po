@@ -9763,7 +9763,7 @@ msgid "Network wizard"
 msgstr "Netzwerkassistent"
 
 msgid "Network:"
-msgstr "Netzwerk:"
+msgstr "Netzwerk"
 
 msgid "Neue Medien"
 msgstr ""
