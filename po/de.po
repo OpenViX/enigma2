@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-01 14:35+0000\n"
+"POT-Creation-Date: 2026-12-09 12:45+0000\n"
 "PO-Revision-Date: 2026-02-07 11:44+0200\n"
 "Last-Translator: xcentaurix\n"
 "Language-Team: AndyBlacburn, j-ot, Trial, xcentaurix\n"
@@ -1040,6 +1040,10 @@ msgstr ""
 #, python-format
 msgid "'%s' already exists"
 msgstr "'%s' existiert bereits"
+
+#, python-format
+msgid "'%s' is a swap partition and cannot be used as HDD."
+msgstr "'%s' ist eine SWAP-Partition und kann nicht als HDD verwendet werden."
 
 msgid "'Network peer' automatically detects other Enigma2 receivers on the local network. You can also manually enter the URL or IP address."
 msgstr "'Netzwerk Peer' erkennt andere E2-Receiver automatisch im lokalen Netzwerk. Du kannst natürlich auch manuell die URL oder IP-Adresse eingeben."
@@ -3060,9 +3064,6 @@ msgstr "CCcam Freigabe Informationen"
 msgid "CCcam can't run whilst MGcamd is running"
 msgstr "Während MGcamd läuft kann CCcam nicht ausgeführt werden"
 
-msgid "CCcam can't run whilst MGcamd is running."
-msgstr "CCcam kann nicht zusammen mit MGcamd laufen."
-
 msgid "CEC address *"
 msgstr "CEC-Adresse *"
 
@@ -3216,6 +3217,10 @@ msgstr "Kann kein Signal finden - breche ab..."
 
 msgid "Cannot move to the trash can"
 msgstr "Die Datei konnte nicht in den Mülleimer verschoben werden."
+
+#, python-format
+msgid "Cannot read the UUID of '%s'."
+msgstr "Die UUID von '%s' kann nicht gelesen werden."
 
 #, python-format
 msgid "Cannot unmount partition '%s'.  Make sure this partition is not in use.  (SWAP, record/timeshift, etc.)"
@@ -3559,10 +3564,10 @@ msgid "Choose what channel to select when the EPG opens."
 msgstr "Wähle den Sender, der gewählt sein soll, wenn sich EPG öffnet."
 
 msgid "Choose what will be displayed when the 'EPG' button is pressed."
-msgstr "Wähle die Anzeige nach Drücken der EPG-Taste."
+msgstr "Wähle die Anzeige nach Drücken der 'EPG'-Taste."
 
 msgid "Choose what will be displayed when the 'INFO' button is pressed."
-msgstr "Wähle die Anzeige nach Drücken der Info-Taste."
+msgstr "Wähle die Anzeige nach Drücken der 'INFO'-Taste."
 
 msgid "Choose what you want the '0' button to do when PIP is active."
 msgstr "Wähle die Funktion der '0'-Taste, wenn PiP aktiv ist."
@@ -3710,6 +3715,12 @@ msgstr "Anzeige schließen"
 
 msgid "Close the Chkroot MultiBoot Manager"
 msgstr "Chkroot-Multi-Boot-Manager schließen"
+
+msgid "Close the information"
+msgstr "Information schließen"
+
+msgid "Close the network test"
+msgstr "Netzwerk-Test schließen"
 
 msgid "Close title selection"
 msgstr "Titelauswahl schließen"
@@ -4831,9 +4842,6 @@ msgstr "Tagesname Jahr/MM/T"
 msgid "Dayname Year/MM/DD"
 msgstr "Tagesname Jahr/MM/TT"
 
-msgid "De-select"
-msgstr "Deselektieren"
-
 msgid "Deactivate"
 msgstr "Deaktivieren"
 
@@ -5649,13 +5657,13 @@ msgid "EPG access"
 msgstr "EPG-Zugriff"
 
 msgid "EPG button (long)"
-msgstr "EPG-Taste (lang)"
+msgstr "'EPG'-Taste (lang)"
 
 msgid "EPG button (short)"
-msgstr "EPG-Taste (kurz)"
+msgstr "'EPG'-Taste (kurz)"
 
 msgid "EPG button action"
-msgstr "EPG-Taste Standardaktion"
+msgstr "'EPG'-Taste Standardaktion"
 
 msgid "EPG event name prefixes to remove"
 msgstr "Teile aus Sendungsnamen entfernen"
@@ -7681,7 +7689,7 @@ msgid "INFO"
 msgstr "Info"
 
 msgid "INFO button action"
-msgstr "Info-Taste Standardaktion"
+msgstr "'INFO'-Taste Standardaktion"
 
 msgid "INS"
 msgstr ""
@@ -7768,6 +7776,9 @@ msgstr "Sollen die 'PO' Pakete im Plugin-Browser angezeigt werden?"
 
 msgid "If set to 'yes' it will show the 'SRC' packages in browser."
 msgstr "Sollen die 'SRC' Pakete im Plugin-Browser angezeigt werden?"
+
+msgid "If set to 'yes' it will show the kernel module packages in browser."
+msgstr "Sollen die Kernelmodul-Pakete im Plugin-Browser angezeigt werden?"
 
 msgid "If set to 'yes' shows a small TV screen in the EPG."
 msgstr "Soll ein PiG (kleines TV-Bild) im EPG angezeigt werden?"
@@ -7988,10 +7999,10 @@ msgid "Info (EPG) Long"
 msgstr "Info/EPG lang"
 
 msgid "Info button (long)"
-msgstr "Info-Taste (lang)"
+msgstr "'INFO'-Taste (lang)"
 
 msgid "Info button (short)"
-msgstr "Info-Taste (kurz)"
+msgstr "'INFO'-Taste (kurz)"
 
 msgid "Info icon width"
 msgstr "Info Icon Breite"
@@ -9560,9 +9571,6 @@ msgstr ""
 msgid "Märchen"
 msgstr ""
 
-msgid "N"
-msgstr "N"
-
 msgid "N/A"
 msgstr "N/V"
 
@@ -9683,7 +9691,7 @@ msgid "Nauru"
 msgstr "Nauru"
 
 msgid "Navigate up/down with UP/DOWN buttons and page up/down with LEFT/RIGHT. EXIT to return to the help screen. OK to perform the action described in the currently highlighted help."
-msgstr "Navigiere hoch/runter mit HOCH/RUNTER Tasten und Seite hoch/runter mit den LINKS/RECHTS Tasten. 'EXIT', um zur Hilfe zurückzukehren. 'OK', um die gewählte Aktion auszuführen."
+msgstr "Navigiere hoch/runter mit den 'HOCH'/'RUNTER'-Tasten und Seite hoch/runter mit den 'LINKS'/'RECHTS'-Tasten. 'EXIT', um zur Hilfe zurückzukehren. 'OK', um die gewählte Aktion auszuführen."
 
 msgid "Navigation"
 msgstr "Navigation"
@@ -9755,10 +9763,7 @@ msgid "Network wizard"
 msgstr "Netzwerkassistent"
 
 msgid "Network:"
-msgstr "Netzwerk:"
-
-msgid "NetworkInadynSetup"
-msgstr "DYNDNS-Netzwerkeinstellungen"
+msgstr "Netzwerk"
 
 msgid "Neue Medien"
 msgstr ""
@@ -9898,18 +9903,8 @@ msgid ""
 msgstr "Keine Konfigurationsdatei für Ncam gefunden - bitte Ncam einrichten."
 
 msgid ""
-"No config files found, please setup Ncam first\n"
-"in /etc/tuxbox/config."
-msgstr "Keine Konfigurationsdatei für Ncam gefunden - bitte Ncam einrichten."
-
-msgid ""
 "No config files found, please setup Oscam first\n"
 "in /etc/tuxbox/config"
-msgstr "Keine Konfigurationsdateien gefunden - bitte OScam einrichten."
-
-msgid ""
-"No config files found, please setup Oscam first\n"
-"in /etc/tuxbox/config."
 msgstr "Keine Konfigurationsdateien gefunden - bitte OScam einrichten."
 
 msgid ""
@@ -10021,20 +10016,6 @@ msgstr "Keine installierten Plugins gefunden"
 
 msgid "No wireless networks found! Searching..."
 msgstr "Kein WLAN gefunden - suche..."
-
-msgid ""
-"No working local network adapter found.\n"
-"Please verify that you have attached a network cable and your network is configured correctly."
-msgstr ""
-"Kein funktionierender Netzwerkadapter gefunden.\n"
-"Stelle sicher, dass ein Netzwerkkabel angeschlossen ist, und dass das Netzwerk richtig konfiguriert ist."
-
-msgid ""
-"No working wireless network adapter found.\n"
-"Please verify that you have attached a compatible WLAN device and your network is configured correctly."
-msgstr ""
-"Kein funktionierender WLAN-Netzwerkadapter gefunden.\n"
-"Stelle sicher, dass ein kompatibles Gerät angeschlossen ist, oder aktiviere den internen Netzwerkadapter."
 
 msgid ""
 "No working wireless network interface found.\n"
@@ -10187,10 +10168,10 @@ msgid "OK"
 msgstr "'OK'"
 
 msgid "OK button (long)"
-msgstr "OK-Taste (lang)"
+msgstr "'OK'-Taste (lang)"
 
 msgid "OK button (short)"
-msgstr "OK-Taste (kurz)"
+msgstr "'OK'-Taste (kurz)"
 
 msgid "OK, to perform a restore"
 msgstr "'OK', zum Wiederherstellen"
@@ -10996,10 +10977,10 @@ msgid "Please select medium to be scanned"
 msgstr "Speichermedium zum Durchsuchen auswählen"
 
 msgid "Please select the default action of the EPG button"
-msgstr "Standardaktion für EPG-Taste wählen"
+msgstr "Standardaktion für 'EPG'-Taste wählen"
 
 msgid "Please select the default action of the INFO button"
-msgstr "Standardaktion für Info-Taste wählen"
+msgstr "Standardaktion für 'INFO'-Taste wählen"
 
 msgid "Please select the file to restore."
 msgstr "Eine Datei zum Wiederherstellen auswählen."
@@ -11474,9 +11455,9 @@ msgid ""
 "\n"
 "Press left/right to see different log types"
 msgstr ""
-"Drücke hoch/runter, um durch das gewählte Log zu scrollen\n"
+"Drücke 'Hoch'/'Runter', um durch das gewählte Log zu scrollen\n"
 "\n"
-"Drücke links/rechts, um die verschiedenen Logarten zu sehen"
+"Drücke 'Links'/'Rechts', um die verschiedenen Logarten zu sehen"
 
 msgid "Press yellow to set this interface as the default interface."
 msgstr "Drücke 'Gelb', um diese Schnittstelle als Standard festzulegen."
@@ -11508,9 +11489,6 @@ msgstr ""
 
 msgid "Processing"
 msgstr "Ausführung"
-
-msgid "Processing, please wait"
-msgstr "Verarbeitung, bitte warten"
 
 #, python-format
 msgid "Processor temperature:\t%s"
@@ -12372,6 +12350,9 @@ msgstr "Softcam neu starten"
 msgid "Restart test"
 msgstr "Test neu starten"
 
+msgid "Restart the network test"
+msgstr "Netzwerk-Test neu starten"
+
 msgid "Restart your network connection and interfaces.\n"
 msgstr "Neustart der Netzwerk-Konfiguration.\n"
 
@@ -12556,9 +12537,6 @@ msgstr "Rust Version:\t%s\n"
 
 msgid "Rwanda"
 msgstr "Rwanda"
-
-msgid "S"
-msgstr ""
 
 msgid "S-Video"
 msgstr "S-Video"
@@ -13008,9 +12986,6 @@ msgstr "Seekbar mit folgender Taste aktivieren"
 msgid "Seekbar sensibility"
 msgstr "Empfindlichkeit der Seekbar"
 
-msgid "Selct shares"
-msgstr "Wähle Freigaben"
-
 msgid "Select"
 msgstr "Auswählen"
 
@@ -13223,10 +13198,10 @@ msgid "Select days"
 msgstr "Tage auswählen"
 
 msgid "Select default action of EPG button"
-msgstr "Wähle Standardaktion der EPG-Taste"
+msgstr "Wähle Standardaktion der 'EPG'-Taste"
 
 msgid "Select default action of INFO button"
-msgstr "Wähle Standardaktion der Info-Taste"
+msgstr "Wähle Standardaktion der 'INFO'-Taste"
 
 msgid "Select destination for:"
 msgstr "Wähle Ziel für:"
@@ -13372,8 +13347,14 @@ msgstr "Wähle Filmpfad"
 msgid "Select the next item in list or move cursor right"
 msgstr "Wähle nächsten Eintrag oder bewege Cursor rechts"
 
+msgid "Select the next test"
+msgstr "Wähle nächsten Test"
+
 msgid "Select the previous item in list or move cursor left"
 msgstr "Wähle vorherigen Eintrag oder bewege Cursor links"
+
+msgid "Select the previous test"
+msgstr "Wähle vorherigen Test"
 
 msgid "Select the protocol used by your SCR device. Choices are 'SCR Unicable' (Unicable), or 'SCR JESS' (JESS, also known as Unicable II)."
 msgstr "Wähle das Unicable Format deines Geräts. Zur Wahl stehen 'SCR Unicable' (Unicable I Format) oder 'SCR JESS' (Unicable II Format)."
@@ -14088,8 +14069,14 @@ msgstr "Zeige die Infobar beim Sendungswechsel"
 msgid "Show infobar on skip forward/backward"
 msgstr "Zeige die Infobar beim Spulen"
 
+msgid "Show information about the selected test"
+msgstr "Zeige Informationen zum gewählten Test"
+
 msgid "Show job tasks in extensions"
 msgstr "Zeige Jobs in der Erweiterungsliste"
+
+msgid "Show kernel modules"
+msgstr "Zeige Kernelmodule"
 
 msgid "Show list of similar programs"
 msgstr "Zeige ähnliche Sendungen"
@@ -14881,6 +14868,9 @@ msgstr "Starte die Chkroot-Multi-Boot-Initialisierung"
 msgid "Start the UBI Multiboot initialization"
 msgstr "Starte UBI-Multi-Boot Initialisierung"
 
+msgid "Start the network test"
+msgstr "Netzwerk-Test starten"
+
 msgid "Start time"
 msgstr "Startzeit"
 
@@ -14991,6 +14981,9 @@ msgstr "Stoppe Test nach # fehlgeschlagenen Transpondern"
 
 msgid "Stop testing plane after # successful transponders"
 msgstr "Stoppe Test nach # erfolgreichen Transpondern"
+
+msgid "Stop the network test"
+msgstr "Netzwerk-Test stoppen"
 
 msgid "Stop this recording"
 msgid_plural "Stop these recordings"
@@ -15643,8 +15636,8 @@ msgstr ""
 "Die Änderungen erfordern einen Neustart.\n"
 "Jetzt %s %s neu starten?"
 
-msgid "The chosen location does not exist, using /media/hdd."
-msgstr "Das gewählte Verzeichnis existiert nicht. /media/hdd wird verwendet."
+msgid "The command failed for the package:\n"
+msgstr "Der Befehl ist für das Paket fehlgeschlagen:\n"
 
 msgid "The command to wake from standby will be sent multiple times."
 msgstr "Der Befehl zum Aufwachen aus Standby wird mehrfach gesendet."
@@ -16900,7 +16893,7 @@ msgid "Use the LEFT/RIGHT buttons on your remote to move the user interface up/d
 msgstr "Verwende die Tasten Links/Rechts, um das OSD nach oben/unten zu verschieben."
 
 msgid "Use the UP and DOWN keys to select language, Menu key to install new language. Afterwards press the OK button."
-msgstr "Verwende die Hoch/Runter-Tasten, um die Sprache auszuwählen, Menü, um eine neue Sprache zu installieren. Danach drücke 'OK'."
+msgstr "Verwende die 'HOCH'/'RUNTER'-Tasten, um die Sprache auszuwählen, 'MENU', um eine neue Sprache zu installieren. Danach drücke 'OK'."
 
 msgid "Use the alternative or the conventional radio mode."
 msgstr "Alternativen oder konventionellen Radio-Modus verwenden."
@@ -16921,7 +16914,7 @@ msgid "Use the network wizard to configure your Network\n"
 msgstr "Verwende den Netzwerkassistenten, um das Netzwerk zu konfigurieren\n"
 
 msgid "Use the up/down keys on your remote control to select an option. After that, press OK."
-msgstr "Mit den hoch/runter-Tasten kann eine Option gewählt werden. Danach bitte 'OK' drücken."
+msgstr "Mit den 'HOCH'/'RUNTER'-Tasten kann eine Option gewählt werden. Danach bitte 'OK' drücken."
 
 msgid "Use the wizard to set up basic features"
 msgstr "Verwende den Assistenten für die Grundeinstellungen"
@@ -18109,9 +18102,6 @@ msgstr ""
 "Die %s %s wird nach Entfernen des Services neu gestartet.\n"
 "Service jetzt entfernen?"
 
-msgid "Your STB will restart after pressing OK on your remote control."
-msgstr "Dein E2-Receiver wird neu starten, wenn du auf 'OK' drückst."
-
 msgid "Your collection exceeds the size of a single layer medium, you will need a blank dual layer DVD!"
 msgstr "Die Zusammenstellung überschreitet die Größe eines Single-Layer-Mediums, es wird ein Dual-Layer-Rohling benötigt."
 
@@ -18653,9 +18643,6 @@ msgstr "aktiviert"
 msgid "end cut here"
 msgstr "Schnitt endet hier"
 
-msgid "ene"
-msgstr "Ost-Nord-Ost"
-
 msgid "entertainment (10-16 year old)"
 msgstr "Unterhaltung (10-16 Jahre)"
 
@@ -18673,9 +18660,6 @@ msgstr "Fehler beim Start der Suche"
 
 msgid "error while scanning"
 msgstr "Fehler bei Suche"
-
-msgid "ese"
-msgstr "Ost-Süd-Ost"
 
 msgid "et4000"
 msgstr "et4000"
@@ -18995,9 +18979,6 @@ msgstr "N/V"
 msgid "nature/animals/environment"
 msgstr "Natur/Tiere/Umwelt"
 
-msgid "ne"
-msgstr "Nord-Ost"
-
 msgid "never"
 msgstr "niemals"
 
@@ -19021,12 +19002,6 @@ msgstr "Nachrichten/Gegenwart (allgemein)"
 
 msgid "news/weather report"
 msgstr "Nachrichten/Wetter"
-
-msgid "nne"
-msgstr "Nord-Nord-Ost"
-
-msgid "nnw"
-msgstr "Nord-Nord-West"
 
 msgid "no"
 msgstr "Nein"
@@ -19075,9 +19050,6 @@ msgstr "kein gültiges Frontend"
 
 msgid "nothing connected"
 msgstr "Nichts angeschlossen"
-
-msgid "nw"
-msgstr "Nord-West"
 
 msgid "of a DUAL layer medium used."
 msgstr "eines Dual-Layer-Mediums verwendet."
@@ -19265,9 +19237,6 @@ msgstr "Scan-Status"
 msgid "science fiction/fantasy/horror"
 msgstr "Science Fiction/Fantasy/Horror"
 
-msgid "se"
-msgstr "Süd-Ost"
-
 msgid "sec"
 msgstr "Sek"
 
@@ -19394,12 +19363,6 @@ msgstr "Sport (allgemein)"
 msgid "sports magazine"
 msgstr "Sportmagazin"
 
-msgid "sse"
-msgstr "Süd-Süd-Ost"
-
-msgid "ssw"
-msgstr "Süd-Süd-West"
-
 msgid "standby "
 msgstr "Standby "
 
@@ -19414,9 +19377,6 @@ msgstr "Nur SVG"
 
 msgid "svg, then png"
 msgstr "SVG vor PNG"
-
-msgid "sw"
-msgstr "Süd-West"
 
 msgid "switch to bookmarks"
 msgstr "gehe zu Lesezeichen"
@@ -19605,7 +19565,7 @@ msgid "with left/right buttons"
 msgstr "Mit Links/Rechts Tasten"
 
 msgid "with long OK press"
-msgstr "Mit langer OK-Taste"
+msgstr "Mit langer 'OK'-Taste"
 
 msgid "with text"
 msgstr "Mit Text"
@@ -19613,14 +19573,8 @@ msgstr "Mit Text"
 msgid "with tuner name"
 msgstr "Mit Tunernamen"
 
-msgid "wnw"
-msgstr "West-Nord-West"
-
 msgid "working"
 msgstr "arbeite"
-
-msgid "wsw"
-msgstr "West-Süd-West"
 
 msgid "yellow"
 msgstr "Gelb"
