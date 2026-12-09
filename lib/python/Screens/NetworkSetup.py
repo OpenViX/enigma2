@@ -455,6 +455,8 @@ class NetworkMacSetup(Setup):
 				f.write(self.getConfigMac.value)
 				f.close()
 			self.restartLan()
+		else:
+			self.close()
 
 	def run(self):
 		self.keySave()
