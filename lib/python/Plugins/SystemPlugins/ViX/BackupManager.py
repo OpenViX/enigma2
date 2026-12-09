@@ -79,17 +79,11 @@ config.backupmanager.number_to_keep = ConfigNumber(default=0)
 
 
 def BackupManagerautostart(reason, session=None, **kwargs):
-	"""called with reason=1 to during /sbin/shutdown.sysvinit, with reason=0 at startup?"""
+	"""called at session start"""
 	global autoBackupManagerTimer
-	if reason == 0:
-		print("[BackupManager] AutoStart Enabled")
-		if session is not None:
-			if autoBackupManagerTimer is None:
-				autoBackupManagerTimer = AutoBackupManagerTimer(session)
-	else:
-		if autoBackupManagerTimer is not None:
-			print("[BackupManager] Stop")
-			autoBackupManagerTimer.stop()
+	print("[BackupManager] AutoStart Enabled")
+	if session is not None and autoBackupManagerTimer is None:
+		autoBackupManagerTimer = AutoBackupManagerTimer(session)
 
 
 BackupTime = 0
@@ -219,38 +213,15 @@ class VIXBackupManager(Screen):
 			self.session.open(MessageBox, msg, MessageBox.TYPE_INFO, timeout=15)
 
 	def populate_List(self):
-		# --------------------------------------------------------------------------------------
-		# TO DO:
-		#
-		# As far as I can work out this section is complete nonsense because:
-		# 1) In the case of ConfigSelection, if the value in the settings file is not in
-		#    the "choices" list that value will not be loaded. Instead .value will return
-		#    the default. In a case where "choices" list is zero length .value will return "".
-		#
-		# 2) Any swapping from the value in the settings file to /media/hdd would have been
-		#    done internally inside the ConfigSelection before this code is ever reached.
-		#
-		# So the only time we would see the "Device: None available" message is if "choices"
-		# is zero length. And we would never see the "The chosen location does not exist,
-		# using /media/hdd." message ever. And "Press 'Menu' to select a storage device"
-		# would not be of any help because "Backup location" would not be populated.
-		# --------------------------------------------------------------------------------------
 		self["optionalActions"].setEnabled(False)
-		mount = config.backupmanager.backuplocation.value, path.normpath(config.backupmanager.backuplocation.value)
-		hdd = "/media/hdd/", "/media/hdd"
 		self["key_red"].hide()
 		self["key_green"].hide()
 		self["key_yellow"].hide()
-		if mount not in config.backupmanager.backuplocation.choices.choices and hdd not in config.backupmanager.backuplocation.choices.choices:
+		if not config.backupmanager.backuplocation.choices.choices:  # the location is always one of the choices, unless there are none
 			self["lab1"].setText(_("Device: Press 'Menu' to select a storage device - none available"))
 		else:
-			if mount not in config.backupmanager.backuplocation.choices.choices:
-				config.backupmanager.backuplocation.value = hdd[0]
-				config.backupmanager.backuplocation.save()
-				self["lab1"].setText(_("The chosen location does not exist, using /media/hdd.") + "\n" + _("Select a backup to restore:"))
-			else:
-				s = statvfs(config.backupmanager.backuplocation.value)
-				self["lab1"].setText(_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select a backup to restore:"))
+			s = statvfs(config.backupmanager.backuplocation.value)
+			self["lab1"].setText(_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select a backup to restore:"))
 			self.BackupDirectory = path.join(config.backupmanager.backuplocation.value, "backup", "")
 			try:
 				if not path.exists(self.BackupDirectory):
