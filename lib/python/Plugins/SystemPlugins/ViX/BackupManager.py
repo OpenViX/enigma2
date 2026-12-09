@@ -89,6 +89,64 @@ def BackupManagerautostart(reason, session=None, **kwargs):
 BackupTime = 0
 
 
+class PluginInstaller:
+	def __init__(self, packages, callback):
+		self.packages = packages
+		self.callback = callback
+		self.index = 0
+		self.process = None
+		self.console = Console(binary=True)
+		self.timer = eTimer()
+
+	def start(self):
+		self.installNextPackage()
+
+	def installNextPackage(self):
+		cmd = ["opkg", "opkg", "install", self.packages[self.index]]
+		print(f"[BackupManager] Console command:{cmd} index:{self.index}")
+		self.startInstallTimer()
+		self.process = self.console.ePopen(cmd, self.packageInstalled, extra_args=[self.index])
+
+	def startInstallTimer(self):
+		self.timer.stop()
+		del self.timer.callback[:]
+		self.timer.callback.append(boundFunction(self.installTimedOut, self.index))
+		self.timer.start(300000, True)  # 5 mins, if no activity in that time something is wrong, so abort
+
+	def packageInstalled(self, result, retval, extra_args):
+		if extra_args[0] != self.index:
+			return  # avoid race possibility
+		self.timer.stop()
+		if result:
+			print("[BackupManager] opkg install result:\n", result.decode(errors="ignore"))
+		self.continuePackageInstall()
+
+	def continuePackageInstall(self):
+		self.process = None
+		self.index += 1
+		if self.index < len(self.packages):
+			self.installNextPackage()
+		else:
+			print("[BackupManager] Plugin restore finished")
+			self.callback()
+
+	def installTimedOut(self, index):
+		if index != self.index:
+			print("[BackupManager] ignoring stale timeout", index, self.index)
+			return  # avoid race possibility
+
+		self.timer.stop()
+		del self.timer.callback[:]
+
+		# kill the running opkg process
+		if self.process and self.process.container:
+			self.process.container.kill()
+		print("[BackupManager] timed out restoring", self.packages[index])
+
+		self.timer.callback.append(self.continuePackageInstall)
+		self.timer.start(30000, True)  # 30 secs for the process to exit
+
+
 class VIXBackupManager(Screen):
 	skin = ["""<screen name="VIXBackupManager" position="center,center" size="%d,%d">
 		<panel name="__DynamicColorButtonTemplate__"/>
@@ -153,7 +211,6 @@ class VIXBackupManager(Screen):
 		self.activityTimer.start(10)
 		self.Console = Console()
 		self.ConsoleB = Console(binary=True)
-		self.installPluginTimeoutTimer = eTimer()
 
 		if BackupTime > 0:
 			t = localtime(BackupTime)
@@ -589,59 +646,17 @@ class VIXBackupManager(Screen):
 
 	def Stage5(self):
 		if self.doPluginsRestore:
-			self.index = 0
-			self.pluginslistcombined = self.pluginslist + self.pluginslist2
 			print("[BackupManager] Restoring Stage 5: starting plugin restore")
-			self.installNextPackage()
+			self.pluginInstaller = PluginInstaller(self.pluginslist + self.pluginslist2, self.Stage5Complete)
+			self.pluginInstaller.start()
 		else:
 			print("[BackupManager] Restoring Stage 5: plugin restore not requested")
 			self.Stage6()
 
-	def installNextPackage(self):
-		cmd = ["opkg", "opkg", "install", self.pluginslistcombined[self.index]]
-		print("[BackupManager] Console command: '%s'" % cmd)
-		self.startInstallTimer()
-		self.restoreProcess = self.ConsoleB.ePopen(cmd, self.Stage5Complete, extra_args=[self.index])
-
-	def Stage5Complete(self, result, retval, extra_args):
-		if extra_args[0] != self.index:
-			return  # avoid race possibility
-		self.installPluginTimeoutTimer.stop()
-		self.restoreProcess = None
-		if result:
-			print("[BackupManager] opkg install result:\n", result.decode(errors="ignore"))
-		self.continuePackageInstall()
-
-	def continuePackageInstall(self):
-		self.index += 1
-		if self.index < len(self.pluginslistcombined):
-			self.installNextPackage()
-		else:
-			self.didPluginsRestore = True
-			self.Stage5Completed = True
-			print("[BackupManager] Restoring Stage 5: Completed")
-
-	def startInstallTimer(self):
-		self.installPluginTimeoutTimer.stop()
-		del self.installPluginTimeoutTimer.callback[:]
-		self.installPluginTimeoutTimer.callback.append(boundFunction(self.installPluginTimedOut, self.index))
-		self.installPluginTimeoutTimer.start(300000, True)  # 5 mins, if no activity in that time something is wrong, so abort
-
-	def installPluginTimedOut(self, index):
-		if index != self.index:
-			print("[BackupManager] ignoring stale timeout", index, self.index)
-			return  # avoid race possibility
-
-		self.installPluginTimeoutTimer.stop()
-		del self.installPluginTimeoutTimer.callback[:]
-
-		# kill the running opkg process
-		if self.restoreProcess and self.restoreProcess.container:
-			self.restoreProcess.container.kill()
-		print("[BackupManager][installPluginTimedOut] timed out restoring", self.pluginslistcombined[index])
-
-		self.installPluginTimeoutTimer.callback.append(self.continuePackageInstall)
-		self.installPluginTimeoutTimer.start(30000, True)  # 30 secs for the process to exit
+	def Stage5Complete(self):
+		self.didPluginsRestore = True
+		self.Stage5Completed = True
+		print("[BackupManager] Restoring Stage 5: Completed")
 
 	def Stage6(self, result=None, retval=None, extra_args=None):
 		self.Stage1Completed = True
