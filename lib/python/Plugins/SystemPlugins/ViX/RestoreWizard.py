@@ -146,30 +146,13 @@ class RestoreWizard(WizardLanguage, Rc):
 			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Please wait while the system gathers information..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
 			self.buildListRef.setTitle(_("Restore wizard"))
 		elif self.NextStep == "pluginrestore":
-			if self.feeds == "OK":
-				print("[RestoreWizard] Stage 6: Feeds OK, Restoring Plugins")
-				self.index = 0
-				self.pluginslistcombined = self.pluginslist + self.pluginslist2
-				print(f"[RestoreWizard] Stage 6: Plugins:{self.pluginslistcombined}")
-				self.installNextPackage()
-				self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Please wait while plugins restore completes..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
-				self.buildListRef.setTitle(_("Restore wizard"))
-			elif self.feeds == "DOWN":
-				print("[RestoreWizard] Stage 6: Feeds Down")
-				self.didPluginRestore = True
-				self.NextStep = "reboot"
-				self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Sorry the feeds are down for maintenance. Please try using Backup manager to restore plugins later."), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
-				self.buildListRef.setTitle(_("Restore wizard"))
-			elif self.feeds == "BAD":
-				print("[RestoreWizard] Stage 6: No Network")
-				self.didPluginRestore = True
-				self.NextStep = "reboot"
-				self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Your %s %s is not connected to the Internet. Please try using Backup manager to restore plugins later.") % (DISPLAYBRAND, MACHINENAME), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
-				self.buildListRef.setTitle(_("Restore wizard"))
-			elif self.feeds == "ERROR":
-				self.NextStep = "pluginrestore"
-				self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("A background update check is in progress, please try again."), type=MessageBox.TYPE_INFO, timeout=10, wizard=True)
-				self.buildListRef.setTitle(_("Restore wizard"))
+			print("[RestoreWizard] Stage 6: Restoring Plugins")
+			self.index = 0
+			self.pluginslistcombined = self.pluginslist + self.pluginslist2
+			print(f"[RestoreWizard] Stage 6: Plugins:{self.pluginslistcombined}")
+			self.installNextPackage()
+			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Please wait while plugins restore completes..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
+			self.buildListRef.setTitle(_("Restore wizard"))
 
 	def buildListfinishedCB(self, data=None):
 		self.currStep = self.getStepWithID(self.NextStep)
@@ -268,7 +251,6 @@ class RestoreWizard(WizardLanguage, Rc):
 			self.delaymess.setTitle(_("Restore wizard"))
 		else:
 			print("[RestoreWizard] Stage 4: Feeds OK")
-			self.feeds = "OK"
 			self.doListPlugins()
 
 	def delayClosed(self, *args):
