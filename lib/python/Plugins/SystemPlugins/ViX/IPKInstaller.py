@@ -146,11 +146,7 @@ class VIXIPKInstaller(Screen):
 		if answer is True:
 			self.session.open(TryQuitMainloop, 3)
 		else:
-			self.populate_List()
 			self.close()
-
-	def myclose(self):
-		self.close()
 
 
 class IpkgInstaller(Screen):
