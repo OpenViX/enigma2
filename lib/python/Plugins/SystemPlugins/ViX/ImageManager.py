@@ -28,7 +28,6 @@ from Screens.TextBox import TextBox
 from Tools.Directories import fileExists, pathExists
 import Tools.CopyFiles
 from Tools.Multiboot import GetImagelist
-from Tools.Notifications import AddPopupWithCallback
 
 from . import getMountChoices, getMountDefault
 
@@ -991,6 +990,7 @@ class ImageBackup(Screen):
 		self.swapdevice = ""
 		self.RamChecked = False
 		self.SwapCreated = False
+		self.startError = None
 		self.Stage1Completed = False
 		self.Stage2Completed = False
 		self.Stage3Completed = False
@@ -1006,7 +1006,7 @@ class ImageBackup(Screen):
 		task.weighting = 5
 
 		task = Components.Task.ConditionTask(job, _("Checking free RAM.."), timeoutCount=10)
-		task.check = lambda: self.RamChecked
+		task.check = self.checkRam
 		task.weighting = 5
 
 		task = Components.Task.ConditionTask(job, _("Creating SWAP.."), timeoutCount=120)
@@ -1084,15 +1084,14 @@ class ImageBackup(Screen):
 		s = statvfs(self.BackupDevice)
 		free = (s.f_bsize * s.f_bavail) // (1024 * 1024)
 		if int(free) < 200:
-			AddPopupWithCallback(
-				self.BackupComplete,
-				_("The backup location does not have enough free space.") + "\n" + (_("%s only has %s MB free.") % (self.BackupDevice, str(free))),
-				MessageBox.TYPE_INFO,
-				10,
-				"RamCheckFailedNotification"
-			)
+			self.startError = _("The backup location does not have enough free space.") + "\n" + (_("%s only has %s MB free.") % (self.BackupDevice, str(free)))
 		else:
 			self.MemCheck()
+
+	def checkRam(self):
+		if self.startError:  # ends the job, the job manager shows the message
+			raise Exception(self.startError)
+		return self.RamChecked
 
 	def MemCheck(self):
 		memfree = 0
@@ -1122,13 +1121,7 @@ class ImageBackup(Screen):
 				self.MemCheck2()
 			else:
 				print("[ImageManager] Sorry, not enough free RAM found, and no physical devices that supports SWAP attached")
-				AddPopupWithCallback(
-					self.BackupComplete,
-					_("Sorry, not enough free RAM found, and no physical devices that supports SWAP attached. Can't create SWAP file on network or fat32 file-systems, unable to make backup."),
-					MessageBox.TYPE_INFO,
-					10,
-					"RamCheckFailedNotification"
-				)
+				self.startError = _("Sorry, not enough free RAM found, and no physical devices that supports SWAP attached. Can't create SWAP file on network or fat32 file-systems, unable to make backup.")
 		else:
 			print("[ImageManager] Stage1: Found Enough RAM")
 			self.RamChecked = True
