@@ -20,7 +20,7 @@ from Components.Pixmap import Pixmap, MultiPixmap
 from Components.PluginComponent import plugins
 from Components.Sources.StaticText import StaticText
 from Components.Sources.List import List
-from Components.SystemInfo import SystemInfo, BOXTYPE, DISPLAYBRAND, MACHINENAME
+from Components.SystemInfo import SystemInfo, DISPLAYBRAND, MACHINENAME
 from Plugins.Plugin import PluginDescriptor
 from Screens.HelpMenu import HelpableScreen
 from Screens.MessageBox import MessageBox
@@ -1898,93 +1898,141 @@ class NetworkInadyn(NetworkSetupService):
 			f.close()
 
 
-class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		self.setTitle(_("Inadyn Setup"))
-		self.skinName = ["NetworkInadynSetup", "Setup"]
-		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True)
-		self.updateList()
+class ConfFileSetup(Setup):
+	"""A setup screen for the "key value" lines of a service's conf file. The subclass gives the file and its fields."""
+	confFile = None
+	selectionScreen = None  # the share selection screen, if the service has shares
 
-	def updateList(self):
-		self.list = []
-		# standard defaults just in case the config file does not exist
-		self.ina_user = NoSave(ConfigText(fixed_size=False))
-		self.ina_pass = NoSave(ConfigText(fixed_size=False))
-		self.ina_alias = NoSave(ConfigText(fixed_size=False))
-		self.ina_period = NoSave(ConfigNumber())
-		self.ina_sysactive = NoSave(ConfigYesNo(default=False))
-		systems = [(x, x) for x in ("dyndns@dyndns.org", "statdns@dyndns.org", "custom@dyndns.org", "default@no-ip.com")]
-		self.ina_system = NoSave(ConfigSelection(default="dyndns@dyndns.org", choices=systems))
+	def __init__(self, session, title):
+		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")} if self.selectionScreen else None
+		if self.selectionScreen:
+			self.mediafolders = self.readMediaFolders()  # written back by keySave, so read them even when the shares are not changed
+		self.readConfFile()
+		Setup.__init__(self, session, yellow_button=yellow_button)  # skinName: the class name, then "Setup"
+		self.setTitle(title)
 
-		if fileExists("/etc/inadyn.conf"):
-			f = open("/etc/inadyn.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("username "):
-					line = line[9:]
-					self.ina_user = NoSave(ConfigText(fixed_size=False, default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Username") + ":", self.ina_user))
-				elif line.startswith("password "):
-					line = line[9:]
-					self.ina_pass = NoSave(ConfigText(fixed_size=False, default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Password") + ":", self.ina_pass))
-				elif line.startswith("alias "):
-					line = line[6:]
-					self.ina_alias = NoSave(ConfigText(fixed_size=False, default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Alias") + ":", self.ina_alias))
-				elif line.startswith("update_period_sec "):
-					line = (int(line[18:]) // 60)
-					self.ina_period = NoSave(ConfigNumber(default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Time update in minutes") + ":", self.ina_period))
-				elif line.startswith(("dyndns_system ", "#dyndns_system ")):
-					if not line.startswith("#"):
-						default = True
-						line = line[14:]
-					else:
-						default = False
-						line = line[15:]
-					self.ina_sysactive = NoSave(ConfigYesNo(default=default))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Set system") + ":", self.ina_sysactive))
-					if line and (line, line) not in systems:  # keep a system that is not in the list
-						systems.append((line, line))
-					self.ina_system = NoSave(ConfigSelection(default=line or "dyndns@dyndns.org", choices=systems))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("System") + ":", self.ina_system))
+	def fields(self):  # (attribute, key with its separator, label, kind): kind is "text", "number", "minutes" (seconds in the file) or "yesno"
+		return []
 
-			f.close()
+	def makeConfig(self, kind, value):
+		if kind == "text":
+			return ConfigText(default=value, fixed_size=False)
+		if kind == "number":
+			return ConfigNumber(default=int(value))
+		if kind == "minutes":
+			return ConfigNumber(default=int(value) // 60)
+		return ConfigYesNo(default=value != "no")
+
+	def valueText(self, kind, config):
+		if kind == "text":
+			return config.value.strip()
+		if kind == "number":
+			return str(config.value)
+		if kind == "minutes":
+			return str(config.value * 60)
+		return "yes" if config.value else "no"
+
+	def readSpecial(self, line):  # override for a line that is not a plain field, return True when handled
+		return False
+
+	def writeSpecial(self, line):  # override for a line that is not a plain field: the text to write instead, "" to drop it, None when not handled
+		return None
+
+	def readConfFile(self):
+		self.confList = []
+		if fileExists(self.confFile):
+			fields = self.fields()
+			with open(self.confFile) as f:
+				for line in f.readlines():
+					line = line.strip()
+					if self.readSpecial(line):
+						continue
+					for attribute, key, label, kind in fields:
+						if line.startswith(key):
+							config = NoSave(self.makeConfig(kind, line[len(key):]))
+							setattr(self, attribute, config)
+							self.confList.append(getConfigListEntry(label + ":", config))
+							break
+
+	def createSetup(self):  # Setup calls this again when a yes/no entry changes, so the file is only read once
+		self.list = self.confList
 		self["config"].list = self.list
 
-	def keySave(self):  # saveIna
-		if fileExists("/etc/inadyn.conf"):
-			inme = open("/etc/inadyn.conf", "r")
-			out = open("/etc/inadyn.conf.tmp", "w")
+	def keySave(self):
+		if not fileExists(self.confFile):
+			self.confMissing()
+			return
+		fields = self.fields()
+		with open(self.confFile) as inme, open(self.confFile + ".tmp", "w") as out:
+			self.startWrite()
 			for line in inme.readlines():
 				line = line.replace("\n", "")
-				if line.startswith("username "):
-					line = ("username " + self.ina_user.value.strip())
-				elif line.startswith("password "):
-					line = ("password " + self.ina_pass.value.strip())
-				elif line.startswith("alias "):
-					line = ("alias " + self.ina_alias.value.strip())
-				elif line.startswith("update_period_sec "):
-					strview = (self.ina_period.value * 60)
-					strview = str(strview)
-					line = ("update_period_sec " + strview)
-				elif line.startswith(("dyndns_system ", "#dyndns_system ")):
-					if self.ina_sysactive.value:
-						line = ("dyndns_system " + self.ina_system.value.strip())
-					else:
-						line = ("#dyndns_system " + self.ina_system.value.strip())
-				out.write((line + "\n"))
-			out.close()
-			inme.close()
-		else:
-			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Sorry your Inadyn config is missing"), MessageBox.TYPE_INFO)
-			return
-		if fileExists("/etc/inadyn.conf.tmp"):
-			rename("/etc/inadyn.conf.tmp", "/etc/inadyn.conf")
+				special = self.writeSpecial(line)
+				if special is not None:
+					if special:
+						out.write(special + "\n")
+					continue
+				for attribute, key, label, kind in fields:
+					if line.startswith(key):
+						line = key + self.valueText(kind, getattr(self, attribute))
+						break
+				out.write(line + "\n")
+			self.endWrite(out)
+		rename(self.confFile + ".tmp", self.confFile)
 		self.close()
+
+	def startWrite(self):
+		pass
+
+	def endWrite(self, out):
+		pass
+
+	def confMissing(self):
+		self.session.openWithCallback(lambda *args: self.close(), MessageBox, self.missingText(), MessageBox.TYPE_INFO)
+
+	def selectfolders(self):
+		self.session.openWithCallback(self.foldersSelected, self.selectionScreen, self.mediafolders)
+
+	def foldersSelected(self, folders=None):
+		if folders is not None:
+			self.mediafolders = folders
+
+
+class NetworkInadynSetup(ConfFileSetup):
+	confFile = "/etc/inadyn.conf"
+
+	def __init__(self, session):
+		ConfFileSetup.__init__(self, session, _("Inadyn Setup"))
+
+	def fields(self):
+		return [
+			("ina_user", "username ", _("Username"), "text"),
+			("ina_pass", "password ", _("Password"), "text"),
+			("ina_alias", "alias ", _("Alias"), "text"),
+			("ina_period", "update_period_sec ", _("Time update in minutes"), "minutes")
+		]
+
+	def missingText(self):
+		return _("Sorry your Inadyn config is missing")
+
+	def readSpecial(self, line):
+		if not line.startswith(("dyndns_system ", "#dyndns_system ")):
+			return False
+		active = not line.startswith("#")
+		system = line[14:] if active else line[15:]
+		systems = [(x, x) for x in ("dyndns@dyndns.org", "statdns@dyndns.org", "custom@dyndns.org", "default@no-ip.com")]
+		if system and (system, system) not in systems:  # keep a system that is not in the list
+			systems.append((system, system))
+		self.ina_sysactive = NoSave(ConfigYesNo(default=active))
+		self.confList.append(getConfigListEntry(_("Set system") + ":", self.ina_sysactive))
+		self.ina_system = NoSave(ConfigSelection(default=system or "dyndns@dyndns.org", choices=systems))
+		self.confList.append(getConfigListEntry(_("System") + ":", self.ina_system))
+		return True
+
+	def writeSpecial(self, line):
+		if not line.startswith(("dyndns_system ", "#dyndns_system ")):
+			return None
+		return ("" if self.ina_sysactive.value else "#") + "dyndns_system " + self.ina_system.value.strip()
 
 
 class NetworkInadynLog(LogBase):
@@ -2075,16 +2123,31 @@ class NetworkuShare(NetworkSetupService):
 			f.close()
 
 
-class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
+class NetworkuShareSetup(ConfFileSetup):
+	confFile = "/etc/ushare.conf"
+
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		self.skinName = ["NetworkuShareSetup", "Setup"]
-		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")}
-		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
-		self.setTitle(_("uShare Setup"))
-		self.mediafolders = self.readMediaFolders()  # written back by keySave, so read them even when the shares are not changed
-		self.updateList()
+		self.selectionScreen = uShareSelection
+		ConfFileSetup.__init__(self, session, _("uShare Setup"))
+
+	def fields(self):
+		return [
+			("ushare_user", "USHARE_NAME=", _("uShare name"), "text"),
+			("ushare_iface", "USHARE_IFACE=", _("Interface"), "text"),
+			("ushare_port", "USHARE_PORT=", _("uShare port"), "number"),
+			("ushare_telnetport", "USHARE_TELNET_PORT=", _("Telnet port"), "number"),
+			("ushare_web", "ENABLE_WEB=", _("Web interface"), "yesno"),
+			("ushare_telnet", "ENABLE_TELNET=", _("Telnet interface"), "yesno"),
+			("ushare_xbox", "ENABLE_XBOX=", _("XBox 360 support"), "yesno"),
+			("ushare_ps3", "ENABLE_DLNA=", _("DLNA support"), "yesno")
+		]
+
+	def missingText(self):
+		return _("Sorry your uShare config is missing")
+
+	def confMissing(self):
+		open("/tmp/uShare.log", "a").write(self.missingText() + "\n")
+		ConfFileSetup.confMissing(self)
 
 	def readMediaFolders(self):
 		if fileExists("/etc/ushare.conf"):
@@ -2094,123 +2157,8 @@ class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
 						return [x for x in line.strip()[11:].split(", ") if x]
 		return []
 
-	def updateList(self):
-		self.list = []
-		self.ushare_user = NoSave(ConfigText(default=BOXTYPE, fixed_size=False))
-		self.ushare_iface = NoSave(ConfigText(fixed_size=False))
-		self.ushare_port = NoSave(ConfigNumber())
-		self.ushare_telnetport = NoSave(ConfigNumber())
-		self.ushare_web = NoSave(ConfigYesNo(default=True))
-		self.ushare_telnet = NoSave(ConfigYesNo(default=True))
-		self.ushare_xbox = NoSave(ConfigYesNo(default=True))
-		self.ushare_ps3 = NoSave(ConfigYesNo(default=True))
-		# looks like dead code
-		# self.ushare_system = NoSave(ConfigSelection(default = "dyndns@dyndns.org", choices = [("dyndns@dyndns.org", "dyndns@dyndns.org"), ("statdns@dyndns.org", "statdns@dyndns.org"), ("custom@dyndns.org", "custom@dyndns.org")]))
-
-		if fileExists("/etc/ushare.conf"):
-			f = open("/etc/ushare.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("USHARE_NAME="):
-					line = line[12:]
-					self.ushare_user = NoSave(ConfigText(default=line, fixed_size=False))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("uShare name") + ":", self.ushare_user))
-				elif line.startswith("USHARE_IFACE="):
-					line = line[13:]
-					self.ushare_iface = NoSave(ConfigText(default=line, fixed_size=False))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Interface") + ":", self.ushare_iface))
-				elif line.startswith("USHARE_PORT="):
-					line = int(line[12:])
-					self.ushare_port = NoSave(ConfigNumber(default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("uShare port") + ":", self.ushare_port))
-				elif line.startswith("USHARE_TELNET_PORT="):
-					line = int(line[19:])
-					self.ushare_telnetport = NoSave(ConfigNumber(default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Telnet port") + ":", self.ushare_telnetport))
-				elif line.startswith("ENABLE_WEB="):
-					if line[11:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_web = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Web interface") + ":", self.ushare_web))
-				elif line.startswith("ENABLE_TELNET="):
-					if line[14:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_telnet = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Telnet interface") + ":", self.ushare_telnet))
-				elif line.startswith("ENABLE_XBOX="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_xbox = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("XBox 360 support") + ":", self.ushare_xbox))
-				elif line.startswith("ENABLE_DLNA="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_ps3 = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("DLNA support") + ":", self.ushare_ps3))
-			f.close()
-		self["config"].list = self.list
-
-	def keySave(self):
-		if fileExists("/etc/ushare.conf"):
-			inme = open("/etc/ushare.conf", "r")
-			out = open("/etc/ushare.conf.tmp", "w")
-			for line in inme.readlines():
-				line = line.replace("\n", "")
-				if line.startswith("USHARE_NAME="):
-					line = ("USHARE_NAME=" + self.ushare_user.value.strip())
-				elif line.startswith("USHARE_IFACE="):
-					line = ("USHARE_IFACE=" + self.ushare_iface.value.strip())
-				elif line.startswith("USHARE_PORT="):
-					line = ("USHARE_PORT=" + str(self.ushare_port.value))
-				elif line.startswith("USHARE_TELNET_PORT="):
-					line = ("USHARE_TELNET_PORT=" + str(self.ushare_telnetport.value))
-				elif line.startswith("USHARE_DIR="):
-					line = ("USHARE_DIR=" + ", ".join(self.mediafolders))
-				elif line.startswith("ENABLE_WEB="):
-					if not self.ushare_web.value:
-						line = "ENABLE_WEB=no"
-					else:
-						line = "ENABLE_WEB=yes"
-				elif line.startswith("ENABLE_TELNET="):
-					if not self.ushare_telnet.value:
-						line = "ENABLE_TELNET=no"
-					else:
-						line = "ENABLE_TELNET=yes"
-				elif line.startswith("ENABLE_XBOX="):
-					if not self.ushare_xbox.value:
-						line = "ENABLE_XBOX=no"
-					else:
-						line = "ENABLE_XBOX=yes"
-				elif line.startswith("ENABLE_DLNA="):
-					if not self.ushare_ps3.value:
-						line = "ENABLE_DLNA=no"
-					else:
-						line = "ENABLE_DLNA=yes"
-				out.write((line + "\n"))
-			out.close()
-			inme.close()
-		else:
-			open("/tmp/uShare.log", "a").write(_("Sorry your uShare config is missing") + "\n")
-			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Sorry your uShare config is missing"), MessageBox.TYPE_INFO)
-			return
-		if fileExists("/etc/ushare.conf.tmp"):
-			rename("/etc/ushare.conf.tmp", "/etc/ushare.conf")
-		self.close()
-
-	def selectfolders(self):
-		self.session.openWithCallback(self.foldersSelected, uShareSelection, self.mediafolders)
-
-	def foldersSelected(self, folders=None):
-		if folders is not None:
-			self.mediafolders = folders
+	def writeSpecial(self, line):
+		return "USHARE_DIR=" + ", ".join(self.mediafolders) if line.startswith("USHARE_DIR=") else None
 
 
 class uShareSelection(Screen):
@@ -2354,16 +2302,26 @@ class NetworkMiniDLNA(NetworkSetupService):
 			f.close()
 
 
-class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
+class NetworkMiniDLNASetup(ConfFileSetup):
+	confFile = "/etc/minidlna.conf"
+
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")}
-		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
-		self.setTitle(_("MiniDLNA Setup"))
-		self.skinName = ["NetworkMiniDLNASetup", "Setup"]
-		self.mediafolders = self.readMediaFolders()  # written back by keySave, so read them even when the shares are not changed
-		self.updateList()
+		self.selectionScreen = MiniDLNASelection
+		ConfFileSetup.__init__(self, session, _("MiniDLNA Setup"))
+
+	def fields(self):
+		return [
+			("minidlna_name", "friendly_name=", _("Name"), "text"),
+			("minidlna_iface", "network_interface=", _("Interface"), "text"),
+			("minidlna_port", "port=", _("Port"), "number"),
+			("minidlna_serialno", "serial=", _("Serial no"), "number"),
+			("minidlna_inotify", "inotify=", _("Inotify monitoring"), "yesno"),
+			("minidlna_tivo", "enable_tivo=", _("TiVo support"), "yesno"),
+			("minidlna_strictdlna", "strict_dlna=", _("Strict DLNA"), "yesno")
+		]
+
+	def missingText(self):
+		return _("Sorry your MiniDLNA config is missing")
 
 	def readMediaFolders(self):
 		folders = []
@@ -2374,116 +2332,21 @@ class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
 						folders += [x for x in line.strip()[10:].split(", ") if x]
 		return folders
 
-	def updateList(self):
-		self.list = []
-		self.minidlna_name = NoSave(ConfigText(default=BOXTYPE, fixed_size=False))
-		self.minidlna_iface = NoSave(ConfigText(fixed_size=False))
-		self.minidlna_port = NoSave(ConfigNumber())
-		self.minidlna_serialno = NoSave(ConfigNumber())
-		self.minidlna_inotify = NoSave(ConfigYesNo(default=True))
-		self.minidlna_tivo = NoSave(ConfigYesNo(default=True))
-		self.minidlna_strictdlna = NoSave(ConfigYesNo(default=True))
+	def startWrite(self):
+		self.mediaWritten = False
 
-		if fileExists("/etc/minidlna.conf"):
-			f = open("/etc/minidlna.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("friendly_name="):
-					line = line[14:]
-					self.minidlna_name = NoSave(ConfigText(default=line, fixed_size=False))
-					self.list.append(getConfigListEntry(_("Name") + ":", self.minidlna_name))
-				elif line.startswith("network_interface="):
-					line = line[18:]
-					self.minidlna_iface = NoSave(ConfigText(default=line, fixed_size=False))
-					self.list.append(getConfigListEntry(_("Interface") + ":", self.minidlna_iface))
-				elif line.startswith("port="):
-					line = int(line[5:])
-					self.minidlna_port = NoSave(ConfigNumber(default=line))
-					self.list.append(getConfigListEntry(_("Port") + ":", self.minidlna_port))
-				elif line.startswith("serial="):
-					line = int(line[7:])
-					self.minidlna_serialno = NoSave(ConfigNumber(default=line))
-					self.list.append(getConfigListEntry(_("Serial no") + ":", self.minidlna_serialno))
-				elif line.startswith("inotify="):
-					if line[8:] == "no":
-						default = False
-					else:
-						default = True
-					self.minidlna_inotify = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Inotify monitoring") + ":", self.minidlna_inotify))
-				elif line.startswith("enable_tivo="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.minidlna_tivo = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("TiVo support") + ":", self.minidlna_tivo))
-				elif line.startswith("strict_dlna="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.minidlna_strictdlna = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Strict DLNA") + ":", self.minidlna_strictdlna))
-			f.close()
-		self["config"].list = self.list
+	def writeSpecial(self, line):
+		if not line.startswith("media_dir="):
+			return None
+		if self.mediaWritten:  # minidlna takes one folder per media_dir line, all are written in place of the first one
+			return ""
+		self.mediaWritten = True
+		return "\n".join("media_dir=" + x for x in self.mediafolders)
 
-	def keySave(self):
-		if fileExists("/etc/minidlna.conf"):
-			inme = open("/etc/minidlna.conf", "r")
-			out = open("/etc/minidlna.conf.tmp", "w")
-			mediaWritten = False
-			for line in inme.readlines():
-				line = line.replace("\n", "")
-				if line.startswith("friendly_name="):
-					line = ("friendly_name=" + self.minidlna_name.value.strip())
-				elif line.startswith("network_interface="):
-					line = ("network_interface=" + self.minidlna_iface.value.strip())
-				elif line.startswith("port="):
-					line = ("port=" + str(self.minidlna_port.value))
-				elif line.startswith("serial="):
-					line = ("serial=" + str(self.minidlna_serialno.value))
-				elif line.startswith("media_dir="):  # minidlna takes one folder per media_dir line, all are written in place of the first one
-					if mediaWritten:
-						continue
-					mediaWritten = True
-					if not self.mediafolders:
-						continue
-					line = "\n".join("media_dir=" + x for x in self.mediafolders)
-				elif line.startswith("inotify="):
-					if not self.minidlna_inotify.value:
-						line = "inotify=no"
-					else:
-						line = "inotify=yes"
-				elif line.startswith("enable_tivo="):
-					if not self.minidlna_tivo.value:
-						line = "enable_tivo=no"
-					else:
-						line = "enable_tivo=yes"
-				elif line.startswith("strict_dlna="):
-					if not self.minidlna_strictdlna.value:
-						line = "strict_dlna=no"
-					else:
-						line = "strict_dlna=yes"
-				out.write((line + "\n"))
-			if not mediaWritten:
-				for folder in self.mediafolders:
-					out.write("media_dir=" + folder + "\n")
-			out.close()
-			inme.close()
-		else:
-			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Sorry your MiniDLNA config is missing"), MessageBox.TYPE_INFO)
-			return
-		if fileExists("/etc/minidlna.conf.tmp"):
-			rename("/etc/minidlna.conf.tmp", "/etc/minidlna.conf")
-		self.close()
-
-	def selectfolders(self):
-		self.session.openWithCallback(self.foldersSelected, MiniDLNASelection, self.mediafolders)
-
-	def foldersSelected(self, folders=None):
-		if folders is not None:
-			self.mediafolders = folders
+	def endWrite(self, out):
+		if not self.mediaWritten:
+			for folder in self.mediafolders:
+				out.write("media_dir=" + folder + "\n")
 
 
 class MiniDLNASelection(uShareSelection):
