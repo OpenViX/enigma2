@@ -11,6 +11,7 @@ from Tools.BoundFunction import boundFunction
 from .BackupManager import BackupManagerautostart
 from .ImageManager import ImageManagerautostart
 from .IPKInstaller import IpkgInstaller
+from .ScriptRunner import VIXScriptRunner  # also defines config.scriptrunner, which Plugins() reads
 from .SoftcamManager import SoftcamAutostart
 from .SwapManager import SwapAutostart
 
@@ -162,7 +163,6 @@ def MountManagerMenu(session, **kwargs):
 
 
 def ScriptRunner(session):
-	from .ScriptRunner import VIXScriptRunner
 	return VIXScriptRunner(session)
 
 
