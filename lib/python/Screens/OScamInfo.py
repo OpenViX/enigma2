@@ -19,8 +19,8 @@ import skin
 from Tools.LoadPixmap import LoadPixmap
 from Tools.Directories import SCOPE_CURRENT_SKIN, resolveFilename, fileExists
 
-# required methods: Request, urlopen, URLError, HTTPHandler, HTTPPasswordMgrWithDefaultRealm, HTTPDigestAuthHandler, build_opener, install_opener
-from urllib.request import urlopen, Request, HTTPHandler, HTTPPasswordMgrWithDefaultRealm, HTTPDigestAuthHandler, build_opener, install_opener
+from ssl import _create_unverified_context
+from urllib.request import Request, HTTPHandler, HTTPSHandler, HTTPPasswordMgrWithDefaultRealm, HTTPDigestAuthHandler, build_opener
 from urllib.error import URLError
 import urllib.parse
 
@@ -185,7 +185,7 @@ class OscamInfo:
 			# print("[OscamInfo][openWebIF]2 self.ip self.port  self.username self.password", self.ip, "   ", self.port, "   ", self.username, "   ",  self.password)
 		if self.port.startswith('+'):
 			self.proto = "https"
-			self.port.replace("+", "")
+			self.port = self.port[1:]
 			# print("[OscamInfo][openWebIF] NAMEBIN=%s, CAM=%s" % (NAMEBIN, NAMEBIN))
 		if part is None:
 			self.url = "%s://%s:%s/%sapi.html?part=status" % (self.proto, self.ip, self.port, NAMEBIN)
@@ -196,17 +196,18 @@ class OscamInfo:
 			self.url = "%s://%s:%s/%sapi.html?part=%s&label=%s" % (self.proto, self.ip, self.port, NAMEBIN, part, urllib.parse.quote_plus(reader))
 		# print("[OscamInfo][openWebIF] NAMEBIN=%s, NAMEBIN=%s url=%s" % (NAMEBIN, NAMEBIN, self.url))
 		# print("[OscamInfo][openWebIF] self.url=%s" % self.url)
-		opener = build_opener(HTTPHandler)
-		if not self.username == "":
+		handlers = [HTTPHandler()]
+		if self.proto == "https":  # the webif certificate is normally self-signed
+			handlers.append(HTTPSHandler(context=_create_unverified_context()))
+		if self.username:
 			pwman = HTTPPasswordMgrWithDefaultRealm()
 			pwman.add_password(None, self.url, self.username, self.password)
-			handlers = HTTPDigestAuthHandler(pwman)
-			opener = build_opener(HTTPHandler, handlers)
-			install_opener(opener)
+			handlers.append(HTTPDigestAuthHandler(pwman))
+		opener = build_opener(*handlers)  # local opener: install_opener() would change urlopen() for all of enigma2
 		request = Request(self.url)
 		err = False
 		try:
-			data = urlopen(request).read()
+			data = opener.open(request, timeout=10).read()
 			# print("[OscamInfo][openWebIF] data=", data)
 		except URLError as e:
 			print("[OscamInfo][openWebIF] error: %s" % e)
@@ -214,6 +215,9 @@ class OscamInfo:
 				err = str(e.reason)
 			elif hasattr(e, "code"):
 				err = str(e.code)
+		except OSError as e:  # e.g. timeout, connection reset
+			print("[OscamInfo][openWebIF] error: %s" % e)
+			err = str(e)
 		if err is not False:
 			print("[OscamInfo][openWebIF] error: %s" % err)
 			return False, err
