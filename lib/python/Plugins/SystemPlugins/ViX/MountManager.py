@@ -28,6 +28,8 @@ blacklistedDisks = [
 	259  	# MMC block devices (/dev/mmcblk0=0, /dev/mmcblk0p1=1, /dev/mmcblk1=8)
 ]
 
+hddConsole = Console()  # not owned by the panel, so "Use as HDD" is not killed when the panel closes
+
 
 def readFile(filename):
 	try:
@@ -258,10 +260,14 @@ class VIXDevicesPanel(Screen):
 			"blue": self.mount,
 			"menu": self.close
 		})
-		self.Console = Console()
 		self.activityTimer = eTimer()
 		self.activityTimer.timeout.get().append(self.findPartitions)
+		self.onClose.append(self.panelClosed)
 		self.setTimer()
+
+	def panelClosed(self):  # let a running "Use as HDD" finish, but do not report back to the closed panel
+		for item in hddConsole.appContainers.values():
+			item.callback = None
 
 	def selectionChanged(self):
 		sel = self["list"].getCurrent()  # partitionInfo = (name, description, png, partition, mediamount)
@@ -317,7 +323,7 @@ class VIXDevicesPanel(Screen):
 		if sel and sel[4] != "/":
 			device = "/dev/" + sel[3]
 			if sel[4] != "/media/hdd":
-				self.Console.ePopen("/sbin/blkid | grep '^%s:'" % device, self.addFstab, [device])
+				hddConsole.ePopen("/sbin/blkid | grep '^%s:'" % device, self.addFstab, [device])
 			else:
 				self.session.open(MessageBox, _("This device is already mounted as HDD."), MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 
@@ -345,7 +351,7 @@ class VIXDevicesPanel(Screen):
 			with open("/etc/fstab", "a") as fd:
 				line = self.device_uuid + "\t/media/hdd\tauto\tdefaults\t0 0\n"
 				fd.write(line)
-			self.Console.ePopen("umount %s; umount /media/hdd; mount -a" % self.device, self.setTimer)
+			hddConsole.ePopen("umount %s; umount /media/hdd; mount -a" % self.device, self.setTimer)
 
 
 class DeviceMountSetup(ConfigListScreen, Screen):
