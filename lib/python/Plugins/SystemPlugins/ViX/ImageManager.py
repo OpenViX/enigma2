@@ -440,16 +440,19 @@ class VIXImageManager(Screen):
 		else:
 			mediaList = [config.imagemanager.backuplocation.value]
 		for media in mediaList:
-			try:  # /media/autofs/xxx will crash listdir if "xxx" is inactive (e.g. dropped network link). os.access reports True for "xxx" so it seems we are forced to try/except here.
+			try:  # /media/autofs/xxx will crash listdir if "xxx" is inactive (e.g. dropped network link), not always with FileNotFoundError (e.g. a timeout). os.access reports True for "xxx" so it seems we are forced to try/except here.
 				medialist = listdir(media)
-			except FileNotFoundError:
+			except OSError:
 				continue
 			files += [path.join(media, x) for x in medialist if path.splitext(x)[1] == ".zip" and checkMachineNameInFilename(x)]
 			for folder in ["imagebackups", "downloaded_images", "images"]:
 				if folder in medialist:
 					media2 = path.join(media, folder)
 					if path.isdir(media2) and not path.islink(media2) and not path.ismount(media2):
-						files += [path.join(media2, x) for x in listdir(media2) if path.splitext(x)[1] == ".zip" and checkMachineNameInFilename(x)]
+						try:
+							files += [path.join(media2, x) for x in listdir(media2) if path.splitext(x)[1] == ".zip" and checkMachineNameInFilename(x)]
+						except OSError:  # as above, e.g. the share dropped since it was listed
+							pass
 		return sorted(files)
 
 	def doSettingsBackup(self):
