@@ -58,10 +58,11 @@ class PiconLocator:
 			try:
 				path = join(normpath(mountpoint), piconDirectory)
 				if isdir(path) and path not in self.searchPaths:
-					if any(entry.name.endswith((".png", ".svg")) for entry in scandir(path)):
-						print("[PiconLocator] adding path:", path)
-						self.searchPaths.append(path)
-						invalidateListPicons()
+					with scandir(path) as entries:
+						if any(entry.name.endswith((".png", ".svg")) for entry in entries):
+							print("[PiconLocator] adding path:", path)
+							self.searchPaths.append(path)
+							invalidateListPicons()
 			except Exception as err:
 				print("[PiconLocator] Error adding mount point", err)
 
