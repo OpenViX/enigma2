@@ -346,7 +346,7 @@ def createTimer(xml):
 		}[afterevent]  # noqa: E123
 	autosleepinstandbyonly = str(xml.get("autosleepinstandbyonly") or "no")
 	autosleepdelay = str(xml.get("autosleepdelay") or "0")
-	autosleeprepeat = str(xml.get("autosleeprepeat") or "once")
+	autosleeprepeat = str(xml.get("autosleeprepeat") or "once") if timertype in (TIMERTYPE.AUTOSTANDBY, TIMERTYPE.AUTODEEPSTANDBY) else "once"  # other types can keep it from before they were changed from an auto type
 
 	entry = PowerTimerEntry(begin, end, disabled, afterevent, timertype)
 	entry.autosleepinstandbyonly = autosleepinstandbyonly
@@ -440,7 +440,7 @@ class PowerTimer(Timer):
 		loaded = set()
 		for timer in root.findall("timer"):
 			key = dict(timer.attrib)
-			if key.get("autosleeprepeat") == "repeated":  # begin and end are set again when a repeating auto sleep timer starts
+			if key.get("autosleeprepeat") == "repeated" and key.get("timertype") in ("autostandby", "autodeepstandby"):  # begin and end are set again when a repeating auto sleep timer starts
 				key.pop("begin", None)
 				key.pop("end", None)
 			key = tuple(sorted(key.items()))
