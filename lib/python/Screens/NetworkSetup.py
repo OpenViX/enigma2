@@ -39,6 +39,8 @@ if isPluginInstalled("WirelessLan"):
 	from Plugins.SystemPlugins.WirelessLan.Wlan import brcmWLConfig, iStatus, wpaSupplicant
 	from Plugins.SystemPlugins.WirelessLan.plugin import WlanScan, WlanStatus
 
+opkgConsole = Console(binary=True)  # not owned by a screen, so opkg is not killed when the screen closes
+
 
 class LogBase(TextBox):
 	def __init__(self, session, filename, label="infotext"):
@@ -119,14 +121,22 @@ class NSCommon:
 
 	# The "Please wait" message stays until opkg has finished, unless it is closed with OK or exit. The result
 	# is only handled once the message has closed, as a screen closes later than close() is called: a screen
-	# opened or closed before that would act on the message instead.
+	# opened or closed before that would act on the message instead. If the screen is closed while opkg is
+	# still running, opkg is left to finish but the result is not handled.
 	def runOpkg(self, callback, title, command):
 		self.opkgResult = None
 		self.message = self.session.openWithCallback(self.messageClosed, MessageBox, _("Please wait..."), MessageBox.TYPE_INFO)
 		self.message.setTitle(title)
-		self.ConsoleB.ePopen(command, self.opkgFinished, callback)
+		if self.opkgScreenClosed not in self.onClose:
+			self.onClose.append(self.opkgScreenClosed)
+		self.opkgProcess = opkgConsole.ePopen(command, self.opkgFinished, callback)
+
+	def opkgScreenClosed(self):
+		if self.opkgProcess:
+			self.opkgProcess.callback = None
 
 	def opkgFinished(self, result, retval, callback):
+		self.opkgProcess = None
 		if self.message is not None:
 			self.opkgResult = (callback, result, retval)
 			self.message.close()
