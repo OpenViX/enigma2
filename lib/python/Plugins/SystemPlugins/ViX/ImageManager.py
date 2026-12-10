@@ -237,6 +237,8 @@ class VIXImageManager(Screen):
 		else:
 			self["key_green"].hide()
 		self.activityTimer.startLongTimer(5)
+		if self.mountAvailable:  # the free space changes without the list of images changing, e.g. while a backup is written
+			self.showDevice()
 		if self.BackupDirectory != " ":
 			files = self.findImageFiles()
 			if files != self.imageFiles:  # display any new images that may have been sent too the box since the list was built
@@ -284,6 +286,16 @@ class VIXImageManager(Screen):
 	def JobViewCB(self, in_background):
 		Components.Task.job_manager.in_background = in_background
 
+	def showDevice(self):  # returns False when the backup device cannot be read
+		try:
+			s = statvfs(config.imagemanager.backuplocation.value)
+		except OSError as err:  # e.g. a dead network mount or a pulled USB device
+			print(f"[ImageManager][showDevice] statvfs failed: {err}")
+			self["lab1"].setText(_("Device: ") + config.imagemanager.backuplocation.value + "\n" + _("Unable to read from the backup device. Please check that it is accessible."))
+			return False
+		self["lab1"].setText(_("Device: ") + path.normpath(config.imagemanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select an image to flash."))
+		return True
+
 	def populate_List(self):
 		self["mainactions"].setEnabled(False)
 		self.mountAvailable = False
@@ -294,13 +306,8 @@ class VIXImageManager(Screen):
 		if not config.imagemanager.backuplocation.choices.choices:  # the location is always one of the choices, unless there are none
 			self["lab1"].setText(_("Device: None available") + "\n" + _("Press 'Menu' to select a storage device"))
 		else:
-			try:
-				s = statvfs(config.imagemanager.backuplocation.value)
-			except OSError as err:  # e.g. a dead network mount or a pulled USB device
-				print(f"[ImageManager][populate_List] statvfs failed: {err}")
-				self["lab1"].setText(_("Device: ") + config.imagemanager.backuplocation.value + "\n" + _("Unable to read from the backup device. Please check that it is accessible."))
+			if not self.showDevice():
 				return
-			self["lab1"].setText(_("Device: ") + path.normpath(config.imagemanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select an image to flash."))
 			self.BackupDirectory = path.join(config.imagemanager.backuplocation.value, "imagebackups", "")
 			try:
 				if not path.exists(self.BackupDirectory):
