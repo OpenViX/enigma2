@@ -112,7 +112,18 @@ int eSlider::event(int event, void *data, void *data2)
 			} 
 			painter.setRadius(cornerRadius, getCornerRadiusEdges());
 
-			if (drawborder)
+			if (drawborder && cornerRadius && isTransparent() && !m_have_background_color && !m_background_gradient_set)
+			{
+				// transparent with a border but without a background: draw the frame only,
+				// a filled one would hide the sliders stacked beneath it
+				const gRGB borderColor = m_have_border_color ? m_border_color : style->getColor(eWindowStyle::styleLabel);
+				painter.setRadius(std::min(cornerRadius, std::min(s.width(), s.height()) / 2), getCornerRadiusEdges());
+				painter.setBorder(borderColor, m_border_width);
+				painter.setBackgroundColor(gRGB(0, 0, 0, 0xFF)); // fully transparent interior
+				painter.drawRectangle(eRect(ePoint(0, 0), s));
+				drawborder = false;
+			}
+			else if (drawborder)
 			{
 				if (m_have_border_color)
 					painter.setBackgroundColor(m_border_color);
