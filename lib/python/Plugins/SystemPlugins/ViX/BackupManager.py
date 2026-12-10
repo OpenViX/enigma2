@@ -303,6 +303,8 @@ class VIXBackupManager(Screen):
 		self.activityTimer.startLongTimer(5)
 		if self.backupFilesChanged():
 			self.populate_List()
+		elif self.backupFiles is not None:  # the free space changes without the list of files changing, e.g. while a backup is written
+			self.showDevice()
 
 	def backupFilesChanged(self):  # files added or removed, e.g. by a finished backup or by FTP
 		if self.BackupDirectory == " ":  # no backup location yet
@@ -340,8 +342,7 @@ class VIXBackupManager(Screen):
 		if not config.backupmanager.backuplocation.choices.choices:  # the location is always one of the choices, unless there are none
 			self["lab1"].setText(_("Device: Press 'Menu' to select a storage device - none available"))
 		else:
-			s = statvfs(config.backupmanager.backuplocation.value)
-			self["lab1"].setText(_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select a backup to restore:"))
+			self.showDevice()
 			self.BackupDirectory = path.join(config.backupmanager.backuplocation.value, "backup", "")
 			try:
 				if not path.exists(self.BackupDirectory):
@@ -368,6 +369,10 @@ class VIXBackupManager(Screen):
 				self["lab1"].setText(
 					_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + "\n" +
 					_("Unable to read from the backup device. Please check that it is accessible and contains valid backups."))
+
+	def showDevice(self):
+		s = statvfs(config.backupmanager.backuplocation.value)
+		self["lab1"].setText(_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select a backup to restore:"))
 
 	def createSetup(self):
 		self.session.openWithCallback(self.setupDone, VIXBackupManagerMenu, 'vixbackupmanager', 'SystemPlugins/ViX')
