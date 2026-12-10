@@ -438,7 +438,17 @@ class PowerTimer(Timer):
 
 		# put out a message when at least one timer overlaps
 		checkit = True
+		loaded = set()
 		for timer in root.findall("timer"):
+			key = dict(timer.attrib)
+			if key.get("autosleeprepeat") == "repeated":  # begin and end are set again when a repeating auto sleep timer starts
+				key.pop("begin", None)
+				key.pop("end", None)
+			key = tuple(sorted(key.items()))
+			if key in loaded:
+				print("[PowerTimer] skipping duplicate timer", key)
+				continue
+			loaded.add(key)
 			newTimer = createTimer(timer)
 			if (self.record(newTimer, True, dosave=False) is not None) and (checkit is True):
 				from Tools.Notifications import AddPopup
