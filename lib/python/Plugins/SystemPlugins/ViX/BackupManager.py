@@ -541,6 +541,8 @@ class VIXBackupManager(Screen):
 			self.Stage1Completed = True
 			eDVBDB.getInstance().reloadServicelist()
 			eDVBDB.getInstance().reloadBouquets()
+			self.session.nav.PowerTimer.timer_list = []  # replace the power timers with the restored ones instead of adding them a second time
+			self.session.nav.PowerTimer.processed_timers = []
 			self.session.nav.PowerTimer.loadTimer()
 			self.session.nav.RecordTimer.loadTimer(justLoad=True)  # Don't check RecordTimers for conflicts. On a restore we may not have the correct tuner configuration (and no USB tuners)...
 			configfile.load()
