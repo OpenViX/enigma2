@@ -318,10 +318,10 @@ class VIXBackupManager(Screen):
 	def getJobName(self, job):
 		return "%s: %s (%d%%)" % (job.getStatustext(), job.name, int(100 * job.progress / float(job.end)))
 
-	def showJobView(self, job):
+	def showJobView(self, job, backgroundable=True):
 		from Screens.TaskView import JobView
 		Components.Task.job_manager.in_background = False
-		self.session.openWithCallback(self.JobViewCB, JobView, job, cancelable=False, afterEventChangeable=False, afterEvent="close")
+		self.session.openWithCallback(self.JobViewCB, JobView, job, cancelable=False, backgroundable=backgroundable, afterEventChangeable=False, afterEvent="close")
 
 	def JobViewCB(self, in_background):
 		Components.Task.job_manager.in_background = in_background
@@ -457,7 +457,7 @@ class VIXBackupManager(Screen):
 			self["key_green"].show()
 			for job in Components.Task.job_manager.getPendingJobs():
 				if job.name.startswith(_("Backup manager")):
-					self.showJobView(job)
+					self.showJobView(job, backgroundable=False)  # the restore runs in this screen, so it must stay open until the restore has finished
 					break
 
 	def createRestoreJob(self):
