@@ -359,7 +359,7 @@ def createTimer(xml):
 	# Also, ensure that the timer repeated is cleared if we have an autosleeprepeat
 	#
 	if entry.autosleeprepeat == "repeated":
-		begin = end = time() + 30
+		entry.begin = entry.end = int(time()) + 30
 		entry.repeated = 0
 	else:
 		entry.repeated = int(repeated)
