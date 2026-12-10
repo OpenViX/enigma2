@@ -365,7 +365,7 @@ class UpdatePlugin(Screen, ProtectedScreen):
 				message = _("Do you want to update your %s %s?") % (DISPLAYBRAND, MACHINENAME) + packagesMsg
 			choices = [self.options["showlist"], self.options["cold"]]
 			if not self.SettingsBackupDone and not config.softwareupdate.autosettingsbackup.value and hasattr(config, "backupmanager") and config.backupmanager.backuplocation.value:
-				choices.append(self.options["imagebackup"])
+				choices.append(self.options["backup"])
 				message += "\n" + _("Making a settings backup before updating is highly recommended.")
 			if not self.ImageBackupDone and not config.softwareupdate.autoimagebackup.value and hasattr(config, "imagemanager") and config.imagemanager.backuplocation.value:
 				choices.append(self.options["imagebackup"])
