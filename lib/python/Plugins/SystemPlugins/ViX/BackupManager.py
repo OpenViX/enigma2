@@ -544,6 +544,7 @@ class VIXBackupManager(Screen):
 			self.session.nav.PowerTimer.timer_list = []  # replace the power timers with the restored ones instead of adding them a second time
 			self.session.nav.PowerTimer.processed_timers = []
 			self.session.nav.PowerTimer.loadTimer()
+			self.session.nav.RecordTimer.processed_timers = []  # finished and disabled timers are not checked for duplicates when loading
 			self.session.nav.RecordTimer.loadTimer(justLoad=True)  # Don't check RecordTimers for conflicts. On a restore we may not have the correct tuner configuration (and no USB tuners)...
 			configfile.load()
 		else:
