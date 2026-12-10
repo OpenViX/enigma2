@@ -446,13 +446,14 @@ class VIXBackupManager(Screen):
 
 	def keyRestore(self):
 		self.sel = self["list"].getCurrent()
-		if not self.BackupRunning:
-			if self.sel:
-				self.session.openWithCallback(self.doRestore, MessageBox, _("Are you sure you want to restore this backup:\n ") + self.sel, MessageBox.TYPE_YESNO, title=_("Restore Confirmation"))
-			else:
-				self.session.open(MessageBox, _("There is no backup to restore."), MessageBox.TYPE_INFO, timeout=10)
-		else:
+		if self.BackupRunning:
 			self.session.open(MessageBox, _("Backup in progress,\nPlease wait for it to finish, before trying again."), MessageBox.TYPE_INFO, timeout=10)
+		elif Components.Task.job_manager.getPendingJobs():  # the restore would wait for that job with its job view open
+			self.session.open(MessageBox, _("Another job is running,\nPlease wait for it to finish, before trying again."), MessageBox.TYPE_INFO, timeout=10)
+		elif self.sel:
+			self.session.openWithCallback(self.doRestore, MessageBox, _("Are you sure you want to restore this backup:\n ") + self.sel, MessageBox.TYPE_YESNO, title=_("Restore Confirmation"))
+		else:
+			self.session.open(MessageBox, _("There is no backup to restore."), MessageBox.TYPE_INFO, timeout=10)
 
 	def doRestore(self, answer):
 		if answer is True:
