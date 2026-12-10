@@ -1075,7 +1075,7 @@ class RecordTimer(Timer):
 			self.cleanupDisabled()
 
 		# Remove old log entries as set in config
-		self.cleanupLogs(config.recording.keep_timers.value, config.recording.keep_finished_timer_logs.value, False)
+		self.cleanupLogs(config.recording.keep_timers.value, config.recording.keep_finished_timer_logs.value)
 
 		self.stateChanged(w)
 		if dosave:

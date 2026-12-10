@@ -197,19 +197,22 @@ class Timer:
 # We check all entries each time any one changes, so we can prune the old ones.
 # Used by PowerTimer and RecordTimer
 #
-	def cleanupLogs(self, days, finishedLogDays=None, IsAutosleepRepeat=False):
+	def cleanupLogs(self, days, finishedLogDays=None):
+		def isRepeating(entry):
+			# Repeating timers get, e.g., repeated="127" (day of week bitmap)
+			# PowerTimer autosleeprepeat timers have repeated = 0 and autosleeprepeat = "repeated"
+			return entry.repeated or getattr(entry, "autosleeprepeat", None) == "repeated"
+
 		now = time()
 		keepThreshold = now - days * 86400 if days else 0
 		keepFinishedLogThreshold = now - finishedLogDays * 86400 if finishedLogDays else 0
 		for entry in self.timer_list:
 			# Handle repeat entries, which never end
-			# Repeating timers get, e.g., repeated="127" (day of week bitmap)
-			# PowerTimer autosleeprepeat just have that set to "repeated"
-			if (entry.repeated or IsAutosleepRepeat):
+			if isRepeating(entry):
 				entry.log_entries = [log_entry for log_entry in entry.log_entries if log_entry[0] > keepThreshold]
 
-		# keep disabled repeating timers whatever their end; a repeating auto sleep PowerTimer has repeated = 0 and autosleeprepeat = "repeated"
-		self.processed_timers = [entry for entry in self.processed_timers if (entry.disabled and (entry.repeated or getattr(entry, "autosleeprepeat", None) == "repeated")) or (entry.end and (entry.end > keepThreshold))]
+		# keep disabled repeating timers whatever their end
+		self.processed_timers = [entry for entry in self.processed_timers if (entry.disabled and isRepeating(entry)) or (entry.end and (entry.end > keepThreshold))]
 		for entry in self.processed_timers:
 			if entry.end < keepFinishedLogThreshold and len(entry.log_entries) > 0:
 				# Clear logs on finished timers

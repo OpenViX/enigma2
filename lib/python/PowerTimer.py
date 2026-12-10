@@ -423,8 +423,7 @@ class PowerTimer(Timer):
 				insort(self.processed_timers, w)
 
 		# Remove old timers as set in config (from RecordTimer settings...)
-		# Pass in whether this is an AutosleepRepeat timer.
-		self.cleanupLogs(config.recording.keep_timers.value, config.recording.keep_finished_timer_logs.value, (str(w.autosleeprepeat) == "repeated"))
+		self.cleanupLogs(config.recording.keep_timers.value, config.recording.keep_finished_timer_logs.value)
 		self.stateChanged(w)
 		if dosave:
 			self.saveTimer()
