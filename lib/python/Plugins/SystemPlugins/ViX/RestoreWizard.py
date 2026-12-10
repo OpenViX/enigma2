@@ -38,30 +38,19 @@ class RestoreWizard(WizardLanguage, Rc):
 		return _(text).replace("%s %s", "%s %s" % (DISPLAYBRAND, MACHINENAME))
 
 	def listDevices(self):
-		devmounts = []
-		list = []
-		files = []
-		mtimes = []
 		defaultprefix = SystemInfo["distro"][4:]
-
-		for dir in ["/media/%s/backup" % media for media in listdir("/media/") if path.isdir(path.join("/media/", media))]:  # noqa: F821
-			devmounts.append(dir)
-		if len(devmounts):
-			for devpath in devmounts:
-				if path.exists(devpath):
-					try:
-						files = listdir(devpath)
-					except:
-						files = []
-				else:
-					files = []
-				if len(files):
-					for file in files:
-						if file.endswith(".tar.gz") and ("vix" in file.lower() or file.startswith(defaultprefix)):
-							mtimes.append((path.join(devpath, file), stat(path.join(devpath, file)).st_mtime))  # (filname, mtime)
-		for file in [x[0] for x in sorted(mtimes, key=lambda x: x[1], reverse=True)]:  # sort by mtime
-			list.append((file, file))
-		return list
+		mtimes = []
+		for media in listdir("/media/"):
+			devpath = path.join("/media/", media, "backup")
+			if path.isdir(devpath):
+				try:
+					files = listdir(devpath)
+				except OSError:
+					continue
+				for file in files:
+					if file.endswith(".tar.gz") and ("vix" in file.lower() or file.startswith(defaultprefix)):
+						mtimes.append((path.join(devpath, file), stat(path.join(devpath, file)).st_mtime))  # (filename, mtime)
+		return [(file, file) for file, mtime in sorted(mtimes, key=lambda x: x[1], reverse=True)]  # sort by mtime
 
 	def settingsdeviceSelectionMade(self, index):
 		self.selectedAction = index
