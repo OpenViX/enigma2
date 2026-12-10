@@ -208,7 +208,8 @@ class Timer:
 			if (entry.repeated or IsAutosleepRepeat):
 				entry.log_entries = [log_entry for log_entry in entry.log_entries if log_entry[0] > keepThreshold]
 
-		self.processed_timers = [entry for entry in self.processed_timers if (entry.disabled and entry.repeated) or (entry.end and (entry.end > keepThreshold))]
+		# keep disabled repeating timers whatever their end; a repeating auto sleep PowerTimer has repeated = 0 and autosleeprepeat = "repeated"
+		self.processed_timers = [entry for entry in self.processed_timers if (entry.disabled and (entry.repeated or getattr(entry, "autosleeprepeat", None) == "repeated")) or (entry.end and (entry.end > keepThreshold))]
 		for entry in self.processed_timers:
 			if entry.end < keepFinishedLogThreshold and len(entry.log_entries) > 0:
 				# Clear logs on finished timers
