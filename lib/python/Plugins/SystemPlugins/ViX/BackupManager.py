@@ -371,7 +371,12 @@ class VIXBackupManager(Screen):
 					_("Unable to read from the backup device. Please check that it is accessible and contains valid backups."))
 
 	def showDevice(self):
-		s = statvfs(config.backupmanager.backuplocation.value)
+		try:
+			s = statvfs(config.backupmanager.backuplocation.value)
+		except OSError as err:  # e.g. a dead network mount or a pulled USB device
+			print("[BackupManager] showDevice:", err)
+			self["lab1"].setText(_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + "\n" + _("Unable to read from the backup device. Please check that it is accessible and contains valid backups."))
+			return
 		self["lab1"].setText(_("Device: ") + path.normpath(config.backupmanager.backuplocation.value) + " - " + _("Free space:") + " " + bytesToHumanReadable(s.f_bsize * s.f_bavail) + "\n" + _("Select a backup to restore:"))
 
 	def createSetup(self):
