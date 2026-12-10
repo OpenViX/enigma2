@@ -787,8 +787,64 @@ void gPixmap::drawRectangleNew(const gRegion& region, const eRect& area, const g
 }
 
 
-void gPixmap::drawRectangle(const gRegion& region, const eRect& area, const gRGB& backgroundColor, const gRGB& borderColor, int borderWidth, const std::vector<gRGB>& gradientColors, uint8_t direction,
+/* the pixel format of the 16 bit surfaces, as written by fill(): BGR565, byte swapped on little endian */
+static inline uint16_t argbToPixel16(uint32_t argb) {
+	uint16_t pixel = ((argb & 0xFF) >> 3) << 11 | ((argb & 0xFF00) >> 10) << 5 | (argb & 0xFF0000) >> 19;
+#if BYTE_ORDER == LITTLE_ENDIAN
+	pixel = bswap_16(pixel);
+#endif
+	return pixel;
+}
+
+static inline uint32_t pixel16ToArgb(uint16_t pixel) {
+#if BYTE_ORDER == LITTLE_ENDIAN
+	pixel = bswap_16(pixel);
+#endif
+	const uint32_t b = (pixel >> 11) & 0x1F;
+	const uint32_t g = (pixel >> 5) & 0x3F;
+	const uint32_t r = pixel & 0x1F;
+	return 0xFF000000 | ((r << 3) | (r >> 2)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((b << 3) | (b >> 2));
+}
+
+void gPixmap::drawRectangle(const gRegion& region, const eRect& area,const gRGB& backgroundColor, const gRGB& borderColor, int borderWidth, const std::vector<gRGB>& gradientColors, uint8_t direction,
 							int radius, uint8_t edges, bool alphablend, int gradientFullSize, bool useNew) {
+	if (surface->bpp == 16) {
+		/* the drawing below only handles 32 bit pixels, so on a 16 bit surface (LCD)
+		   let it draw into a 32 bit copy of the target pixels and write the result back */
+		if (area.empty())
+			return;
+
+		ePtr<gPixmap> tmp = new gPixmap(eSize(area.width(), area.height()), 32, accelNever);
+		const eRect tmpArea(0, 0, area.width(), area.height());
+
+		for (unsigned int ri = 0; ri < region.rects.size(); ++ri) {
+			eRect reg = area;
+			reg &= region.rects[ri];
+			if (reg.empty())
+				continue;
+
+			eRect tmpReg = reg;
+			tmpReg.moveBy(-area.left(), -area.top());
+
+			for (int y = 0; y < reg.height(); ++y) {
+				const uint16_t* src = (const uint16_t*)((uint8_t*)surface->data + (reg.top() + y) * surface->stride + reg.left() * surface->bypp);
+				uint32_t* dst = (uint32_t*)((uint8_t*)tmp->surface->data + (tmpReg.top() + y) * tmp->surface->stride + tmpReg.left() * tmp->surface->bypp);
+				for (int x = 0; x < reg.width(); ++x)
+					dst[x] = pixel16ToArgb(src[x]);
+			}
+
+			tmp->drawRectangle(gRegion(tmpReg), tmpArea, backgroundColor, borderColor, borderWidth, gradientColors, direction, radius, edges, alphablend, gradientFullSize, useNew);
+
+			for (int y = 0; y < reg.height(); ++y) {
+				const uint32_t* src = (const uint32_t*)((uint8_t*)tmp->surface->data + (tmpReg.top() + y) * tmp->surface->stride + tmpReg.left() * tmp->surface->bypp);
+				uint16_t* dst = (uint16_t*)((uint8_t*)surface->data + (reg.top() + y) * surface->stride + reg.left() * surface->bypp);
+				for (int x = 0; x < reg.width(); ++x)
+					dst[x] = argbToPixel16(src[x]);
+			}
+		}
+		return;
+	}
+
 	if (surface->bpp < 32) {
 		eWarning("[gPixmap] couldn't rgbfill %d bpp", surface->bpp);
 		return;
