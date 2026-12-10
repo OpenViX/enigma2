@@ -1105,7 +1105,13 @@ class RecordTimer(Timer):
 		checkit = False
 		timer_text = ""
 		now = time()
+		loaded = set()
 		for timer in root.findall("timer"):
+			key = tuple(sorted(timer.attrib.items()))
+			if key in loaded:
+				print("[RecordTimer] skipping duplicate timer", timer.get("name"), timer.get("begin"))
+				continue
+			loaded.add(key)
 			newTimer = createTimer(timer)
 			conflict_list = self.record(newTimer, ignoreTSC=True, dosave=False, loadtimer=True, justLoad=justLoad, sanityCheck=now < newTimer.end)
 			if conflict_list:
