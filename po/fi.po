@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 15:20+0200\n"
-"PO-Revision-Date: 2026-12-09 16:22+0200\n"
+"POT-Creation-Date: 2026-12-10 16:12+0200\n"
+"PO-Revision-Date: 2026-12-10 16:24+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -772,18 +772,16 @@ msgid "%d cores"
 msgstr "%d ydintä"
 
 #, python-format
-msgid "%d days"
-msgstr "%d päivää"
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] "%d päivä"
+msgstr[1] "%d päivää"
 
 #, python-format
 msgid "%d hour"
 msgid_plural "%d hours"
 msgstr[0] "%d tunti"
 msgstr[1] "%d tuntia"
-
-#, python-format
-msgid "%d hours"
-msgstr "%d tuntia"
 
 #, python-format
 msgid "%d items"
@@ -840,10 +838,6 @@ msgid "%d second"
 msgid_plural "%d seconds"
 msgstr[0] "%d sekunti"
 msgstr[1] "%d sekuntia"
-
-#, python-format
-msgid "%d seconds"
-msgstr "%d sekuntia"
 
 #, python-format
 msgid "%d slots have been created on the device.\n"
@@ -1074,9 +1068,8 @@ msgstr "(PiP)"
 msgid "(Radio)"
 msgstr "(Radio)"
 
-#, python-format
-msgid "(Show only reader) (%s)"
-msgstr "(Näytä vain lukija) (%s)"
+msgid "(Show only reader)"
+msgstr "(Näytä vain lukija)"
 
 msgid "(TV)"
 msgstr "(TV)"
@@ -1155,18 +1148,6 @@ msgstr "/s"
 
 msgid "0"
 msgstr "0"
-
-msgid "1 day"
-msgstr "1 päivä"
-
-msgid "1 hour"
-msgstr "1 tunti"
-
-msgid "1 minute"
-msgstr "1 minuutti"
-
-msgid "1 second"
-msgstr "1 sekunti"
 
 msgid "1,1"
 msgstr "1,1"
@@ -5747,6 +5728,9 @@ msgstr "ECM aika"
 msgid "Ecm avg"
 msgstr "ECM keskim."
 
+msgid "Ecm info"
+msgstr "Ecm-tiedot"
+
 msgid "Ecm last"
 msgstr "Ecm viim."
 
@@ -8248,6 +8232,9 @@ msgstr "Virheellinen hakemisto valittu: %s"
 
 msgid "Invalid location"
 msgstr "Virheellinen sijainti"
+
+msgid "Invalid reply from webif"
+msgstr "Virheellinen vastaus webif:ltä"
 
 msgid "Invalid transponder data"
 msgstr "Epäkelpo transponderin tieto"
@@ -14673,9 +14660,6 @@ msgstr "Syötteet ovat pois käytöstä huollon vuoksi"
 msgid "Sorry the feeds are down for maintenance. Please try again later."
 msgstr "Syötteitä huolletaan, kokeile myöhemmin uudestaan."
 
-msgid "Sorry the feeds are down for maintenance. Please try using Backup manager to restore plugins later."
-msgstr "Syötteitä huolletaan. Yritä myöhemmin palauttaa lisäosat käyttäen Varmuuskopioiden hallinta-työkalua."
-
 msgid "Sorry the feeds are down for maintenance. Please try using the Backup manager to restore plugins later."
 msgstr "Syötteitä huolletaan. Yritä myöhemmin palauttaa lisäosat käyttäen Varmuuskopioiden hallinta-työkalua."
 
@@ -15399,7 +15383,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 09.12.2026 ---\n"
+"--- 10.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -18077,10 +18061,6 @@ msgid "Your %s %s is not connected to the Internet. Please check your network se
 msgstr "Sinun %s %s ei ole yhteydessä internettiin. Tarkasta verkkoasetukset ja kokeile uudestaan."
 
 #, python-format
-msgid "Your %s %s is not connected to the Internet. Please try using Backup manager to restore plugins later."
-msgstr "Sinun %s %s ei saa yhteyttä internettiin. Yritä myöhemmin palauttaa lisäosat käyttäen varmuuskopioiden hallinta-työkalua."
-
-#, python-format
 msgid "Your %s %s is not connected to the Internet. Please try using the Backup manager to restore plugins later."
 msgstr "Sinun %s %s ei saa yhteyttä internettiin. Yritä myöhemmin palauttaa lisäosat käyttäen varmuuskopiointi-työkalua."
 
@@ -19082,6 +19062,9 @@ msgstr "Ei mitään"
 
 msgid "normal"
 msgstr "Normaali"
+
+msgid "not available"
+msgstr "ei saatavilla"
 
 msgid "not configured"
 msgstr "Ei määritetty"
