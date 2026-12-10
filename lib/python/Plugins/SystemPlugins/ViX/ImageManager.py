@@ -574,7 +574,7 @@ class VIXImageManager(Screen):
 		if self.sel[1].endswith(".zip"):
 			if not path.exists(self.TEMPDESTROOT):
 				mkdir(self.TEMPDESTROOT, 0o755)
-			self.Console.ePopen("unzip -o '%s' -d '%s'" % (self.sel[1], self.TEMPDESTROOT), self.keyRestore4)
+			self.Console.ePopen(["unzip", "unzip", "-o", self.sel[1], "-d", self.TEMPDESTROOT], self.keyRestore4)  # no shell, so any character in the paths is safe
 		else:
 			self.TEMPDESTROOT = self.sel[1]
 			self.keyRestore4(0, 0)
