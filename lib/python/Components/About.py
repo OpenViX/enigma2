@@ -15,9 +15,9 @@ def getCPUArch(MODEL):
 
 def checkCPUArch():
 	if fileExists("/proc/cpuinfo"):
-		return [x.split(": ")[1].split(" ")[0] for x in open("/proc/cpuinfo").readlines() if x.startswith(("system type", "model name", "Processor")) and len(x.split(": ")) > 1][0]
-	else:
-		return _("unavailable")
+		with open("/proc/cpuinfo") as f:
+			return next((x.split(": ")[1].split(" ")[0] for x in f if x.startswith(("system type", "model name", "Processor")) and len(x.split(": ")) > 1), _("unavailable"))
+	return _("unavailable")
 
 
 def getCPUSpeedString(MODEL):
@@ -34,21 +34,21 @@ def getCPUSpeedString(MODEL):
 def getCPUSpeedMHzInt(MODEL):
 	cpu_speed = 0
 	try:
-		for x in open("/proc/cpuinfo").readlines():
-			x = x.split(": ")
-			if len(x) > 1 and x[0].startswith("cpu MHz"):
-				cpu_speed = float(x[1].split(" ")[0].strip())
-				break
+		with open("/proc/cpuinfo") as f:
+			for x in f:
+				x = x.split(": ")
+				if len(x) > 1 and x[0].startswith("cpu MHz"):
+					cpu_speed = float(x[1].split(" ")[0].strip())
+					break
 	except IOError:
 		print("[About] getCPUSpeedMHzInt, /proc/cpuinfo not available")
 
 	if cpu_speed == 0:
 		if MODEL in ("h7", "hd51", "sf4008", "osmio4k", "osmio4kplus", "osmini4k"):
 			try:
-				import binascii
 				with open("/sys/firmware/devicetree/base/cpus/cpu@0/clock-frequency", "rb") as f:
 					clockfrequency = f.read()
-					cpu_speed = round(int(binascii.hexlify(clockfrequency), 16) // 1000000, 1)
+					cpu_speed = int.from_bytes(clockfrequency, "big") // 1000000
 			except IOError:
 				cpu_speed = 1700
 		elif MODEL in ('hzero', 'h8', 'sfx6008', 'sfx6018'):
@@ -57,7 +57,7 @@ def getCPUSpeedMHzInt(MODEL):
 			try:  # Solo4K sf8008
 				with open("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "r") as file:
 					cpu_speed = float(file.read()) // 1000
-			except IOError:
+			except (IOError, ValueError):
 				print("[About] getCPUSpeedMHzInt, /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq not available")
 	return int(cpu_speed)
 
@@ -74,9 +74,10 @@ def getCpuCoresString():
 
 
 def getCpuCoresInt():
-	try:
-		return int(open("/sys/devices/system/cpu/present").read().split("-")[1]) + 1
-	except:
+	try:  # format is e.g. "0", "0-3" or "0-1,4-5"
+		with open("/sys/devices/system/cpu/present") as f:
+			return int(f.read().strip().split(",")[-1].split("-")[-1]) + 1
+	except (IOError, ValueError):
 		return 0
 
 
@@ -84,46 +85,43 @@ def _ifinfo(sock, addr, ifname):
 	iface = pack('256s', bytes(ifname[:15], 'utf-8'))
 	info = ioctl(sock.fileno(), addr, iface)
 	if addr == 0x8927:
-		return ''.join(['%02x:' % ord(chr(char)) for char in info[18:24]])[:-1].upper()
-	else:
-		return inet_ntoa(info[20:24])
+		return info[18:24].hex(":").upper()
+	return inet_ntoa(info[20:24])
 
 
 def getIfConfig(ifname):
 	ifreq = {"ifname": ifname}
 	infos = {}
-	sock = socket(AF_INET, SOCK_DGRAM)
 	# Offsets defined in /usr/include/linux/sockios.h on linux 2.6.
 	infos["addr"] = 0x8915  	# SIOCGIFADDR get remote PA address
 	infos["brdaddr"] = 0x8919  	# SIOCGIFBRDADDR get broadcast PA address
-	infos["hwaddr"] = 0x8927  	# SIOCSIFHWADDR get hardware address
+	infos["hwaddr"] = 0x8927  	# SIOCGIFHWADDR get hardware address
 	infos["netmask"] = 0x891b  	# SIOCGIFNETMASK get network PA mask
-	try:
+	with socket(AF_INET, SOCK_DGRAM) as sock:
 		for k, v in infos.items():
-			ifreq[k] = _ifinfo(sock, v, ifname)
-	except Exception as ex:
-		print(f"[About] getIfConfig Ex: {str(ex)}")
-		pass
-	sock.close()
-	print(f"[About] ifreq:{ifreq}")
+			try:  # each ioctl on its own, so e.g. no IP address still returns the MAC address
+				ifreq[k] = _ifinfo(sock, v, ifname)
+			except OSError:  # interface missing or has no address of this type
+				pass
 	return ifreq
 
 
 def getIfTransferredData(ifname):
 	with open("/proc/net/dev", "r") as f:
 		for line in f:
-			if ifname in line:
-				data = line.split(f"{ifname}:")[1].split()
-				rx_bytes, tx_bytes = (data[0], data[8])
-				return rx_bytes, tx_bytes
+			name, sep, data = line.partition(":")
+			if sep and name.strip() == ifname:  # exact match, so "eth0" does not match "veth0"
+				data = data.split()
+				return data[0], data[8]
+	return "0", "0"
 
 
 def getBoxUptime():
 	try:
-		with open("/proc/uptime", "rb") as f:
+		with open("/proc/uptime") as f:
 			seconds = int(f.readline().split('.')[0])
 		return formatUptime(seconds)
-	except:
+	except (IOError, ValueError):
 		return ''
 
 
@@ -131,24 +129,24 @@ def getEnigmaUptime():
 	try:
 		seconds = int(time() - ospath.getmtime("/etc/enigma2/profile"))
 		return formatUptime(seconds)
-	except:
+	except OSError:
 		return ''
 
 
 def formatUptime(seconds):
-	out = ''
-	if seconds > 86400:
-		days = int(seconds / 86400)
-		out += (_("1 day") if days == 1 else _("%d days") % days) + ", "
-	if seconds > 3600:
-		hours = int((seconds % 86400) / 3600)
-		out += (_("1 hour") if hours == 1 else _("%d hours") % hours) + ", "
-	if seconds > 60:
-		minutes = int((seconds % 3600) / 60)
-		out += (_("1 minute") if minutes == 1 else _("%d minutes") % minutes) + " "
+	days, rest = divmod(seconds, 86400)
+	hours, rest = divmod(rest, 3600)
+	minutes, seconds = divmod(rest, 60)
+	out = []
+	if days:
+		out.append(ngettext("%d day", "%d days", days) % days)
+	if days or hours:
+		out.append(ngettext("%d hour", "%d hours", hours) % hours)
+	if days or hours or minutes:
+		out.append(ngettext("%d minute", "%d minutes", minutes) % minutes)
 	else:
-		out += (_("1 second") if seconds == 1 else _("%d seconds") % seconds) + " "
-	return out
+		out.append(ngettext("%d second", "%d seconds", seconds) % seconds)
+	return ", ".join(out)
 
 
 # For modules that do "from About import about"
