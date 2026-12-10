@@ -40,6 +40,8 @@ if isPluginInstalled("WirelessLan"):
 	from Plugins.SystemPlugins.WirelessLan.plugin import WlanScan, WlanStatus
 
 opkgConsole = Console(binary=True)  # not owned by a screen, so opkg is not killed when the screen closes
+serviceConsole = Console()  # the same for the other commands of the service screens
+serviceConsoleB = Console(binary=True)
 
 
 class LogBase(TextBox):
@@ -72,6 +74,14 @@ class LogBase(TextBox):
 
 
 class NSCommon:
+	def whileOpen(self, callback):  # a Console callback that is dropped when the screen closes before the command has finished
+		if not hasattr(self, "screenOpen"):  # NSCommon has no __init__ of its own
+			self.screenOpen = [True]  # a list, so the callbacks still see it after the closed screen has cleared its attributes
+			screenOpen = self.screenOpen
+			self.onClose.append(lambda: screenOpen.__setitem__(0, False))
+		screenOpen = self.screenOpen
+		return lambda *args: screenOpen[0] and callback(*args)
+
 	def StartStopCallback(self, result=None, retval=None, extra_args=None):
 		if not hasattr(self, "updateTimer"):  # NSCommon has no __init__ of its own
 			self.updateTimer = eTimer()
@@ -163,7 +173,7 @@ class NSCommon:
 			self.updateService()
 
 	def UninstallCheck(self):
-		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.RemovedataAvail)
+		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.RemovedataAvail))
 
 	def RemovedataAvail(self, result, retval, extra_args):
 		if result:
@@ -185,7 +195,7 @@ class NSCommon:
 		self.close()
 
 	def InstallCheck(self):
-		self.Console.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.checkNetworkState)
+		self.Console.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.checkNetworkState))
 
 	def createSummary(self):
 		return NetworkServicesSummary
@@ -1659,8 +1669,8 @@ class NetworkService(NSCommon, Screen):
 		self["key_green"] = Label(_("Start"))
 		self["key_yellow"] = Label(_("Autostart"))
 		self["key_blue"] = Label(_("Show Log") if logScreen else "")
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
+		self.Console = serviceConsole
+		self.ConsoleB = serviceConsoleB
 		self.running = False
 		actions = {
 			"ok": self.close,
@@ -1689,10 +1699,10 @@ class NetworkService(NSCommon, Screen):
 	def startStop(self):
 		commands = self.stopCommands() if self.running else self.startCommands()
 		if commands:
-			self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
+			self.ConsoleB.eBatch(commands, self.whileOpen(self.StartStopCallback), debug=True)
 
 	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.StartStopCallback)
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.whileOpen(self.StartStopCallback))
 
 	def showLog(self):
 		self.session.open(self.logScreen)
@@ -1803,8 +1813,8 @@ class NetworkSetupService(NSCommon, Screen):
 			"yellow": self.autostart,
 			"blue": self.showLog
 		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
+		self.Console = serviceConsole
+		self.ConsoleB = serviceConsoleB
 		self.service_name = initScript
 		self.running = False  # until updateService has read the state
 		self.onLayoutFinish.append(self.InstallCheck)
@@ -1814,10 +1824,10 @@ class NetworkSetupService(NSCommon, Screen):
 		return "/etc/init.d/%s %s" % (self.initScript, action)
 
 	def startStop(self):
-		self.ConsoleB.ePopen(self.startStopCommand("stop" if self.running else "start"), self.StartStopCallback)
+		self.ConsoleB.ePopen(self.startStopCommand("stop" if self.running else "start"), self.whileOpen(self.StartStopCallback))
 
 	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.StartStopCallback)
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.whileOpen(self.StartStopCallback))
 
 	def setup(self):
 		self.session.openWithCallback(self.setupClosed, self.setupScreen)
