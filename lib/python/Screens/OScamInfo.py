@@ -121,7 +121,7 @@ class OscamInfo:
 		ipconfigured = ipcompiled
 		user = pwd = None
 
-		ret = _("%s webif disabled" % NAMEBIN)
+		ret = _("%s webif disabled") % NAMEBIN
 
 		if webif and port is not None:
 			# oscam/ncam reports it got webif support and webif is running (Port != 0)
@@ -130,15 +130,17 @@ class OscamInfo:
 				with open(conf, 'r') as data:
 					for i in data:
 						# print("[OscamInfo][getUserData] i", i)
+						if i.lstrip().startswith(("#", ";")) or "=" not in i:  # skip comments, e.g. "# httppwd = old"
+							continue
 						if "httpuser" in i.lower():
-							user = i.split("=")[1].strip()
+							user = i.split("=", 1)[1].strip()
 						elif "httppwd" in i.lower():
-							pwd = i.split("=")[1].strip()
+							pwd = i.split("=", 1)[1].strip()  # password may contain "="
 						elif "httpport" in i.lower():
-							port = i.split("=")[1].strip()
+							port = i.split("=", 1)[1].strip()
 						elif "httpallowed" in i.lower():
 							# Once we encounter a httpallowed statement, we have to assume oscam/ncam webif is blocking us
-							allowed = i.split("=")[1].strip()
+							allowed = i.split("=", 1)[1].strip()
 							if "::1" not in allowed:
 								ipconfigured = False
 							if "::1" in allowed or "127.0.0.1" in allowed or "0.0.0.0-255.255.255.255" in allowed:
@@ -232,123 +234,124 @@ class OscamInfo:
 			self.showLog = False
 			part = None
 		result = self.openWebIF(part)			# returns True/False and data or error
-		retval = []
-		tmp = {}
 		if result[0]:
-			# print("[OscamInfo][readXML] show typ, result 0,1", typ, "   ", result[0], "  ", result[1])
-			if not self.showLog:
-				dataXML = ElementTree.XML(result[1])
-				if typ == "version":
-					if "version" in dataXML.attrib:
-						self.version = dataXML.attrib["version"]
-					else:
-						self.version = "n/a"
-					return self.version
-				status = dataXML.find("status")
-				clients = status.findall("client")
-				for client in clients:
-					name = client.attrib["name"]
-					proto = client.attrib["protocol"]
-					# au = client.attrib["au"] if "au" in client.attrib else ""
-					# login = client.find("times").attrib["login"]
-					# online = client.find("times").attrib["online"]
-					# port = client.find("connection").attrib["port"]
-					caid = client.find("request").attrib["caid"]
-					srvid = client.find("request").attrib["srvid"]
-					if "ecmtime" in client.find("request").attrib:
-						ecmtime = client.find("request").attrib["ecmtime"]
-						if ecmtime == "0" or ecmtime == "":
-							ecmtime = _("n/a")
-						else:
-							ecmtime = str(float(ecmtime) / 1000)[:5]
-					else:
-						ecmtime = _("n/a")
-					srvname = client.find("request").text
-					srvname_short = _("n/a")
-					if srvname is not None:
-						srvname_short = srvname.split(":")[1].strip() if ":" in srvname else srvname
-					if proto.lower() == "dvbapi":
-						ip = ""
-					else:
-						ip = client.find("connection").attrib["ip"]
-						if ip == "0.0.0.0":
-							ip = ""
-					connstatus = client.find("connection").text
-					if name != "" and name != "anonymous" and proto != "":
-						try:
-							tmp[client.attrib["type"]].append((name, proto, "%s:%s" % (caid, srvid), srvname_short, ecmtime, ip, connstatus))
-						except KeyError:
-							tmp[client.attrib["type"]] = []
-							tmp[client.attrib["type"]].append((name, proto, "%s:%s" % (caid, srvid), srvname_short, ecmtime, ip, connstatus))
-			else:
-				if "<![CDATA" not in result[1]:
-					tmp = result[1].replace("<log>", "<log><![CDATA[").replace("</log>", "]]></log>")
-				else:
-					tmp = result[1]
-				print("[OscamInfo][readXML] show tmp", tmp)
-				dataXML = ElementTree.XML(tmp)
-				log = dataXML.find("log")
-				logtext = log.text
-			if typ == "s":
-				if "r" in tmp:
-					for i in tmp["r"]:
-						retval.append(i)
-				if "p" in tmp:
-					for i in tmp["p"]:
-						retval.append(i)
-			elif typ == "c":
-				if "c" in tmp:
-					for i in tmp["c"]:
-						retval.append(i)
-			elif typ == "l":
-				tmp = logtext.split("\n")
-				retval = []
-				for i in tmp:
-					tmp2 = i.split(" ")
-					if len(tmp2) > 2:
-						del tmp2[2]
-						txt = ""
-						for j in tmp2:
-							txt += "%s " % j.strip()
-						retval.append(txt)
-			print("[OscamInfo][readXML] result retval", result[0], "   ", retval)
-			return result[0], retval
-
+			try:
+				return self.parseXML(typ, result[1])
+			except (ElementTree.ParseError, AttributeError, KeyError) as err:  # incomplete or unexpected webif reply
+				print("[OscamInfo][readXML] parse error: %s" % err)
+				return False, _("Invalid reply from webif")
 		else:
 			print("[OscamInfo][readXML] result result[1]", result[0], "   ", result[1])
 			return result[0], result[1]
 
-	def getVersion(self):
-		dataWebif = self.openWebIF()
-		print("[OscamInfo][getVersion] dataWebif", dataWebif)
-		if dataWebif[0]:
-			dataXML = ElementTree.XML(dataWebif[1])
-			if "revision" in dataXML.attrib:
-				self.version = dataXML.attrib["revision"]
-			else:
-				self.version = _("n/a")
-			return self.version
+	def parseXML(self, typ, xmldata):
+		retval = []
+		tmp = {}
+		if not self.showLog:
+			dataXML = ElementTree.XML(xmldata)
+			if typ == "version":
+				if "version" in dataXML.attrib:
+					self.version = dataXML.attrib["version"]
+				else:
+					self.version = "n/a"
+				return self.version
+			status = dataXML.find("status")
+			clients = status.findall("client")
+			for client in clients:
+				name = client.attrib["name"]
+				proto = client.attrib["protocol"]
+				# au = client.attrib["au"] if "au" in client.attrib else ""
+				# login = client.find("times").attrib["login"]
+				# online = client.find("times").attrib["online"]
+				# port = client.find("connection").attrib["port"]
+				caid = client.find("request").attrib["caid"]
+				srvid = client.find("request").attrib["srvid"]
+				ecmtime = _("n/a")
+				if "ecmtime" in client.find("request").attrib:
+					ecmtime = client.find("request").attrib["ecmtime"]
+					# print("[OscamInfo][readXML] ecmtime", ecmtime)
+					try:
+						ecmtime = str(float(ecmtime) / 1000)[:5]
+					except ValueError:
+						ecmtime = _("n/a")
+				srvname = client.find("request").text
+				srvname_short = _("n/a")
+				if srvname is not None:
+					srvname_short = srvname.split(":")[1].strip() if ":" in srvname else srvname
+				if proto.lower() == "dvbapi":
+					ip = ""
+				else:
+					ip = client.find("connection").attrib["ip"]
+					if ip == "0.0.0.0":
+						ip = ""
+				connstatus = client.find("connection").text
+				if name != "" and name != "anonymous" and proto != "":
+					try:
+						tmp[client.attrib["type"]].append((name, proto, "%s:%s" % (caid, srvid), srvname_short, ecmtime, ip, connstatus))
+					except KeyError:
+						tmp[client.attrib["type"]] = []
+						tmp[client.attrib["type"]].append((name, proto, "%s:%s" % (caid, srvid), srvname_short, ecmtime, ip, connstatus))
 		else:
-			self.version = _("n/a")
+			if "<![CDATA" not in xmldata:
+				tmp = xmldata.replace("<log>", "<log><![CDATA[").replace("</log>", "]]></log>")
+			else:
+				tmp = xmldata
+			dataXML = ElementTree.XML(tmp)
+			log = dataXML.find("log")
+			logtext = log.text or ""
+		if typ == "s":
+			if "r" in tmp:
+				for i in tmp["r"]:
+					retval.append(i)
+			if "p" in tmp:
+				for i in tmp["p"]:
+					retval.append(i)
+		elif typ == "c":
+			if "c" in tmp:
+				for i in tmp["c"]:
+					retval.append(i)
+		elif typ == "l":
+			tmp = logtext.split("\n")
+			retval = []
+			for i in tmp:
+				tmp2 = i.split(" ")
+				if len(tmp2) > 2:
+					del tmp2[2]
+					txt = ""
+					for j in tmp2:
+						txt += "%s " % j.strip()
+					retval.append(txt)
+		return True, retval
+
+	def getVersion(self):
+		if self.version and self.version != _("n/a"):  # does not change while the screen is open
+			return self.version
+		self.version = _("n/a")
+		dataWebif = self.openWebIF()
+		if dataWebif[0]:
+			try:
+				self.version = ElementTree.XML(dataWebif[1]).attrib.get("revision", _("n/a"))
+			except ElementTree.ParseError:
+				pass
 		return self.version
 
 	def getTotalCards(self, reader):
 		dataWebif = self.openWebIF(part="entitlement", reader=reader)
 		if dataWebif[0]:
-			dataXML = ElementTree.XML(dataWebif[1])
-			cards = dataXML.find("reader").find("cardlist")
-			cardTotal = cards.attrib["totalcards"]
-			return cardTotal
-		else:
-			return None
+			try:
+				return ElementTree.XML(dataWebif[1]).find("reader").find("cardlist").attrib["totalcards"]
+			except (ElementTree.ParseError, AttributeError, KeyError):
+				pass
+		return None
 
 	def getReaders(self, spec=None):
 		dataWebif = self.openWebIF()
 		readers = []
 		if dataWebif[0]:
-			dataXML = ElementTree.XML(dataWebif[1])
-			status = dataXML.find("status")
-			clients = status.findall("client")
+			try:
+				clients = ElementTree.XML(dataWebif[1]).find("status").findall("client")
+			except (ElementTree.ParseError, AttributeError):
+				return None
 			for client in clients:
 				if "type" in client.attrib:
 					if client.attrib["type"] == "p" or client.attrib["type"] == "r":
@@ -359,9 +362,8 @@ class OscamInfo:
 								cards = self.getTotalCards(name)
 								readers.append((_("%s ( %s Cards )") % (name, cards), name))
 						else:
-							if client.attrib["name"] != "" and client.attrib["name"] != "" and client.attrib["protocol"] != "":
+							if client.attrib["name"] != "" and client.attrib["protocol"] != "":
 								readers.append((client.attrib["name"], client.attrib["name"]))  # return tuple for later use in Choicebox
-			print("[OscamInfo][getReaders] readers", readers)
 			return readers
 		else:
 			return None
@@ -383,27 +385,27 @@ class OscamInfo:
 	def getECMInfo(self, ecminfo):
 		result = []
 		if ospath.exists(ecminfo):
-			dataECM = open(ecminfo, "r").readlines()
+			with open(ecminfo, "r") as fd:
+				dataECM = fd.readlines()
 			for i in dataECM:
 				if "caid" in i:
-					result.append((_("Caid"), i.split(":")[1].strip()))
+					result.append((_("Caid"), i.split(":", 1)[1].strip()))
 				elif "pid" in i:
-					result.append((_("Pid"), i.split(":")[1].strip()))
+					result.append((_("Pid"), i.split(":", 1)[1].strip()))
 				elif "prov" in i:
-					result.append((_("Provider"), i.split(":")[1].strip()))
+					result.append((_("Provider"), i.split(":", 1)[1].strip()))
 				elif "reader" in i:
-					result.append((_("Reader"), i.split(":")[1].strip()))
+					result.append((_("Reader"), i.split(":", 1)[1].strip()))
 				elif "from" in i:
-					result.append((_("Address"), i.split(":")[1].strip()))
+					result.append((_("Address"), i.split(":", 1)[1].strip()))
 				elif "protocol" in i:
-					result.append((_("Protocol"), i.split(":")[1].strip()))
+					result.append((_("Protocol"), i.split(":", 1)[1].strip()))
 				elif "hops" in i:
-					result.append((_("Hops"), i.split(":")[1].strip()))
+					result.append((_("Hops"), i.split(":", 1)[1].strip()))
 				elif "ecm time" in i:
-					result.append((_("Ecm Time"), i.split(":")[1].strip()))
+					result.append((_("Ecm Time"), i.split(":", 1)[1].strip()))
 			return result
-		else:
-			return "%s not found" % self.ecminfo
+		return [(_("Ecm info"), _("not available"))]
 
 
 class oscMenuList(MenuList):
@@ -491,12 +493,11 @@ class OscamInfoMenu(Screen):
 
 	def goEntry(self, entry):
 		NAMEBIN = check_NAMEBIN()
-		if NAMEBIN:
-			# print("[OscamInfo][goEntry] NAMEBIN=%s" % (NAMEBIN))
+		if entry in (0, 6) or fileExists("/tmp/.%s/%s.version" % (NAMEBIN, NAMEBIN)):  # ecm info and setup work without a running cam
 			if entry in (1, 2, 3) and config.oscaminfo.userdatafromconf.value and self.osc.confPath()[0] is None:
 				config.oscaminfo.userdatafromconf.setValue(False)
 				config.oscaminfo.userdatafromconf.save()
-				self.session.openWithCallback(self.ErrMsgCallback, MessageBox, _("File %s.conf not found.\nEnter username/password manually." % NAMEBIN), MessageBox.TYPE_ERROR)
+				self.session.openWithCallback(self.ErrMsgCallback, MessageBox, _("File %s.conf not found.\nEnter username/password manually.") % NAMEBIN, MessageBox.TYPE_ERROR)
 			elif entry == 0:
 				if ospath.exists("/tmp/ecm.info"):
 					self.session.open(oscECMInfo)
@@ -780,11 +781,11 @@ class oscInfo(Screen, OscamInfo):
 		if not heading:
 			status = listentry[len(listentry) - 1]
 			colour = "0xffffff"
-			if status == "OK" or "CONNECTED" or status == "CARDOK":
+			if status in ("OK", "CONNECTED", "CARDOK"):
 				colour = "0x389416"
-			if status == "NEEDINIT" or status == "CARDOK":
+			elif status == "NEEDINIT":
 				colour = "0xbab329"
-			if status == "OFF" or status == "ERROR":
+			elif status in ("OFF", "ERROR"):
 				colour = "0xf23d21"
 		else:
 			colour = "0xffffff"
@@ -974,51 +975,29 @@ class oscEntitlements(Screen, OscamInfo):
 
 	def showData(self):
 		dataWebif_for_reader = self.openWebIF(part="entitlement", reader=self.cccamreader)
-		dataReader = ElementTree.XML(dataWebif_for_reader[1])
-		reader = dataReader.find("reader")
-		if "hostaddress" in reader.attrib:
-			hostadr = reader.attrib["hostaddress"]
-			host_ok = True
-		else:
-			host_ok = False
-		cardlist = reader.find("cardlist")
-		cardTotal = cardlist.attrib["totalcards"]
-		cards = cardlist.findall("card")
+		try:
+			if not dataWebif_for_reader[0]:
+				raise ValueError(dataWebif_for_reader[1])
+			reader = ElementTree.XML(dataWebif_for_reader[1]).find("reader")
+			cardlist = reader.find("cardlist")
+			cardTotal = cardlist.attrib["totalcards"]
+		except (ValueError, ElementTree.ParseError, AttributeError, KeyError) as err:
+			self["output"].setList([])
+			self.setTitle(_("Error") + ": " + str(err))
+			return
+		hostadr = reader.attrib.get("hostaddress", "")
 		caid = {}
-		for i in cards:
+		for i in cardlist.findall("card"):
 			ccaid = i.attrib["caid"]
-			csystem = i.attrib["system"]
-			creshare = i.attrib["reshare"]
-			if not host_ok:
-				hostadr = i.find("hostaddress").text
-			chop = int(i.attrib["hop"])
-			if chop > 5:
-				chop = 5
-			if ccaid in caid:
-				if "hop" in caid[ccaid]:
-					caid[ccaid]["hop"][chop] += 1
-				else:
-					caid[ccaid]["hop"] = [0, 0, 0, 0, 0, 0]
-					caid[ccaid]["hop"][chop] += 1
-				caid[ccaid]["reshare"] = creshare
-				caid[ccaid]["provider"] = []
-				provs = i.find("providers")
-				for prov in provs.findall("provider"):
-					caid[ccaid]["provider"].append((prov.attrib["provid"], prov.text))
-				caid[ccaid]["system"] = csystem
-			else:
-				caid[ccaid] = {}
-				if "hop" in caid[ccaid]:
-					caid[ccaid]["hop"][chop] += 1
-				else:
-					caid[ccaid]["hop"] = [0, 0, 0, 0, 0, 0]
-					caid[ccaid]["hop"][chop] += 1
-				caid[ccaid]["reshare"] = creshare
-				caid[ccaid]["provider"] = []
-				provs = i.find("providers")
-				for prov in provs.findall("provider"):
-					caid[ccaid]["provider"].append((prov.attrib["provid"], prov.text))
-				caid[ccaid]["system"] = csystem
+			if not hostadr and (host := i.find("hostaddress")) is not None:
+				hostadr = host.text or ""
+			chop = min(int(i.attrib.get("hop", 0)), 5)
+			entry = caid.setdefault(ccaid, {"hop": [0, 0, 0, 0, 0, 0]})
+			entry["hop"][chop] += 1
+			entry["reshare"] = i.attrib.get("reshare", "")
+			entry["system"] = i.attrib.get("system", "")
+			provs = i.find("providers")
+			entry["provider"] = [(prov.attrib.get("provid", ""), prov.text) for prov in provs.findall("provider")] if provs is not None else []
 		result = self.buildList(caid)
 		if HDSKIN:
 			self["output"].setStyle("HD")
@@ -1121,12 +1100,22 @@ class oscReaderStats(Screen, OscamInfo):
 		readers = self.getReaders()
 		result = []
 		title2 = ""
+		if readers is None:
+			self["output"].setList([])
+			self.setTitle(_("Error") + ": " + _("Invalid reply from webif"))
+			return
 		for i in readers:
+			if not self.allreaders and i[1] != self.reader:  # one webif request per reader, so skip the others
+				continue
 			dataWebif = self.openWebIF(part="readerstats", reader=i[1])
 			# emm_wri = emm_ski = emm_blk = emm_err = ""
 			if dataWebif[0]:
-				dataReader = ElementTree.XML(dataWebif[1])
-				rdr = dataReader.find("reader")
+				try:
+					rdr = ElementTree.XML(dataWebif[1]).find("reader")
+					ecmstat = rdr.find("ecmstats")
+					ecmcount = int(ecmstat.attrib.get("count") or 0)
+				except (ElementTree.ParseError, AttributeError, ValueError):
+					continue
 				# emms = rdr.find("emmstats")
 				# if "totalwritten" in emms.attrib:
 				# 	emm_wri = emms.attrib["totalwritten"]
@@ -1137,9 +1126,7 @@ class oscReaderStats(Screen, OscamInfo):
 				# if "totalerror" in emms.attrib:
 				# 	emm_err = emms.attrib["totalerror"]
 
-				ecmstat = rdr.find("ecmstats")
 				# totalecm = ecmstat.attrib["totalecm"]
-				ecmcount = ecmstat.attrib["count"] and int(ecmstat.attrib["count"]) or 0
 				# lastacc = ecmstat.attrib["lastaccess"]
 				ecm = ecmstat.findall("ecm")
 				if ecmcount > 0:
@@ -1150,7 +1137,7 @@ class oscReaderStats(Screen, OscamInfo):
 						lasttime = j.attrib["lasttime"]
 						# retcode = j.attrib["rc"]
 						rcs = j.attrib["rcs"]
-						num = j.text
+						num = j.text if (j.text or "").isdigit() else 0
 						if rcs == "found":
 							avg_time = str(float(avgtime) / 1000)[:5]
 							last_time = str(float(lasttime) / 1000)[:5]
@@ -1172,7 +1159,7 @@ class oscReaderStats(Screen, OscamInfo):
 						else:
 							if i[1] == self.reader:
 								result.append((i[1], caid, channel, avg_time, last_time, rcs, last_req, int(num)))
-							title2 = _("(Show only reader)" + " (%s)" % self.reader)
+							title2 = _("(Show only reader)") + " (%s)" % self.reader
 
 		outlist = self.sortData(result, 7, True)
 		out = [(_("Reader/User"), _("Caid"), _("Channel"), _("Ecm avg"), _("Ecm last"), _("Status"), _("Last Req."), _("Total"))]
@@ -1202,7 +1189,7 @@ class OscamInfoConfigScreen(ConfigListScreen, Screen):
 		ConfigListScreen.changedEntry(self)
 
 	def createSetup(self):
-		oscamconfig = [(getConfigListEntry(_("Read Userdata from %s.conf" % check_NAMEBIN()), config.oscaminfo.userdatafromconf))]
+		oscamconfig = [(getConfigListEntry(_("Read Userdata from %s.conf") % check_NAMEBIN(), config.oscaminfo.userdatafromconf))]
 		if not config.oscaminfo.userdatafromconf.value:
 			oscamconfig.append(getConfigListEntry(_("Username (httpuser)"), config.oscaminfo.username))
 			oscamconfig.append(getConfigListEntry(_("Password (httpwd)"), config.oscaminfo.password))
