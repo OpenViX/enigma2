@@ -42,6 +42,7 @@ if isPluginInstalled("WirelessLan"):
 opkgConsole = Console(binary=True)  # not owned by a screen, so opkg is not killed when the screen closes
 serviceConsole = Console()  # the same for the other commands of the service screens
 serviceConsoleB = Console(binary=True)
+opkgRunning = set()  # services with an opkg install or remove still running, which can outlive their screen
 
 
 class LogBase(TextBox):
@@ -137,16 +138,23 @@ class NSCommon:
 		self.opkgResult = None
 		self.message = self.session.openWithCallback(self.messageClosed, MessageBox, _("Please wait..."), MessageBox.TYPE_INFO)
 		self.message.setTitle(title)
-		if self.opkgScreenClosed not in self.onClose:
-			self.onClose.append(self.opkgScreenClosed)
-		self.opkgProcess = opkgConsole.ePopen(command, self.opkgFinished, callback)
+		service = self.service_name
+		opkgRunning.add(service)
+		finished = self.whileOpen(self.opkgFinished)
 
-	def opkgScreenClosed(self):
-		if self.opkgProcess:
-			self.opkgProcess.callback = None
+		def opkgDone(result, retval, callback):
+			opkgRunning.discard(service)
+			finished(result, retval, callback)
+
+		opkgConsole.ePopen(command, opkgDone, callback)
+
+	def opkgInProgress(self, callback=None):  # True after telling the user, when an install or remove of this service is still running
+		if self.service_name not in opkgRunning:
+			return False
+		self.session.openWithCallback(callback, MessageBox, _("The installation or removal of %s is still running. Please try again when it has finished.") % self.getTitle(), MessageBox.TYPE_INFO, timeout=10)
+		return True
 
 	def opkgFinished(self, result, retval, callback):
-		self.opkgProcess = None
 		if self.message is not None:
 			self.opkgResult = (callback, result, retval)
 			self.message.close()
@@ -161,6 +169,8 @@ class NSCommon:
 			callback(result, retval)
 
 	def checkNetworkState(self, str, retval, extra_args):
+		if self.opkgInProgress(self.close):
+			return
 		if "Collected errors" in str:
 			self.session.openWithCallback(self.close, MessageBox, _("A background update check is in progress, please wait a few minutes and then try again."), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 		elif not str:
@@ -176,6 +186,8 @@ class NSCommon:
 		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.RemovedataAvail))
 
 	def RemovedataAvail(self, result, retval, extra_args):
+		if self.opkgInProgress():
+			return
 		if result:
 			self.session.openWithCallback(self.RemovePackage, MessageBox, _("Are you ready to remove %s ?") % self.getTitle(), MessageBox.TYPE_YESNO)
 		else:
