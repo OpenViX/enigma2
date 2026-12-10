@@ -100,6 +100,7 @@ class PowerTimerEditList(Screen):
 				else:
 					t.disable()
 			self.session.nav.PowerTimer.timeChanged(t)
+			self.session.nav.PowerTimer.saveTimer()  # timeChanged() does not save
 			self.refill()
 			self.updateState()
 
@@ -112,6 +113,7 @@ class PowerTimerEditList(Screen):
 			if result[1] == "stoponlycoming" or result[1] == "stopall":
 				t.disable()
 			self.session.nav.PowerTimer.timeChanged(t)
+			self.session.nav.PowerTimer.saveTimer()  # timeChanged() does not save
 			self.refill()
 			self.updateState()
 
