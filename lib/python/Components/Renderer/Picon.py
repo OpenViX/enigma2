@@ -173,6 +173,22 @@ def getPiconName(serviceRef):
 	return piconLocator.getPiconName(serviceRef)
 
 
+def getDefaultPiconPath():
+	if piconLocator.activePiconPath:
+		return piconLocator.activePiconPath
+	if len(piconLocator.searchPaths) == 1:
+		return piconLocator.searchPaths[0]
+
+	def piconCount(path):
+		try:
+			with scandir(path) as entries:
+				return sum(1 for entry in entries if entry.name.endswith((".png", ".svg")))
+		except OSError:  # e.g. the folder was deleted or renamed after it was added
+			return 0
+
+	return max(piconLocator.searchPaths, key=piconCount, default=None)
+
+
 class Picon(Renderer):
 	# Loading and decoding a picon PNG (cache miss: disk read + decode; cache
 	# hit: still a GPU texture re-upload via ePixmap::setPixmapFromFile, see
