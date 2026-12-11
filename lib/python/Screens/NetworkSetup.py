@@ -148,8 +148,8 @@ class NSCommon:
 
 		opkgConsole.ePopen(command, opkgDone, callback)
 
-	def opkgInProgress(self, callback=None):  # True after telling the user, when an install or remove of this service is still running
-		if self.service_name not in opkgRunning:
+	def opkgInProgress(self, callback=None, runningAtQuery=False):  # True after telling the user, when an install or remove of this service is still running
+		if not runningAtQuery and self.service_name not in opkgRunning:  # if it ran when opkg was queried, the query may be out of date even when it has finished since
 			return False
 		self.session.openWithCallback(callback, MessageBox, _("The installation or removal of %s is still running. Please try again when it has finished.") % self.getTitle(), MessageBox.TYPE_INFO, timeout=10)
 		return True
@@ -169,7 +169,7 @@ class NSCommon:
 			callback(result, retval)
 
 	def checkNetworkState(self, str, retval, extra_args):
-		if self.opkgInProgress(lambda *args: self.close()):  # a message box returns True, which the menu takes as exit all
+		if self.opkgInProgress(lambda *args: self.close(), extra_args):  # a message box returns True, which the menu takes as exit all
 			return
 		if "Collected errors" in str:
 			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("A background update check is in progress, please wait a few minutes and then try again."), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
@@ -183,10 +183,10 @@ class NSCommon:
 			self.updateService()
 
 	def UninstallCheck(self):
-		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.RemovedataAvail))
+		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.RemovedataAvail), self.service_name in opkgRunning)
 
 	def RemovedataAvail(self, result, retval, extra_args):
-		if self.opkgInProgress():
+		if self.opkgInProgress(runningAtQuery=extra_args):
 			return
 		if result:
 			self.session.openWithCallback(self.RemovePackage, MessageBox, _("Are you ready to remove %s ?") % self.getTitle(), MessageBox.TYPE_YESNO)
@@ -207,7 +207,7 @@ class NSCommon:
 		self.close()
 
 	def InstallCheck(self):
-		self.Console.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.checkNetworkState))
+		self.Console.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.checkNetworkState), self.service_name in opkgRunning)
 
 	def createSummary(self):
 		return NetworkServicesSummary
