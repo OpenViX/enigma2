@@ -1159,19 +1159,26 @@ class ImageBackup(Screen):
 		if retval == 0:
 			self.ConsoleB.ePopen(f"mkswap {self.swapdevice}{config.imagemanager.folderprefix.value}-{MACHINEBUILD}-{IMAGETYPE}-swapfile_backup", self.MemCheck4)
 		else:
-			self.startError = _("Creating the swap file failed.")
+			self.swapFailed()
 
 	def MemCheck4(self, result, retval, extra_args=None):
 		if retval == 0:
 			self.ConsoleB.ePopen(f"swapon {self.swapdevice}{config.imagemanager.folderprefix.value}-{MACHINEBUILD}-{IMAGETYPE}-swapfile_backup", self.MemCheck5)
 		else:
-			self.startError = _("Creating the swap file failed.")
+			self.swapFailed()
 
 	def MemCheck5(self, result, retval, extra_args=None):
 		if retval == 0:
 			self.SwapCreated = True
 		else:
-			self.startError = _("Creating the swap file failed.")
+			self.swapFailed()
+
+	def swapFailed(self):  # the job ends here, so the end of the backup will not remove the swap file
+		try:
+			remove(f"{self.swapdevice}{config.imagemanager.folderprefix.value}-{MACHINEBUILD}-{IMAGETYPE}-swapfile_backup")
+		except OSError:  # e.g. dd could not create it
+			pass
+		self.startError = _("Creating the swap file failed.")
 
 	def checkSwap(self):
 		if self.startError:  # ends the job, the job manager shows the message
