@@ -26,9 +26,6 @@ from urllib.error import URLError
 import urllib.parse
 
 
-global NAMEBIN
-
-
 def check_NAMEBIN():
 	NAMEBIN = "oscam"
 	if fileExists("/tmp/.ncam/ncam.version"):
@@ -265,12 +262,6 @@ class OscamInfo:
 		tmp = {}
 		if not self.showLog:
 			dataXML = ElementTree.XML(xmldata)
-			if typ == "version":
-				if "version" in dataXML.attrib:
-					self.version = dataXML.attrib["version"]
-				else:
-					self.version = "n/a"
-				return self.version
 			status = dataXML.find("status")
 			clients = status.findall("client")
 			for client in clients:
@@ -370,32 +361,18 @@ class OscamInfo:
 			except (ElementTree.ParseError, AttributeError):
 				return None
 			for client in clients:
-				if "type" in client.attrib:
-					if client.attrib["type"] == "p" or client.attrib["type"] == "r":
-						if spec is not None:
-							proto = client.attrib["protocol"]
-							if spec in proto:
-								name = client.attrib["name"]
-								cards = self.getTotalCards(name)
-								readers.append((_("%s ( %s Cards )") % (name, cards), name))
-						else:
-							if client.attrib["name"] != "" and client.attrib["protocol"] != "":
-								readers.append((client.attrib["name"], client.attrib["name"]))  # return tuple for later use in Choicebox
+				if client.attrib.get("type") in ("p", "r"):
+					name = client.attrib.get("name", "")
+					proto = client.attrib.get("protocol", "")
+					if not name or not proto:
+						continue
+					if spec is not None:
+						if spec in proto:
+							cards = self.getTotalCards(name) or _("n/a")
+							readers.append((_("%s ( %s Cards )") % (name, cards), name))
+					else:
+						readers.append((name, name))  # return tuple for later use in Choicebox
 			return readers
-		else:
-			return None
-
-	def getClients(self):
-		dataWebif = self.openWebIF()
-		clientnames = []
-		if dataWebif[0]:
-			dataXML = ElementTree.XML(dataWebif[1])
-			status = dataXML.find("status")
-			clients = status.findall("client")
-			for client in clients:
-				if "type" in client.attrib and client.attrib["type"] == "c":
-					clientnames.append((client.attrib["name"], client.attrib["name"]))  # return tuple for later use in Choicebox
-			return clientnames
 		else:
 			return None
 
@@ -659,7 +636,6 @@ class oscECMInfo(Screen, OscamInfo):
 
 class oscInfo(Screen, OscamInfo):
 	def __init__(self, session, what):
-		global HDSKIN, sizeH
 		self.session = session
 		self.what = what
 		self.firstrun = True
@@ -916,7 +892,6 @@ class oscInfo(Screen, OscamInfo):
 
 
 class oscEntitlements(Screen, OscamInfo):
-	global HDSKIN, sizeH
 	sizeLH = sizeH - 20
 	skin = """<screen position="center,center" size="%s, 390*f" title="Client Info" >
 			<widget source="output" render="Listbox" position="10,10" size="%s,390*f" scrollbarMode="showOnDemand" >
@@ -955,7 +930,6 @@ class oscEntitlements(Screen, OscamInfo):
 		</screen>""" % (sizeH, sizeLH)
 
 	def __init__(self, session, reader):
-		global HDSKIN, sizeH
 		Screen.__init__(self, session)
 		self.mlist = oscMenuList([])
 		self.cccamreader = reader
@@ -1036,7 +1010,6 @@ class oscEntitlements(Screen, OscamInfo):
 
 
 class oscReaderStats(Screen, OscamInfo):
-	global HDSKIN, sizeH
 	sizeLH = sizeH - 20
 	skin = """<screen position="center,center" size="%s, 390*f" title="Client Info" >
 			<widget source="output" render="Listbox" position="10,10" size="%s,390*f" scrollbarMode="showOnDemand" >
@@ -1071,7 +1044,6 @@ class oscReaderStats(Screen, OscamInfo):
 		</screen>""" % (sizeH, sizeLH)
 
 	def __init__(self, session, reader):
-		global HDSKIN, sizeH
 		Screen.__init__(self, session)
 		if reader == "all":
 			self.allreaders = True
@@ -1090,35 +1062,6 @@ class oscReaderStats(Screen, OscamInfo):
 
 	def exit(self):
 		self.close()
-
-	def buildList(self, data):
-		caids = list(data.keys())
-		caids.sort()
-		outlist = []
-		res = [("Caid", "System", "1", "2", "3", "4", "5", "Total", "Reshare", "")]
-		for i in caids:
-			csum = 0
-			ca_id = i
-			csystem = data[i]["system"]
-			hops = data[i]["hop"]
-			csum += sum(hops)
-			creshare = data[i]["reshare"]
-			prov = data[i]["provider"]
-			if not HDSKIN:
-				providertxt = _("Providers: ")
-				linefeed = ""
-			else:
-				providertxt = ""
-				linefeed = "\n"
-			for j in prov:
-				providertxt += "%s - %s%s" % (j[0], j[1], linefeed)
-			res.append((ca_id,
-				csystem,
-				str(hops[1]), str(hops[2]), str(hops[3]), str(hops[4]), str(hops[5]), str(csum), str(creshare),
-				providertxt[:-1]
-				))  # noqa: E123
-			outlist.append(res)
-		return res
 
 	def sortData(self, datalist, sort_col, reverse=False):
 		return sorted(datalist, key=itemgetter(sort_col), reverse=reverse)
