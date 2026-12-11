@@ -1,3 +1,4 @@
+from ipaddress import ip_address
 from os import path as ospath
 import time
 from operator import itemgetter
@@ -40,6 +41,34 @@ def check_NAMEBIN2():
 	if fileExists("/tmp/.ncam/ncam.version"):
 		NAMEBIN2 = "Ncam"
 	return NAMEBIN2
+
+
+def localWebifIP():
+	# 127.0.0.1 can get 403 from the OSCam webif, so prefer the box's own address
+	ip = "127.0.0.1"
+	for iface in ("eth0", "wlan0"):
+		ifconfig = getIfConfig(iface)
+		if "addr" in ifconfig:
+			ip = ifconfig["addr"]
+	return ip
+
+
+def ipAllowed(ip, allowed):
+	# allowed is an OSCam "httpallowed" value: comma separated addresses and "from-to" ranges
+	try:
+		address = ip_address(ip)
+	except ValueError:
+		return False
+	for entry in allowed.split(","):
+		low, sep, high = entry.strip().partition("-")
+		try:
+			low = ip_address(low.strip())
+			high = ip_address(high.strip()) if sep else low
+		except ValueError:
+			continue
+		if low.version == address.version and low <= address <= high:
+			return True
+	return False
 
 
 f = 1
@@ -110,15 +139,13 @@ class OscamInfo:
 
 	def getUserData(self):
 		NAMEBIN = check_NAMEBIN()
-		[webif, port, conf, ipcompiled] = self.confPath()
+		webif, port, conf, ipcompiled = self.confPath()
 		if conf is None:
 			conf = ""
 		conf += "/%s.conf" % NAMEBIN
 
-		# Assume that oscam webif is NOT blocking localhost, IPv6 is also configured if it is compiled in,
-		# and no user and password are required
+		# Assume that the webif is not blocking us and no user and password are required
 		blocked = False
-		ipconfigured = ipcompiled
 		user = pwd = None
 
 		ret = _("%s webif disabled") % NAMEBIN
@@ -139,17 +166,12 @@ class OscamInfo:
 						elif "httpport" in i.lower():
 							port = i.split("=", 1)[1].strip()
 						elif "httpallowed" in i.lower():
-							# Once we encounter a httpallowed statement, we have to assume oscam/ncam webif is blocking us
-							allowed = i.split("=", 1)[1].strip()
-							if "::1" not in allowed:
-								ipconfigured = False
-							if "::1" in allowed or "127.0.0.1" in allowed or "0.0.0.0-255.255.255.255" in allowed:
-								# ... until we find either 127.0.0.1 or ::1 in allowed list
-								blocked = False  # noqa: F841
-							else:
-								blocked = True
-			if not blocked:
-				ret = [user, pwd, port, ipconfigured]
+							# the webif only answers the addresses in httpallowed, so check the one openWebIF connects from
+							blocked = not ipAllowed(localWebifIP(), i.split("=", 1)[1].strip())
+			if blocked:
+				ret = _("%s webif does not allow %s (httpallowed in %s)") % (NAMEBIN, localWebifIP(), conf)
+			else:
+				ret = [user, pwd, port]
 		return ret
 
 	def openWebIF(self, part=None, reader=None):
@@ -165,25 +187,14 @@ class OscamInfo:
 				self.port = udata[2]
 				self.username = udata[0]
 				self.password = udata[1]
-				self.ipaccess = udata[3]
-
-			if self.ipaccess == "yes":
-				self.ip = "::1"
-			else:
-				self.ip = "127.0.0.1"
-			# self.ip = local address 127.0.0.1 gets 403 in Oscam webif so try to pick up box IP address.
-			eth0 = getIfConfig("eth0")
-			wlan0 = getIfConfig("wlan0")
-			if "addr" in eth0:
-				self.ip = eth0["addr"]
-			if "addr" in wlan0:
-				self.ip = wlan0["addr"]
-				# print("[OscamInfo][openWebIF]1 self.ip self.port  self.username self.password self.ipaccess", self.ip, "   ", self.port, "   ", self.username, "   ",  self.password, "   ", self.ipaccess)
+			self.ip = localWebifIP()
 		else:
 			self.ip = ".".join("%d" % d for d in config.oscaminfo.ip.value)
 			self.port = str(config.oscaminfo.port.value)
 			self.username = str(config.oscaminfo.username.value)
 			self.password = str(config.oscaminfo.password.value)
+			if config.oscaminfo.https.value:
+				self.proto = "https"
 			# print("[OscamInfo][openWebIF]2 self.ip self.port  self.username self.password", self.ip, "   ", self.port, "   ", self.username, "   ",  self.password)
 		if self.port.startswith('+'):
 			self.proto = "https"
@@ -214,7 +225,7 @@ class OscamInfo:
 		request = Request(self.url)
 		err = False
 		try:
-			data = opener.open(request, timeout=10).read()
+			data = opener.open(request, timeout=5).read()  # the requests block the screen, so don't wait long
 			# print("[OscamInfo][openWebIF] data=", data)
 		except URLError as e:
 			print("[OscamInfo][openWebIF] error: %s" % e)
@@ -520,7 +531,11 @@ class OscamInfoMenu(Screen):
 			elif entry == 4:
 				osc = OscamInfo()
 				reader = osc.getReaders("cccam")  # get list of available CCcam-Readers
-				if isinstance(reader, list):
+				if reader is None:
+					self.webifError()
+				elif not reader:
+					self.session.open(MessageBox, _("No CCcam readers found."), MessageBox.TYPE_INFO)
+				else:
 					if len(reader) == 1:
 						self.session.open(oscEntitlements, reader[0][1])
 					else:
@@ -529,18 +544,22 @@ class OscamInfoMenu(Screen):
 			elif entry == 5:
 				osc = OscamInfo()
 				reader = osc.getReaders()
-				if reader is not None:
+				if reader is None:
+					self.webifError()
+				else:
 					reader.append((_("All"), "all"))
-					if isinstance(reader, list):
-						if len(reader) == 1:
-							self.session.open(oscReaderStats, reader[0][1])
-						else:
-							self.callbackmode = "readers"
-							self.session.openWithCallback(self.chooseReaderCallback, ChoiceBox, title=_("Choose reader"), list=reader)
+					if len(reader) == 1:
+						self.session.open(oscReaderStats, reader[0][1])
+					else:
+						self.callbackmode = "readers"
+						self.session.openWithCallback(self.chooseReaderCallback, ChoiceBox, title=_("Choose reader"), list=reader)
 			elif entry == 6:
 				self.session.open(OscamInfoConfigScreen)
 		else:
 			self.session.open(MessageBox, _("Oscam/Ncam not running - start Cam to obtain information."), MessageBox.TYPE_INFO)
+
+	def webifError(self):
+		self.session.open(MessageBox, _("No valid reply from the %s webif.\nCheck that the cam is running and the settings in Setup.") % check_NAMEBIN2(), MessageBox.TYPE_ERROR)
 
 	def chooseReaderCallback(self, retval):
 		print(retval)
@@ -810,10 +829,13 @@ class oscInfo(Screen, OscamInfo):
 				res.append((eListboxPythonMultiContent.TYPE_PIXMAP, 0, (self.itemheight - 2) * f, self.sizeLH, 2 * f, png))
 		return res
 
+	def buildErrorEntry(self, message):
+		return ["", (eListboxPythonMultiContent.TYPE_TEXT, 5 * f, 2 * f, self.sizeLH, self.itemheight * f, 0, RT_HALIGN_LEFT, message, int("0xf23d21", 16))]
+
 	def buildLogListEntry(self, listentry):
 		res = [""]
 		for i in listentry:
-			if i.strip() != "" or i is not None:
+			if i.strip():
 				res.append((eListboxPythonMultiContent.TYPE_TEXT, 5 * f, 0, self.sizeLH, self.itemheight * f, 2, RT_HALIGN_LEFT, i))
 		return res
 
@@ -828,7 +850,7 @@ class oscInfo(Screen, OscamInfo):
 		self.itemheight = 25
 		# print("[OscamInfo][showData] data[0], data[1]", data[0], "   ", data[1])
 		if data[0]:
-			# print("[OscamInfo][showData] data[0], data[1] not isinstance(data[1], str)")
+			self.errmsg = ""  # a refresh after an error uses the normal fonts again
 			if self.what != "l":
 				heading = (self.HEAD[self.NAME], self.HEAD[self.PROT], self.HEAD[self.CAID_SRVID],
 						self.HEAD[self.SRVNAME], self.HEAD[self.ECMTIME], self.HEAD[self.IP_PORT], "")
@@ -856,11 +878,8 @@ class oscInfo(Screen, OscamInfo):
 				self["key_blue"].setText("")
 				self.itemheight = 20
 		else:
-			self.errmsg = (data[1],)
-			if config.oscaminfo.autoupdate.value:
-				self.loop.stop()
-			for i in self.errmsg:
-				self.out.append(self.buildListEntry((i,)))
+			self.errmsg = (data[1],)  # the auto update keeps running, so the list recovers when the webif answers again
+			self.out.append(self.buildErrorEntry(_("Error") + ": " + data[1]))
 			self.setTitle(_("Error") + ": " + data[1])
 			self["key_green"].setText(_("Clients"))
 			self["key_yellow"].setText(_("Servers"))
@@ -976,7 +995,7 @@ class oscEntitlements(Screen, OscamInfo):
 			res.append((ca_id,
 				csystem,
 				str(hops[1]), str(hops[2]), str(hops[3]), str(hops[4]), str(hops[5]), str(csum), str(creshare),
-				providertxt[:-1]
+				providertxt.rstrip("\n")
 				))  # noqa: E123
 			outlist.append(res)
 		return res
@@ -1139,26 +1158,19 @@ class oscReaderStats(Screen, OscamInfo):
 				ecm = ecmstat.findall("ecm")
 				if ecmcount > 0:
 					for j in ecm:
-						caid = j.attrib["caid"]
-						channel = j.attrib["channelname"]
-						avgtime = j.attrib["avgtime"]
-						lasttime = j.attrib["lasttime"]
-						# retcode = j.attrib["rc"]
-						rcs = j.attrib["rcs"]
+						caid = j.attrib.get("caid", "")
+						channel = j.attrib.get("channelname", "")
+						rcs = j.attrib.get("rcs", "")
 						num = j.text if (j.text or "").isdigit() else 0
+						avg_time = last_time = last_req = ""
 						if rcs == "found":
-							avg_time = str(float(avgtime) / 1000)[:5]
-							last_time = str(float(lasttime) / 1000)[:5]
-							if "lastrequest" in j.attrib:
-								lastreq = j.attrib["lastrequest"]
-								try:
-									last_req = lastreq.split("T")[1][:-5]
-								except IndexError:
-									last_req = time.strftime("%H:%M:%S", time.localtime(float(lastreq)))
-							else:
-								last_req = ""
-						else:
-							avg_time = last_time = last_req = ""
+							try:  # a webif without or with other values for these must not crash the screen
+								avg_time = str(float(j.attrib.get("avgtime", 0)) / 1000)[:5]
+								last_time = str(float(j.attrib.get("lasttime", 0)) / 1000)[:5]
+								if lastreq := j.attrib.get("lastrequest", ""):
+									last_req = lastreq.split("T")[1][:-5] if "T" in lastreq else time.strftime("%H:%M:%S", time.localtime(float(lastreq)))
+							except (ValueError, OverflowError, OSError) as err:
+								print("[OscamInfo][oscReaderStats] bad ecm entry:", err)
 						# if lastreq != "":
 						# 	last_req = lastreq.split("T")[1][:-5]
 						if self.allreaders:
@@ -1200,9 +1212,10 @@ class OscamInfoConfigScreen(ConfigListScreen, Screen):
 		oscamconfig = [(getConfigListEntry(_("Read Userdata from %s.conf") % check_NAMEBIN(), config.oscaminfo.userdatafromconf))]
 		if not config.oscaminfo.userdatafromconf.value:
 			oscamconfig.append(getConfigListEntry(_("Username (httpuser)"), config.oscaminfo.username))
-			oscamconfig.append(getConfigListEntry(_("Password (httpwd)"), config.oscaminfo.password))
+			oscamconfig.append(getConfigListEntry(_("Password (httppwd)"), config.oscaminfo.password))
 			oscamconfig.append(getConfigListEntry(_("IP address"), config.oscaminfo.ip))
 			oscamconfig.append(getConfigListEntry(_("Port"), config.oscaminfo.port))
+			oscamconfig.append(getConfigListEntry(_("Use https"), config.oscaminfo.https))
 		oscamconfig.append(getConfigListEntry(_("Automatically update Client/Server View?"), config.oscaminfo.autoupdate))
 		if config.oscaminfo.autoupdate.value:
 			oscamconfig.append(getConfigListEntry(_("Update interval (in seconds)"), config.oscaminfo.intervall))
