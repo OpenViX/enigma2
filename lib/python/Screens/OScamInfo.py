@@ -19,7 +19,7 @@ import skin
 from Tools.LoadPixmap import LoadPixmap
 from Tools.Directories import SCOPE_CURRENT_SKIN, resolveFilename, fileExists
 
-from ssl import _create_unverified_context
+from ssl import CERT_NONE, create_default_context
 from urllib.request import Request, HTTPHandler, HTTPSHandler, HTTPPasswordMgrWithDefaultRealm, HTTPDigestAuthHandler, build_opener
 from urllib.error import URLError
 import urllib.parse
@@ -199,8 +199,13 @@ class OscamInfo:
 		# print("[OscamInfo][openWebIF] NAMEBIN=%s, NAMEBIN=%s url=%s" % (NAMEBIN, NAMEBIN, self.url))
 		# print("[OscamInfo][openWebIF] self.url=%s" % self.url)
 		handlers = [HTTPHandler()]
-		if self.proto == "https":  # the webif certificate is normally self-signed
-			handlers.append(HTTPSHandler(context=_create_unverified_context()))
+		if self.proto == "https":
+			# The OSCam webif certificate is normally self-signed, so it is not verified.
+			# This also applies when the webif IP points to a remote host.
+			context = create_default_context()
+			context.check_hostname = False
+			context.verify_mode = CERT_NONE
+			handlers.append(HTTPSHandler(context=context))
 		if self.username:
 			pwman = HTTPPasswordMgrWithDefaultRealm()
 			pwman.add_password(None, self.url, self.username, self.password)
@@ -271,9 +276,10 @@ class OscamInfo:
 					ecmtime = client.find("request").attrib["ecmtime"]
 					# print("[OscamInfo][readXML] ecmtime", ecmtime)
 					try:
-						ecmtime = str(float(ecmtime) / 1000)[:5]
+						ecmtime = float(ecmtime)
 					except ValueError:
-						ecmtime = _("n/a")
+						ecmtime = 0
+					ecmtime = str(ecmtime / 1000)[:5] if ecmtime > 0 else _("n/a")  # OSCam reports 0 when there is no ECM time
 				srvname = client.find("request").text
 				srvname_short = _("n/a")
 				if srvname is not None:
