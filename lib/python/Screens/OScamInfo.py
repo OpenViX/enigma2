@@ -499,7 +499,9 @@ class OscamInfoMenu(Screen):
 
 	def goEntry(self, entry):
 		NAMEBIN = check_NAMEBIN()
-		if entry in (0, 6) or fileExists("/tmp/.%s/%s.version" % (NAMEBIN, NAMEBIN)):  # ecm info and setup work without a running cam
+		# ecm info and setup work without a cam; the webif entries need the local cam only to read the user data from its conf,
+		# otherwise the webif can be on another machine (the IP in setup) and openWebIF reports when it can't be reached
+		if entry in (0, 6) or not config.oscaminfo.userdatafromconf.value or fileExists("/tmp/.%s/%s.version" % (NAMEBIN, NAMEBIN)):
 			if entry in (1, 2, 3) and config.oscaminfo.userdatafromconf.value and self.osc.confPath()[0] is None:
 				config.oscaminfo.userdatafromconf.setValue(False)
 				config.oscaminfo.userdatafromconf.save()
