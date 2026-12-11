@@ -326,6 +326,9 @@ class VIXStartCam(Screen):
 		print("[SoftcamManager] Stopping " + self.selectedcam)
 		with open("/tmp/cam.check.log", "a") as output:
 			output.write(datetime.now().strftime("%Y-%m-%d %H:%M") + ": Stopping: " + self.selectedcam + "\n")
+		if "/usr/softcams/" + self.selectedcam in config.softcammanager.softcams_autostart.value:  # keep the timed check from starting it while it is stopped, doStart removes it again
+			with open("/tmp/SoftcamsDisableCheck", "a") as fileout:
+				fileout.write(self.selectedcam + "\n")
 		if self.selectedcam.endswith(".sh"):
 			self.Console.ePopen("/usr/softcams/" + self.selectedcam + " stop")
 			if path.exists("/tmp/SoftcamsScriptsRunning"):  # doStart adds it again
