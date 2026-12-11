@@ -91,7 +91,11 @@ class NSCommon:
 		self.updateTimer.start(3000, True)  # give the service time to start or stop, without freezing the GUI
 
 	def removeComplete(self, result=None, retval=None, extra_args=None):
-		if self.reboot_at_end:
+		result = result.decode()
+		print(f"[NetworkSetup][removeComplete] retval:{retval} result;{result}")
+		if retval:  # opkg failed
+			self.session.openWithCallback(self.operationFailed, MessageBox, result, type=MessageBox.TYPE_ERROR, timeout=10, close_on_any_key=True)
+		elif self.reboot_at_end:
 			restartbox = self.session.openWithCallback(self.operationComplete, MessageBox,
 				_("Your %s %s needs to be restarted to complete the removal of %s\nDo you want to reboot now ?") % (DISPLAYBRAND, MACHINENAME, self.getTitle()), MessageBox.TYPE_YESNO)
 			restartbox.setTitle(_("Reboot required"))
@@ -102,7 +106,7 @@ class NSCommon:
 		result = result.decode()
 		print(f"[NetworkSetup][installComplete] retval:{retval} result;{result}")
 		if retval:  # opkg failed
-			self.session.openWithCallback(self.installFailed, MessageBox, result, type=MessageBox.TYPE_ERROR, timeout=10, close_on_any_key=True)
+			self.session.openWithCallback(self.operationFailed, MessageBox, result, type=MessageBox.TYPE_ERROR, timeout=10, close_on_any_key=True)
 		elif self.reboot_at_end:
 			restartbox = self.session.openWithCallback(self.operationComplete, MessageBox,
 				_("Your %s %s needs to be restarted to complete the installation of %s\nDo you want to reboot now ?") % (DISPLAYBRAND, MACHINENAME, self.getTitle()), MessageBox.TYPE_YESNO)
@@ -110,7 +114,7 @@ class NSCommon:
 		else:
 			self.close()
 
-	def installFailed(self, answer=None):
+	def operationFailed(self, answer=None):
 		self.updateService()
 
 	def setupClosed(self, *args):
