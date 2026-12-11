@@ -25,6 +25,14 @@
  *           autoIcon : 0 none, 1 autotimer, 2 icetv
  *           timerKind: 0 none, 1 record, 2 zap   (timer touching the event, selects the background)
  *           fullMatch: 1 if the timer spans the entire event (selects the record/zap colours)
+ *
+ * Optional settings of setConfig(), all off by default:
+ *   cellRadius, cellGap: "flat" cells. Either one makes every cell a rounded box in its colour with a gap after and
+ *           below it, instead of the boxes with borders or the graphic pixmaps. A service cell with a fully transparent
+ *           colour has no box.
+ *   pastColors: flat cells of events that are over use colForePast / colBackPast
+ *   timeFormat: strftime() format of the start time, drawn in fontEventTime under the title where the cell is high enough
+ *   progressHeight: height of a progress bar at the bottom of the events that are on now
  */
 class eListboxEpgGridContent: public eListboxPythonMultiContent
 {
@@ -52,10 +60,13 @@ public:
 		colForeZap, colForeZapSel, colBackZap, colBackZapSel,
 		colBorder,
 		colServiceFore, colServiceBack, colServiceForeNow, colServiceBackNow, colServiceBorder,
+		colForePast, colBackPast,
+		colTimeFore, colTimeForeSel,
+		colProgress, colProgressSel, colProgressBack, colProgressBackSel,
 		colElements
 	};
 
-	enum { fontService, fontEvent, fontElements };
+	enum { fontService, fontEvent, fontEventTime, fontElements };
 
 	void setPixmap(int type, ePtr<gPixmap> &pic);
 	void setColor(int type, unsigned int argb);
@@ -92,6 +103,10 @@ private:
 		int serviceNumberWidth, piconWidth, infoWidth;
 		int serviceNameAlign, serviceNumberAlign, eventAlign;
 		int recIconPos; // 0 hide, 1 middle, 2 top, 3 bottom
+		int cellRadius, cellGap, progressHeight;
+		bool pastColors;
+		std::string timeFormat;
+		bool flat() const { return cellRadius > 0 || cellGap > 0; }
 		Config();
 	} m_cfg;
 
@@ -113,6 +128,8 @@ private:
 	void blitPix(gPainter &painter, gPixmap *pix, const eRect &rect, int flags);
 	void fillRect(gPainter &painter, const eRect &rect, const gRGB &color);
 	void drawBox(gPainter &painter, const eRect &rect, const gRGB &back, const gRGB &border, int bw);
+	void drawCell(gPainter &painter, const eRect &rect, const gRGB &color, bool over);
+	void paintTitle(gPainter &painter, const eRect &rect, PyObject *event, long long begin, bool selected, const gRGB &fore, int ellipsis);
 #endif
 };
 
