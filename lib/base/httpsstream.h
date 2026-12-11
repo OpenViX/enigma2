@@ -45,7 +45,10 @@ class eHttpsStream: public iTsSource, public sigc::trackable, public eThread
 	volatile bool threadAbort;
 	void detectStreamRelay(const std::string &url);
 	ssize_t sslRead(void *buf, size_t count);
-	void fillRingBuffer();
+	bool fillRingBuffer(size_t &received); /* true: connection lost (not aborted) */
+	bool connectStream();
+	volatile bool reconnecting;
+	long long contentLength;
 	ssize_t readFromRing(void *buf, size_t count);
 
 	/* iTsSource */
