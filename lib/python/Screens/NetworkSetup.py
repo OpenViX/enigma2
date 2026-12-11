@@ -42,7 +42,7 @@ if isPluginInstalled("WirelessLan"):
 opkgConsole = Console(binary=True)  # not owned by a screen, so opkg is not killed when the screen closes
 serviceConsole = Console()  # the same for the other commands of the service screens
 serviceConsoleB = Console(binary=True)
-opkgRunning = set()  # services with an opkg install or remove still running, which can outlive their screen
+opkgRunning = {}  # service name: title, for the opkg installs and removes still running, which can outlive their screen
 
 
 class LogBase(TextBox):
@@ -143,19 +143,20 @@ class NSCommon:
 		self.message = self.session.openWithCallback(self.messageClosed, MessageBox, _("Please wait..."), MessageBox.TYPE_INFO)
 		self.message.setTitle(title)
 		service = self.service_name
-		opkgRunning.add(service)
+		opkgRunning[service] = self.getTitle()
 		finished = self.whileOpen(self.opkgFinished)
 
 		def opkgDone(result, retval, callback):
-			opkgRunning.discard(service)
+			opkgRunning.pop(service, None)
 			finished(result, retval, callback)
 
 		opkgConsole.ePopen(command, opkgDone, callback)
 
-	def opkgInProgress(self, callback=None, runningAtQuery=False):  # True after telling the user, when an install or remove of this service is still running
-		if not runningAtQuery and self.service_name not in opkgRunning:  # if it ran when opkg was queried, the query may be out of date even when it has finished since
+	def opkgInProgress(self, callback=None, runningAtQuery=False, anyService=False):  # True after telling the user, when an install or remove of this service, or with anyService of any service, is still running
+		running = [title for name, title in opkgRunning.items() if anyService or name == self.service_name]
+		if not running and not runningAtQuery:  # if it ran when opkg was queried, the query may be out of date even when it has finished since
 			return False
-		self.session.openWithCallback(callback, MessageBox, _("The installation or removal of %s is still running. Please try again when it has finished.") % self.getTitle(), MessageBox.TYPE_INFO, timeout=10)
+		self.session.openWithCallback(callback, MessageBox, _("The installation or removal of %s is still running. Please try again when it has finished.") % (", ".join(running) or self.getTitle()), MessageBox.TYPE_INFO, timeout=10)
 		return True
 
 	def opkgFinished(self, result, retval, callback):
@@ -198,14 +199,14 @@ class NSCommon:
 			self.updateService()
 
 	def RemovePackage(self, val):
-		if val:
+		if val and not self.opkgInProgress(anyService=True):  # opkg cannot run twice at once
 			self.doRemove(self.removeComplete, self.service_name)
 
 	def InstallPackage(self, val):
-		if val:
-			self.doInstall(self.installComplete, self.service_name)
-		else:
+		if not val:
 			self.close()
+		elif not self.opkgInProgress(lambda *args: self.close(), anyService=True):  # opkg cannot run twice at once
+			self.doInstall(self.installComplete, self.service_name)
 
 	def InstallPackageFailed(self, val):
 		self.close()
