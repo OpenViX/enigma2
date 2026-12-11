@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-10 16:12+0200\n"
-"PO-Revision-Date: 2026-12-10 16:24+0200\n"
+"POT-Creation-Date: 2026-12-11 12:34+0200\n"
+"PO-Revision-Date: 2026-12-11 20:45+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -1011,6 +1011,10 @@ msgstr[1] "%s päivitettyä ohjelmapakettia saatavilla"
 #, python-format
 msgid "%s webif disabled"
 msgstr "%s webif pois käytöstä"
+
+#, python-format
+msgid "%s webif does not allow %s (httpallowed in %s)"
+msgstr "%s webif ei salli %s (httpallowed kohdassa %s)"
 
 #, python-format
 msgid "%s%d Min"
@@ -2160,6 +2164,13 @@ msgstr "Animaatio"
 
 msgid "Anime"
 msgstr "Anime"
+
+msgid ""
+"Another job is running,\n"
+"Please wait for it to finish, before trying again."
+msgstr ""
+"Toinen tehtävä on käynnissä.\n"
+"Odota, kunnes se on valmis, ennen kuin yrität uudelleen."
 
 msgid "Antarctica"
 msgstr "Antarctica"
@@ -8602,10 +8613,6 @@ msgstr "Letterbox"
 msgid "Letterbox zoom"
 msgstr "Letterbox suurennus"
 
-#, python-format
-msgid "Libdvbcsa version:\t%s\n"
-msgstr "Libdvbcsa-versio:\t%s\n"
-
 msgid "Liberia"
 msgstr "Liberia"
 
@@ -9834,6 +9841,9 @@ msgstr "DVDROM-asemaa ei löytynyt!"
 msgid "No -check dmxcsa installation and Oscam status"
 msgstr "Ei -tarkista dmxcsa:n asennus ja Oscamin tila"
 
+msgid "No CCcam readers found."
+msgstr "CCcam-lukijoita ei löytynyt."
+
 msgid "No Category"
 msgstr "Ei kategoriaa"
 
@@ -10021,6 +10031,14 @@ msgstr "Ei päivityksiä saatavilla. Paina OK poistuaksesi."
 
 msgid "No user installed plugins found"
 msgstr "Käyttäjän asentamia lisäosia ei löydy"
+
+#, python-format
+msgid ""
+"No valid reply from the %s webif.\n"
+"Check that the cam is running and the settings in Setup."
+msgstr ""
+"%s webif:ltä ei saatu kelvollista vastausta.\n"
+"Tarkista, että cam on käynnissä ja että asetukset on määritetty kohdassa 'Asetukset'."
 
 msgid "No wireless networks found! Searching..."
 msgstr "WLAN-verkkoja ei löytynyt! Etsitään..."
@@ -10626,6 +10644,9 @@ msgstr "Läpivienti"
 
 msgid "Password"
 msgstr "Salasana"
+
+msgid "Password (httppwd)"
+msgstr "Salasana (httppwd)"
 
 msgid "Password (httpuser)"
 msgstr "Salasana (httpuser)"
@@ -14633,6 +14654,9 @@ msgstr "Ohjelmiston päivitys"
 msgid "Software update settings"
 msgstr "Ohjelmistopäivityksen asetukset"
 
+msgid "Software versions"
+msgstr "Ohjelmistoversiot"
+
 msgid "Solomon Islands"
 msgstr "Solomon Islands"
 
@@ -15383,7 +15407,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 10.12.2026 ---\n"
+"--- 11.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -15685,6 +15709,10 @@ msgstr "Kuvan korkeus. Syöte skaalataan vastaamaan tätä arvoa."
 
 msgid "The image will then be downloaded to the 'Backup location'."
 msgstr "Image ladataan sitten paikkaan 'Varmuuskopion sijainti'."
+
+#, python-format
+msgid "The installation or removal of %s is still running. Please try again when it has finished."
+msgstr "Kohteen %s asennus tai poisto on yhä käynnissä. Yritä uudelleen, kun se on valmistunut."
 
 msgid "The list is already sorted to the default."
 msgstr "Luettelo on jo lajiteltu oletusasetuksen mukaan."
@@ -16871,6 +16899,9 @@ msgstr "Käytä taajuutta tai kanavaa"
 
 msgid "Use geolocation to set the current time zone location"
 msgstr "Käytä geolokaatiota asettaaksesi aikavyöhykkeen"
+
+msgid "Use https"
+msgstr "Käytä https-yhteyttä"
 
 msgid "Use individual settings for each directory"
 msgstr "Käytä joka hakemistolle yksilöllisiä asetuksia"
@@ -18907,6 +18938,9 @@ msgstr "vapaa-ajan harrastukset (yleinen)"
 msgid "length"
 msgstr "Pituus"
 
+msgid "libdvbcsa disabled"
+msgstr "libdvbcsa pois käytöstä"
+
 msgid "limit ..., aborting !"
 msgstr "raja ..., keskeytetään !"
 
@@ -19166,6 +19200,12 @@ msgstr "esikouluikäisten lastenohjelma"
 
 msgid "preserve bookmarks in cuts"
 msgstr "säilytä kirjanmerkit leikkauksissa"
+
+msgid "press OK"
+msgstr "paina OK"
+
+msgid "press OK to return"
+msgstr "Paina OK palataksesi"
 
 msgid "print debug"
 msgstr "tulosta vianmääritys"
