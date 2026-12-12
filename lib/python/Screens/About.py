@@ -629,7 +629,7 @@ class SystemNetworkInfo(AboutBase):
 		self.AboutText += _("Bytes sent:") + "\t" + bytesToHumanReadable(int(tx_bytes)) + "\n"
 		speed = fileReadLine(f"/sys/class/net/{self.iface}/speed", default="")  # -1 or unreadable when there is no link
 		if speed.isdigit() and int(speed) > 0:
-			self.AboutText += _("Speed:") + "\t" + speed + _("Mb/s") + "\n"
+			self.AboutText += _("Speed:") + "\t" + speed + " " + _("Mb/s") + "\n"
 		hostname = fileReadLine("/proc/sys/kernel/hostname", default="")
 		self.AboutText += "\n" + _("Hostname:") + "\t" + hostname + "\n"
 		self["AboutScrollLabel"].setText(self.AboutText)
