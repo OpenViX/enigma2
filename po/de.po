@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 12:45+0000\n"
+"POT-Creation-Date: 2026-12-12 16:43+0000\n"
 "PO-Revision-Date: 2026-02-07 11:44+0200\n"
 "Last-Translator: xcentaurix\n"
 "Language-Team: AndyBlacburn, j-ot, Trial, xcentaurix\n"
@@ -771,18 +771,16 @@ msgid "%d cores"
 msgstr "%d Kerne"
 
 #, python-format
-msgid "%d days"
-msgstr "%d Tage"
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] "%d Tag"
+msgstr[1] "%d Tage"
 
 #, python-format
 msgid "%d hour"
 msgid_plural "%d hours"
 msgstr[0] "%d Stunde"
 msgstr[1] "%d Stunden"
-
-#, python-format
-msgid "%d hours"
-msgstr "%d Stunden"
 
 #, python-format
 msgid "%d items"
@@ -839,10 +837,6 @@ msgid "%d second"
 msgid_plural "%d seconds"
 msgstr[0] "%d Sekunde"
 msgstr[1] "%d Sekunden"
-
-#, python-format
-msgid "%d seconds"
-msgstr "%d Sekunden"
 
 #, python-format
 msgid "%d slots have been created on the device.\n"
@@ -1018,6 +1012,10 @@ msgid "%s webif disabled"
 msgstr "%s Web-Interface deaktiviert"
 
 #, python-format
+msgid "%s webif does not allow %s (httpallowed in %s)"
+msgstr "%s Web-Interface erlaubt %s nicht (httpallowed in %s)"
+
+#, python-format
 msgid "%s%d Min"
 msgstr "%s%d Min"
 
@@ -1073,9 +1071,8 @@ msgstr "(PiP)"
 msgid "(Radio)"
 msgstr "(Radio)"
 
-#, python-format
-msgid "(Show only reader) (%s)"
-msgstr "(Zeige nur Kartenleser) (%s)"
+msgid "(Show only reader)"
+msgstr "(Zeige nur Kartenleser)"
 
 msgid "(TV)"
 msgstr "(TV)"
@@ -1154,18 +1151,6 @@ msgstr "/s"
 
 msgid "0"
 msgstr "0"
-
-msgid "1 day"
-msgstr "1 Tag"
-
-msgid "1 hour"
-msgstr "1 Stunde"
-
-msgid "1 minute"
-msgstr "1 Minute"
-
-msgid "1 second"
-msgstr "1 Sekunde"
 
 msgid "1,1"
 msgstr ""
@@ -2177,6 +2162,13 @@ msgstr "Animationen"
 
 msgid "Anime"
 msgstr ""
+
+msgid ""
+"Another job is running,\n"
+"Please wait for it to finish, before trying again."
+msgstr ""
+"Ein anderer Job läuft gerade,\n"
+"bitte warten, bis er beendet ist, und dann erneut versuchen."
 
 msgid "Antarctica"
 msgstr "Antarctica"
@@ -4429,6 +4421,9 @@ msgstr "Erstelle Liste der installierten Plugins..."
 msgid "Creating partition"
 msgstr "Partition erstellen"
 
+msgid "Creating the swap file failed."
+msgstr "Die Swap-Datei konnte nicht erstellt werden."
+
 msgid "Creating zip..."
 msgstr "Erstelle ZIP..."
 
@@ -5744,6 +5739,9 @@ msgstr "ECM Zeit"
 
 msgid "Ecm avg"
 msgstr "ECM Durchschnitt"
+
+msgid "Ecm info"
+msgstr "ECM-Info"
 
 msgid "Ecm last"
 msgstr "Letztes ECM"
@@ -8244,6 +8242,9 @@ msgstr "Ungültiges Verzeichnis ausgewählt: %s"
 msgid "Invalid location"
 msgstr "Fehlerhaftes Verzeichnis"
 
+msgid "Invalid reply from webif"
+msgstr "Ungültige Antwort vom Web-Interface"
+
 msgid "Invalid transponder data"
 msgstr "Ungültige Transponderdaten"
 
@@ -8609,10 +8610,6 @@ msgstr "Letterbox"
 
 msgid "Letterbox zoom"
 msgstr "Letterbox"
-
-#, python-format
-msgid "Libdvbcsa version:\t%s\n"
-msgstr "Libdvbcsa-Version:\t%s\n"
 
 msgid "Liberia"
 msgstr "Liberia"
@@ -9838,6 +9835,9 @@ msgstr "Kein (unterstütztes) DVD-Laufwerk gefunden."
 msgid "No -check dmxcsa installation and Oscam status"
 msgstr "Nein - Installation von dmxcsa und Oscam-Status prüfen"
 
+msgid "No CCcam readers found."
+msgstr "Keine CCcam-Reader gefunden."
+
 msgid "No Category"
 msgstr ""
 
@@ -10013,6 +10013,14 @@ msgstr "Keine Updates gefunden. Weiter mit 'OK'."
 
 msgid "No user installed plugins found"
 msgstr "Keine installierten Plugins gefunden"
+
+#, python-format
+msgid ""
+"No valid reply from the %s webif.\n"
+"Check that the cam is running and the settings in Setup."
+msgstr ""
+"Keine gültige Antwort vom %s Web-Interface.\n"
+"Bitte prüfen, ob die Cam läuft, und die Einstellungen im Setup kontrollieren."
 
 msgid "No wireless networks found! Searching..."
 msgstr "Kein WLAN gefunden - suche..."
@@ -10614,6 +10622,9 @@ msgstr "Durchschleifen"
 
 msgid "Password"
 msgstr "Passwort"
+
+msgid "Password (httppwd)"
+msgstr "Passwort (httppwd)"
 
 msgid "Password (httpuser)"
 msgstr "Passwort (httpuser)"
@@ -14619,6 +14630,9 @@ msgstr "Software-Update"
 msgid "Software update settings"
 msgstr "Software-Update-Einstellungen"
 
+msgid "Software versions"
+msgstr "Software-Versionen"
+
 msgid "Solomon Islands"
 msgstr "Solomon Islands"
 
@@ -14645,9 +14659,6 @@ msgstr "Feeds sind wegen Wartungsarbeiten nicht erreichbar"
 
 msgid "Sorry the feeds are down for maintenance. Please try again later."
 msgstr "Wegen Wartungsarbeiten sind die Feeds zurzeit nicht erreichbar - bitte später erneut versuchen."
-
-msgid "Sorry the feeds are down for maintenance. Please try using Backup manager to restore plugins later."
-msgstr "Wegen Wartungsarbeiten sind die Feeds zurzeit nicht erreichbar - bitte Backup-Manager später verwenden, um Plugins wiederherzustellen."
 
 msgid "Sorry the feeds are down for maintenance. Please try using the Backup manager to restore plugins later."
 msgstr "Wegen Wartungsarbeiten sind die Feeds zurzeit nicht erreichbar - bitte Backup-Manager später verwenden, um Plugins wiederherzustellen."
@@ -14821,10 +14832,10 @@ msgid "Standby"
 msgstr "Standby"
 
 msgid "Standby & Restart"
-msgstr "Standby/Neustart"
+msgstr "Power"
 
 msgid "Standby / restart"
-msgstr "Standby/Neustart"
+msgstr "Power"
 
 msgid "Standby LED"
 msgstr "Standby-LED"
@@ -15667,6 +15678,10 @@ msgstr "Bildhöhe: Der Input wird auf diesen Wert skaliert."
 msgid "The image will then be downloaded to the 'Backup location'."
 msgstr "Das Image wird in das Backup-Verzeichnis heruntergeladen."
 
+#, python-format
+msgid "The installation or removal of %s is still running. Please try again when it has finished."
+msgstr "Die Installation oder Entfernung von %s läuft noch - bitte erneut versuchen, wenn sie beendet ist."
+
 msgid "The list is already sorted to the default."
 msgstr "Die Sortierung ist schon auf Standard."
 
@@ -15710,6 +15725,9 @@ msgstr "Sender wurde zu Favoriten hinzugefügt."
 
 msgid "The service has been added to the selected bouquet."
 msgstr "Sender wurde zur gewählten Favoritenliste hinzugefügt."
+
+msgid "The settings backup failed. Do you want to continue anyway?"
+msgstr "Die Sicherung der Einstellungen ist fehlgeschlagen. Trotzdem fortfahren?"
 
 #, python-format
 msgid "The user interface of your %s %s is restarting"
@@ -16846,6 +16864,9 @@ msgstr "Verwende Frequenz oder Sender"
 
 msgid "Use geolocation to set the current time zone location"
 msgstr "Verwende Geolocation, um die Zeitzone festzulegen"
+
+msgid "Use https"
+msgstr "https verwenden"
 
 msgid "Use individual settings for each directory"
 msgstr "Individuelle Einstellungen für jeden Ordner verwenden"
@@ -18033,10 +18054,6 @@ msgid "Your %s %s is not connected to the Internet. Please check your network se
 msgstr "Die %s %s ist nicht mit dem Internet verbunden - bitte Netzwerkeinstellungen prüfen und erneut versuchen."
 
 #, python-format
-msgid "Your %s %s is not connected to the Internet. Please try using Backup manager to restore plugins later."
-msgstr "Die %s %s ist nicht mit dem Internet verbunden - bitte die Plugins mit dem Backup-Manager später wiederherstellen."
-
-#, python-format
 msgid "Your %s %s is not connected to the Internet. Please try using the Backup manager to restore plugins later."
 msgstr "Die %s %s ist nicht mit dem Internet verbunden - bitte die Plugins mit dem Backup-Manager später wiederherstellen."
 
@@ -18880,6 +18897,9 @@ msgstr "Freizeit/Hobby (allgemein)"
 msgid "length"
 msgstr "Länge"
 
+msgid "libdvbcsa disabled"
+msgstr "libdvbcsa deaktiviert"
+
 msgid "limit ..., aborting !"
 msgstr "Grenzwert erreicht - breche ab..."
 
@@ -19036,6 +19056,9 @@ msgstr "keine"
 msgid "normal"
 msgstr "normal"
 
+msgid "not available"
+msgstr "nicht verfügbar"
+
 msgid "not configured"
 msgstr "nicht konfiguriert"
 
@@ -19136,6 +19159,12 @@ msgstr "Vorschulprogramm"
 
 msgid "preserve bookmarks in cuts"
 msgstr "Lesezeichen beim Schneiden erhalten"
+
+msgid "press OK"
+msgstr "OK drücken"
+
+msgid "press OK to return"
+msgstr "Zum Zurückkehren OK drücken"
 
 msgid "print debug"
 msgstr "Debug ausgeben"
