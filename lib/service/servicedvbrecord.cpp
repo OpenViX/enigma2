@@ -7,6 +7,7 @@
 #include <lib/dvb/epgcache.h>
 #include <lib/dvb/metaparser.h>
 #include <lib/base/nconfig.h>
+#include <lib/base/httpsstream.h>
 #include <lib/base/httpstream.h>
 #include <fcntl.h>
 
@@ -256,9 +257,18 @@ int eDVBServiceRecord::doPrepare()
 
 				m_record_ecm = false;
 				servicetype = eDVBServicePMTHandler::streamclient;
-				eHttpStream *f = new eHttpStream();
-				f->open(m_ref.path.c_str());
-				source = ePtr<iTsSource>(f);
+				if (m_ref.path.substr(0, 8) == "https://")
+				{
+					eHttpsStream *f = new eHttpsStream();
+					f->open(m_ref.path.c_str());
+					source = ePtr<iTsSource>(f);
+				}
+				else
+				{
+					eHttpStream *f = new eHttpStream();
+					f->open(m_ref.path.c_str());
+					source = ePtr<iTsSource>(f);
+				}
 			}
 			else
 			{
