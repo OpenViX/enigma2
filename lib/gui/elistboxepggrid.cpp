@@ -1,8 +1,10 @@
 #include <lib/gui/elistboxepggrid.h>
 #include <lib/gdi/epng.h>
 #include <lib/gdi/font.h>
+#include <lib/gui/ewidget.h>
 #include <lib/gui/ewindowstyle.h>
 #include <lib/base/eerror.h>
+#include <algorithm>
 #include <time.h>
 #include <stdio.h>
 #include <strings.h>
@@ -56,6 +58,11 @@ static int dictInt(PyObject *d, const char *key, int def)
 	return (int)pyLong(o, def);
 }
 
+static std::string dictStr(PyObject *d, const char *key)
+{
+	return pyStr(PyDict_GetItemString(d, key)); // borrowed
+}
+
 /* ---- config ----------------------------------------------------------------- */
 
 eListboxEpgGridContent::Config::Config()
@@ -68,6 +75,8 @@ eListboxEpgGridContent::Config::Config()
 	, serviceNumberAlign(gPainter::RT_HALIGN_LEFT | gPainter::RT_VALIGN_CENTER)
 	, eventAlign(gPainter::RT_HALIGN_LEFT | gPainter::RT_VALIGN_CENTER)
 	, recIconPos(1)
+	, cellRadius(0), cellGap(0), progressHeight(0)
+	, pastColors(false)
 {
 }
 
@@ -146,6 +155,11 @@ void eListboxEpgGridContent::setConfig(ePyObject config)
 	c.serviceNumberAlign = dictInt(config, "serviceNumberAlign", c.serviceNumberAlign);
 	c.eventAlign = dictInt(config, "eventAlign", c.eventAlign);
 	c.recIconPos = dictInt(config, "recIconPos", 1);
+	c.cellRadius = std::max(0, dictInt(config, "cellRadius", 0));
+	c.cellGap = std::max(0, dictInt(config, "cellGap", 0));
+	c.progressHeight = std::max(0, dictInt(config, "progressHeight", 0));
+	c.pastColors = dictInt(config, "pastColors", 0) != 0;
+	c.timeFormat = dictStr(config, "timeFormat");
 
 	PyObject *order = PyDict_GetItemString(config, "titleOrder"); // borrowed
 	if (order && PyList_Check(order))
@@ -242,6 +256,58 @@ void eListboxEpgGridContent::drawBox(gPainter &painter, const eRect &rect, const
 	}
 }
 
+// A box with rounded corners (cellRadius, at most half of the box). "over" blends it with what is already there;
+// without it the colour is written as it is, so that a translucent one lets the video through, except under GLES for
+// an opaque one, whose smooth corners need what is behind them (as for the items of a list, see roundedItemOver).
+void eListboxEpgGridContent::drawCell(gPainter &painter, const eRect &rect, const gRGB &color, bool over)
+{
+	if (rect.width() <= 0 || rect.height() <= 0 || color.a == 0xff)
+		return;
+	const int radius = std::min(m_cfg.cellRadius, std::min(rect.width(), rect.height()) / 2);
+	painter.clip(rect);
+	painter.setBackgroundColor(color);
+	if (radius > 0)
+		painter.setRadius(radius, eWidget::RADIUS_ALL);
+	painter.drawRectangle(rect, over || (radius > 0 && painter.usingGLES() && color.a == 0));
+	painter.clippop();
+}
+
+// the title of an event and, if there is room for it, its start time under it
+void eListboxEpgGridContent::paintTitle(gPainter &painter, const eRect &rect, PyObject *event, long long begin, bool selected, const gRGB &fore, int ellipsis)
+{
+	const Config &c = m_cfg;
+	const std::string title = pyStr(PyTuple_GET_ITEM(event, 1));
+	// text on a rounded cell has to blend with what is really behind it
+	const int blend = c.flat() ? gPainter::RT_BLEND : 0;
+	const int titleH = m_fonts[fontEvent]->pointSize * 4 / 3;
+	const int timeH = m_fonts[fontEventTime] ? m_fonts[fontEventTime]->pointSize * 4 / 3 : 0;
+	const bool withTime = !c.timeFormat.empty() && timeH > 0 && rect.height() >= titleH + timeH;
+
+	painter.clip(rect);
+	painter.setFont(m_fonts[fontEvent]);
+	painter.setForegroundColor(fore);
+	if (!withTime)
+		painter.renderText(rect, title, c.eventAlign | ellipsis | blend);
+	else
+	{
+		const int y = rect.top() + (rect.height() - titleH - timeH) / 2;
+		const int halign = c.eventAlign & (gPainter::RT_HALIGN_LEFT | gPainter::RT_HALIGN_RIGHT | gPainter::RT_HALIGN_CENTER | gPainter::RT_HALIGN_BLOCK);
+		const int flags = halign | gPainter::RT_VALIGN_CENTER | ellipsis | blend;
+		painter.renderText(eRect(rect.left(), y, rect.width(), titleH), title, flags);
+
+		time_t start = (time_t)begin;
+		struct tm local;
+		char text[32];
+		if (localtime_r(&start, &local) && strftime(text, sizeof(text), c.timeFormat.c_str(), &local))
+		{
+			painter.setFont(m_fonts[fontEventTime]);
+			painter.setForegroundColor(m_col[selected ? colTimeForeSel : colTimeFore]);
+			painter.renderText(eRect(rect.left(), y + titleH, rect.width(), timeH), text, flags);
+		}
+	}
+	painter.clippop();
+}
+
 void eListboxEpgGridContent::blitPix(gPainter &painter, gPixmap *pix, const eRect &rect, int flags)
 {
 	if (!pix || rect.width() <= 0 || rect.height() <= 0)
@@ -268,12 +334,19 @@ void eListboxEpgGridContent::paintBackground(gPainter &painter, eWindowStyle &st
 void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, const ePoint &offset, const std::string &ref, const std::string &name, int channel, bool playing, int ellipsis)
 {
 	const Config &c = m_cfg;
-	const int sbw = c.serviceBorderWidth;
+	const bool flat = c.flat();
+	const int sbw = flat ? 0 : c.serviceBorderWidth;
+	const int gap = flat ? c.cellGap : 0;
+	const int blend = flat ? gPainter::RT_BLEND : 0;
 	const gRGB fore = m_col[playing ? colServiceForeNow : colServiceFore];
 	const gRGB back = m_col[playing ? colServiceBackNow : colServiceBack];
 	gPixmap *bgpng = m_pix[playing ? pixNowService : pixOtherService];
 
-	if (bgpng && c.graphic)
+	if (flat)
+	{
+		drawCell(painter, eRect(r1.left(), r1.top(), r1.width() - gap, r1.height() - gap), back, false);
+	}
+	else if (bgpng && c.graphic)
 	{
 		blitPix(painter, bgpng, eRect(r1.left() + sbw, r1.top() + sbw, r1.width() - 2 * sbw, r1.height() - 2 * sbw), gPainter::BT_SCALE);
 	}
@@ -284,7 +357,7 @@ void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, co
 
 	int colX = r1.left() + sbw;
 	const int textY = r1.top() + sbw;
-	const int textH = r1.height() - 2 * sbw;
+	const int textH = r1.height() - 2 * sbw - gap;
 
 	for (size_t i = 0; i < c.titleOrder.size(); ++i)
 	{
@@ -292,9 +365,11 @@ void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, co
 		{
 		case 0: // picon
 		{
+			// in the flat design the gap after the cell stays free (as it does for the name), so the picon does not touch the programmes
+			const int maxPiconWidth = std::max(0, c.serviceWidth - 2 * sbw - gap);
 			int pw = c.piconWidth;
-			if (pw > c.serviceWidth - 2 * sbw)
-				pw = c.serviceWidth - 2 * sbw;
+			if (pw > maxPiconWidth)
+				pw = maxPiconWidth;
 			gPixmap *picon = getPicon(ref);
 			if (picon)
 			{
@@ -308,7 +383,7 @@ void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, co
 				painter.clip(rect);
 				painter.setFont(m_fonts[fontEvent]);
 				painter.setForegroundColor(fore);
-				painter.renderText(rect, name, c.serviceNameAlign | ellipsis);
+				painter.renderText(rect, name, c.serviceNameAlign | ellipsis | blend);
 				painter.clippop();
 			}
 			colX += pw;
@@ -332,7 +407,7 @@ void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, co
 				painter.setForegroundColor(fore);
 				char buf[16];
 				snprintf(buf, sizeof(buf), "%d", channel);
-				painter.renderText(rect, buf, c.serviceNumberAlign | ellipsis);
+				painter.renderText(rect, buf, c.serviceNumberAlign | ellipsis | blend);
 				painter.clippop();
 			}
 			colX += w + 2 * c.serviceNumberPadding;
@@ -340,14 +415,14 @@ void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, co
 		}
 		case 2: // service name
 		{
-			int w = r1.width() - (colX - r1.left()) - 2 * c.serviceNamePadding - sbw;
+			int w = r1.width() - (colX - r1.left()) - 2 * c.serviceNamePadding - sbw - gap;
 			if (w > 0 && m_fonts[fontService])
 			{
 				eRect rect(colX + c.serviceNamePadding, textY, w, textH);
 				painter.clip(rect);
 				painter.setFont(m_fonts[fontService]);
 				painter.setForegroundColor(fore);
-				painter.renderText(rect, name, c.serviceNameAlign | ellipsis);
+				painter.renderText(rect, name, c.serviceNameAlign | ellipsis | blend);
 				painter.clippop();
 			}
 			colX += w + 2 * c.serviceNamePadding;
@@ -357,7 +432,7 @@ void eListboxEpgGridContent::paintService(gPainter &painter, const eRect &r1, co
 	}
 
 	// service cell borders (graphic skins), these are the separator lines between the rows
-	if (c.graphic)
+	if (c.graphic && !flat)
 	{
 		if (m_pix[pixBorderTop])
 			blitPix(painter, m_pix[pixBorderTop], eRect(r1.left(), r1.top(), r1.width(), sbw), gPainter::BT_SCALE);
@@ -377,11 +452,20 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 	const int top = r2.top();
 	const int width = r2.width();
 	const int height = r2.height();
-	const int ebw = c.eventBorderWidth;
+	const bool flat = c.flat();
+	const int ebw = flat ? 0 : c.eventBorderWidth;
+	const int gap = flat ? c.cellGap : 0;
+	const int boxH = height - gap;
 	const bool hasEvents = events && PySequence_Check(events) && PySequence_Size(events) > 0;
 
 	/* ---- row (empty area) background and borders ---- */
-	if (c.graphic)
+	if (flat)
+	{
+		// the cells have nothing between or behind them: only a row without events has a box of its own
+		if (!hasEvents)
+			drawCell(painter, eRect(left, top, width - gap, boxH), m_col[rowSelected ? colBackSel : colBack], false);
+	}
+	else if (c.graphic)
 	{
 		if (m_pix[pixBorderTop])
 		{
@@ -481,6 +565,11 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 		// each group is ordered fore, foreSel, back, backSel
 		foreColor = m_col[colBase + (selected ? 1 : 0)];
 		backColor = m_col[colBase + 2 + (selected ? 1 : 0)];
+		if (flat && c.pastColors && !selected && !(timerKind && fullMatch) && stime + duration <= now)
+		{
+			foreColor = m_col[colForePast];
+			backColor = m_col[colBackPast];
+		}
 
 		gPixmap *bgpng;
 		gPixmap *infoPix;
@@ -508,9 +597,12 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 
 		const int x = left + (int)xpos;
 		const int w = (int)ewidth;
+		const int boxW = w > gap ? w - gap : w;
 
 		// box background
-		if (bgpng && c.graphic)
+		if (flat)
+			drawCell(painter, eRect(x, top, boxW, boxH), backColor, false);
+		else if (bgpng && c.graphic)
 			blitPix(painter, bgpng, eRect(x + ebw, top + ebw, w - 2 * ebw, height - 2 * ebw), gPainter::BT_SCALE);
 		else
 			drawBox(painter, eRect(x, top, w + ebw, height + ebw), backColor, m_col[colBorder], ebw);
@@ -518,29 +610,37 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 		// text or the "information" glyph for boxes that are too narrow to show a title
 		const int evX = x + ebw + c.eventNamePadding;
 		const int evY = top + ebw;
-		const int evW = w - 2 * (ebw + c.eventNamePadding);
-		const int evH = height - 2 * ebw;
+		const int evW = boxW - 2 * (ebw + c.eventNamePadding);
+		// the progress bar has its room in every cell, so that the titles of a row are in one line
+		const int evH = boxH - 2 * ebw - 2 * c.progressHeight;
 		if (c.infoWidth > 0 && evW < c.infoWidth && infoPix)
 		{
-			painter.blit(infoPix, eRect(x + ebw, evY, w - 2 * ebw, evH), eRect(x + ebw, evY, w - 2 * ebw, evH),
+			painter.blit(infoPix, eRect(x + ebw, evY, boxW - 2 * ebw, evH), eRect(x + ebw, evY, boxW - 2 * ebw, evH),
 				gPainter::BT_ALPHABLEND | gPainter::BT_HALIGN_CENTER | gPainter::BT_VALIGN_CENTER);
 		}
 		else
 		{
 			eRect trect(evX + c.eventTextSidesMargin, evY, evW - c.eventTextSidesMargin * 2, evH);
 			if (trect.width() > 0 && trect.height() > 0)
+				paintTitle(painter, trect, ev, stime, selected, foreColor, ellipsis);
+		}
+
+		// how far the event is, if it is on now
+		if (c.progressHeight > 0 && duration > 0 && stime <= now && now < stime + duration)
+		{
+			const int pad = ebw + c.eventNamePadding + c.eventTextSidesMargin;
+			const int barW = boxW - 2 * pad;
+			if (barW > 2 * c.progressHeight)
 			{
-				const std::string title = pyStr(PyTuple_GET_ITEM(ev, 1));
-				painter.clip(trect);
-				painter.setFont(m_fonts[fontEvent]);
-				painter.setForegroundColor(foreColor);
-				painter.renderText(trect, title, c.eventAlign | ellipsis);
-				painter.clippop();
+				const int barY = top + boxH - ebw - 2 * c.progressHeight;
+				const int done = (int)((now - stime) * barW / duration);
+				drawCell(painter, eRect(x + pad, barY, barW, c.progressHeight), m_col[selected ? colProgressBackSel : colProgressBack], true);
+				drawCell(painter, eRect(x + pad, barY, done, c.progressHeight), m_col[selected ? colProgressSel : colProgress], true);
 			}
 		}
 
 		// graphic borders
-		if (c.graphic)
+		if (c.graphic && !flat)
 		{
 			if (bTop) blitPix(painter, bTop, eRect(x, top, w, ebw), gPainter::BT_SCALE);
 			if (bBottom) blitPix(painter, bBottom, eRect(x, top + height - ebw, w, ebw), gPainter::BT_SCALE);
@@ -549,7 +649,7 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 		}
 
 		// timer icons
-		int iconX = x + w - 5;
+		int iconX = x + boxW - 5;
 		gPixmap *clockPix = NULL;
 		if (clockIcon >= 0 && clockIcon < 6)
 			clockPix = m_pix[(rowSelected ? pixSelClock0 : pixClock0) + clockIcon];
@@ -559,17 +659,17 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 		{
 			const int clockW = clockPix->size().width();
 			const int autoW = autoPix ? autoPix->size().width() : 0;
-			if (w > clockW + autoW)
+			if (boxW > clockW + autoW)
 			{
 				const int ph = clockPix->size().height();
 				int iy;
 				if (c.recIconPos == 1)
-					iy = top + (height - ph) / 2;
+					iy = top + (boxH - ph) / 2;
 				else if (c.recIconPos == 2)
 					iy = top + 3;
 				else
-					iy = top + height - ph - 10;
-				const int ix = x + w - clockW - 10;
+					iy = top + boxH - ph - 10;
+				const int ix = x + boxW - clockW - 10;
 				blitPix(painter, clockPix, eRect(ix, iy, clockW, ph), 0);
 				iconX = ix;
 				if (autoPix)
@@ -584,11 +684,11 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 			const int ch = cp->size().height();
 			int iy;
 			if (c.recIconPos == 1)
-				iy = top + (height - ch) / 2;
+				iy = top + (boxH - ch) / 2;
 			else if (c.recIconPos == 2)
 				iy = top + 3;
 			else
-				iy = top + height - ch - 10;
+				iy = top + boxH - ch - 10;
 			blitPix(painter, cp, eRect(iconX - cw - 6, iy, cw, ch), 0);
 		}
 	}
