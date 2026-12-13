@@ -14,6 +14,7 @@ def InitRecordingConfig():
 		(("5001",), _("5001 only")),
 		(("5001", "5002"), _("5001 + 5002")),
 		(("5002",), _("5002 only"))])
+	config.recording.iptv_single_connection = ConfigYesNo(default=False)
 	config.recording.margin_before = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=3, wraparound=True)
 	config.recording.margin_after = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=5, wraparound=True)
 	config.recording.split_programme_minutes = ConfigSelectionNumber(min=0, max=30, stepwidth=1, default=15, wraparound=True)
