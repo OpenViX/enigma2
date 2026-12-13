@@ -633,7 +633,12 @@ void eListboxEpgGridContent::paintEvents(gPainter &painter, const eRect &r2, con
 			if (barW > 2 * c.progressHeight)
 			{
 				const int barY = top + boxH - ebw - 2 * c.progressHeight;
-				const int done = (int)((now - stime) * barW / duration);
+				// measured on the part of the event that is in the grid (the cell is clipped to it), so that the bar ends at the
+				// "now" line: from the left edge of the box, less the inset of the bar
+				const long long visStart = std::max<long long>(stime, start);
+				const long long visEnd = std::min<long long>(stime + duration, end);
+				const int nowX = visEnd > visStart ? (int)(std::max<long long>(now - visStart, 0) * boxW / (visEnd - visStart)) : 0;
+				const int done = std::max(0, std::min(barW, nowX - pad));
 				drawCell(painter, eRect(x + pad, barY, barW, c.progressHeight), m_col[selected ? colProgressBackSel : colProgressBack], true);
 				drawCell(painter, eRect(x + pad, barY, done, c.progressHeight), m_col[selected ? colProgressSel : colProgress], true);
 			}
