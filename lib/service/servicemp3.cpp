@@ -6885,6 +6885,9 @@ void eServiceMP3::pullSubtitle(GstBuffer *buffer)
 
 void eServiceMP3::newDVBSubtitlePage(const eDVBSubtitlePage &p)
 {
+		/* a remembered subtitle track is selected before enableSubtitles() gives us the window */
+	if (!m_subtitle_widget)
+		return;
 	m_dvb_subtitle_pages.push_back(p);
 	pushDVBSubtitles();
 }
@@ -6892,6 +6895,9 @@ void eServiceMP3::newDVBSubtitlePage(const eDVBSubtitlePage &p)
 void eServiceMP3::pushDVBSubtitles()
 {
 	pts_t running_pts = 0, decoder_ms;
+
+	if (!m_subtitle_widget)
+		return;
 
 	/* show_time comes from raw GStreamer buffer PTS (see pullSubtitle()), so
 	 * this must be compared against the same raw domain, not the
