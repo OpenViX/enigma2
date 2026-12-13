@@ -285,17 +285,22 @@ int eDVBServiceRecord::doPrepare()
 
 				m_record_ecm = false;
 				servicetype = eDVBServicePMTHandler::streamclient;
-				if (m_ref.path.substr(0, 8) == "https://")
+				ePtr<eDVBResourceManager> res_mgr;
+					/* no source when the stream is already running, e.g. being watched: tuneExt then shares that connection */
+				if (m_descramble || eDVBResourceManager::getInstance(res_mgr) || !res_mgr->findStreamChannel(m_ref.path))
 				{
-					eHttpsStream *f = new eHttpsStream();
-					f->open(m_ref.path.c_str());
-					source = ePtr<iTsSource>(f);
-				}
-				else
-				{
-					eHttpStream *f = new eHttpStream();
-					f->open(m_ref.path.c_str());
-					source = ePtr<iTsSource>(f);
+					if (m_ref.path.substr(0, 8) == "https://")
+					{
+						eHttpsStream *f = new eHttpsStream();
+						f->open(m_ref.path.c_str());
+						source = ePtr<iTsSource>(f);
+					}
+					else
+					{
+						eHttpStream *f = new eHttpStream();
+						f->open(m_ref.path.c_str());
+						source = ePtr<iTsSource>(f);
+					}
 				}
 			}
 			else
