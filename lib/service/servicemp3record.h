@@ -25,6 +25,13 @@ public:
 	RESULT subServices(ePtr<iSubserviceList> &ptr);
 	RESULT getFilenameExtension(std::string &ext) { ext = ".ts"; return 0; };
 
+		/* playback of a url that is being recorded uses the recording's connection, see config.recording.iptv_single_connection */
+	static bool isRecording(const std::string &url);
+	static bool attachPlayer(const std::string &url, GstElement *appsrc);
+	static void detachPlayer(GstElement *appsrc);
+		/* waits for a stopped recording of this url to close its connection */
+	static void waitForStop(const std::string &url, unsigned int timeout_ms);
+
 private:
 	enum { stateIdle, statePrepared, stateRecording };
 	GstElement* m_recording_pipeline;
@@ -49,6 +56,7 @@ private:
 	void sourceTimeout();
 	void restartRecordingFromEos();
 	void disconnectAsyncSignalHandlers();
+	bool unshare(bool stopping);
 	void gstBusCall(GstMessage *msg);
 	void handleMessage(GstMessage *msg);
 	static GstBusSyncReply gstBusSyncHandler(GstBus *bus, GstMessage *message, gpointer user_data);
@@ -87,6 +95,8 @@ private:
 	 * synchronously detach it in stop(), see that method's comment. */
 	GstPad *m_record_probe_pad;
 	gulong m_record_probe_id;
+		/* appsrc elements of playback attached to this recording, see attachPlayer() */
+	std::vector<GstElement*> m_players;
 
 			/* events */
 	sigc::signal<void(iRecordableService*,int)> m_event;

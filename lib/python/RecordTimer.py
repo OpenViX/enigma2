@@ -186,6 +186,14 @@ def isPlaylist(sref):  # skip converting these to type 1 as they are not DVB com
 	return len(sref_split := str(sref).split(":")) > 10 and sref_split[10].split("?", 1)[0].endswith((".m3u", ".m3u8"))
 
 
+def sharedPlayback(rec_ref):  # 4097 playback of the url being recorded, which uses the recording's connection (config.recording.iptv_single_connection)
+	if config.recording.iptv_single_connection.value and rec_ref and rec_ref.type == 4097:
+		cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
+		if cur_ref and cur_ref.type == 4097 and cur_ref.getPath() == rec_ref.getPath():
+			return cur_ref
+	return None
+
+
 class RecordTimerEntry(TimerEntry):
 	def __init__(self, serviceref, begin, end, name, description, eit, disabled=False, justplay=False, afterEvent=AFTEREVENT.AUTO, checkOldTimers=False, dirname=None, tags=None, descramble="notset", record_ecm="notset", isAutoTimer=False, always_zap=False, rename_repeat=True, conflict_detection=True, pipzap=False, autoTimerId=None, ice_timer_id=None):
 		TimerEntry.__init__(self, int(begin), int(end))
@@ -688,7 +696,12 @@ class RecordTimerEntry(TimerEntry):
 						self._bouquet_search()
 				return True
 			else:
+				playing = sharedPlayback(self.service_ref and self.service_ref.ref)
+				if playing:  # leave the connection to the recording, then play through it
+					NavigationInstance.instance.stopService()
 				record_res = self.record_service.start()
+				if playing:
+					NavigationInstance.instance.playService(playing)
 				self.setRecordingPreferredTuner(setdefault=True)
 				if record_res:
 					self.log(13, "start recording error: %d" % record_res)
@@ -710,8 +723,12 @@ class RecordTimerEntry(TimerEntry):
 			RecordingsState(-1)
 			if not self.justplay:
 				if self.record_service:
+					playing = sharedPlayback(self.service_ref and self.service_ref.ref)
 					NavigationInstance.instance.stopRecordService(self.record_service)
 					self.record_service = None
+					if playing:  # it played through the recording's connection: give it its own
+						NavigationInstance.instance.stopService()
+						NavigationInstance.instance.playService(playing)
 
 			# From here on we are checking whether to put the box into Standby or
 			# Deep Standby.

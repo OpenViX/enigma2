@@ -2214,6 +2214,8 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 	m_buffer_size = 5 * 1024 * 1024;
 	m_ignore_buffering_messages = 0;
 	m_is_live = false;
+	m_watch_recording = false;
+	m_recording_appsrc = NULL;
 	m_pip_decoder = -1;
 	m_pip_applied = false;
 	m_use_prefillbuffer = false;
@@ -2548,6 +2550,24 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 	}
 	else
 		uri = g_filename_to_uri(filename, NULL, NULL);
+
+	if (m_sourceinfo.is_streaming && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false))
+	{
+		if (eServiceMP3Record::isRecording(m_ref.path))
+		{
+				/* the recording has the connection: its data comes in through an appsrc, see playbinNotifySource() */
+			g_free(uri);
+			uri = g_strdup("appsrc://");
+			m_watch_recording = true;
+				/* the recording delivers the stream itself, not the playlist */
+			m_sourceinfo.is_hls = FALSE;
+			m_sourceinfo.is_dash = FALSE;
+			eDebug("[eServiceMP3] %s is being recorded, playing through its connection", m_ref.path.c_str());
+		}
+		else
+				/* a recording of this url that has just stopped must close its connection first */
+			eServiceMP3Record::waitForStop(m_ref.path, 1000);
+	}
 
 	eDebug("[eServiceMP3] playbin uri=%s", uri);
 	if (suburi != NULL)
@@ -3206,6 +3226,12 @@ void eServiceMP3::disconnectAsyncSignalHandlers()
 
 RESULT eServiceMP3::stop()
 {
+	if (m_recording_appsrc)
+	{
+		eServiceMP3Record::detachPlayer(m_recording_appsrc);
+		gst_object_unref(m_recording_appsrc);
+		m_recording_appsrc = NULL;
+	}
 	m_passthrough_fix_timer->stop();
 	/* A switch still waiting on the pipeline to settle - a fresh pipeline
 	 * session starts its own settling from scratch. */
@@ -3474,8 +3500,9 @@ RESULT eServiceMP3::trickSeek(gdouble ratio)
 		/*
 		 * We know that filesrc and souphttpsrc will not timeout after long pause
 		 * If there are other sources which will not timeout, add them here
+		 * appsrc: playback of a recording's connection, see playbinNotifySource()
 		*/
-		if (!strcmp(name, "filesrc") || !strcmp(name, "souphttpsrc"))
+		if (!strcmp(name, "filesrc") || !strcmp(name, "souphttpsrc") || !strcmp(name, "appsrc"))
 		{
 			GstStateChangeReturn ret;
 			/* make sure that last state change was successfull */
@@ -6517,6 +6544,31 @@ void eServiceMP3::playbinNotifySource(GObject *object, GParamSpec *unused, gpoin
 	GstElement *source = NULL;
 	eServiceMP3 *_this = (eServiceMP3*)user_data;
 	g_object_get(object, "source", &source, NULL);
+	if (source && _this->m_watch_recording)
+	{
+		GstElementFactory *factory = gst_element_get_factory(source);
+		if (factory && !strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "appsrc"))
+		{
+				/* the recording pushes the stream into it as it arrives, see eServiceMP3Record::handleRecordProbe().
+				 * Left a normal (not live) source, so playback behaves as it does with souphttpsrc. */
+			if (_this->m_recording_appsrc)
+			{
+				eServiceMP3Record::detachPlayer(_this->m_recording_appsrc);
+				gst_object_unref(_this->m_recording_appsrc);
+				_this->m_recording_appsrc = NULL;
+			}
+			if (eServiceMP3Record::attachPlayer(_this->m_ref.path, source))
+				_this->m_recording_appsrc = GST_ELEMENT(gst_object_ref(source));
+			else
+			{
+				eDebug("[eServiceMP3] the recording of %s has stopped", _this->m_ref.path.c_str());
+				GstFlowReturn ret;
+				g_signal_emit_by_name(source, "end-of-stream", &ret);
+			}
+		}
+		gst_object_unref(source);
+		return;
+	}
 	if (source)
 	{
 		if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "timeout") != 0)
