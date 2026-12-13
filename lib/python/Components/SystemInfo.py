@@ -3,7 +3,7 @@ from hashlib import md5
 from os import listdir, access, R_OK
 from os.path import exists, isfile, join as pathjoin
 from re import split
-from enigma import Misc_Options, eDVBCIInterfaces, eDVBResourceManager, eDVBCSAEngine, getEnigmaLastCommitHash, getOARev, eglOsdRectSupported
+from enigma import Misc_Options, eDVBCIInterfaces, eDVBResourceManager, getEnigmaLastCommitHash, getOARev, eglOsdRectSupported
 
 from Components.RcModel import rc_model
 from Tools.Directories import fileCheck, fileExists, fileHas, pathExists, resolveFilename, SCOPE_LIBDIR, SCOPE_SKIN, fileReadLine, fileReadLines
@@ -194,12 +194,10 @@ SystemInfo["CanChangeOsdAlpha"] = access('/proc/stb/video/alpha', R_OK) and True
 SystemInfo["CanChangeOsdPosition"] = (access('/proc/stb/fb/dst_left', R_OK) or access('/proc/stb/vmpeg/0/dst_left', R_OK) or eglOsdRectSupported()) and True or False
 SystemInfo["OsdSetup"] = SystemInfo["CanChangeOsdPosition"]
 SystemInfo["HasUsbhdd"] = {}
+SystemInfo["HasSoftCSA"] = exists("/sys/module/dmxcsa")
 SystemInfo["ArchIsARM"] = ARCHITECTURE.startswith(("arm", "cortex"))
 SystemInfo["ArchIsARM64"] = "64" in ARCHITECTURE
 SystemInfo["HasInitCam"] = hasInitCam()
-SystemInfo["HasSoftCSA"] = eDVBCSAEngine.isAvailable() or eDVBCSAEngine.isDisabled()
-SystemInfo["HasDmxCSA"] = exists("/sys/module/dmxcsa")
-SystemInfo["HasCSAALTDescrambler"] = SystemInfo["HasSoftCSA"] or SystemInfo["HasDmxCSA"]
 SystemInfo["MachineBrand"] = DISPLAYBRAND
 SystemInfo["MachineName"] = SystemInfo["machinename"]
 SystemInfo["DeveloperImage"] = IMAGETYPE.lower() != "release"

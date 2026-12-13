@@ -426,7 +426,7 @@ public:
 
 		sGamma,
 		sVideoInfo,
-		sIsSoftCSA,			/* 1 if current service uses software descrambling */
+		sIsSoftCSA,			/* 1 if the dmxcsa kernel module descrambles the current service */
 
 		sHDRType,			/* 0=SDR 1=HDR10 2=HLG 3=HDR */
 

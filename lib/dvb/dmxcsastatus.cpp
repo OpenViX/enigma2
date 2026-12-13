@@ -7,7 +7,6 @@
 
 #include <lib/base/cfile.h>
 #include <lib/base/eerror.h>
-#include <lib/base/esimpleconfig.h>
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/dvb/dmxcsastatus.h>
@@ -141,12 +140,12 @@ void eDMXCSAStatus::readUevent(int)
 	}
 }
 
-bool eDMXCSAStatus::isEnabled() const
+int eDMXCSAStatus::shadowDemux() const
 {
-	/* The module also stays enabled while SoftCSA is used: ask the switch as well */
-	int enabled = 0;
-	return isLoaded() && eSimpleConfig::getBool("config.misc.dmxcsa.enabled", false)
-		&& CFile::parseInt(&enabled, "/sys/module/dmxcsa/parameters/enabled") == 0 && enabled;
+	int shadow = -1;
+	if (!isLoaded() || CFile::parseInt(&shadow, "/sys/module/dmxcsa/parameters/shadow") < 0)
+		return -1;
+	return shadow;
 }
 
 eAutoInitP0<eDMXCSAStatus> init_dmxcsastatus(eAutoInitNumbers::rc + 4, "software descrambler status");

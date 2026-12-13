@@ -721,7 +721,7 @@ public:
 	virtual RESULT createBitrateCounter(ePtr<iDVBBitrateCounter> &counter) { (void)counter; return -1; }
 	virtual RESULT createSectionReader(eMainloop *context, ePtr<iDVBSectionReader> &reader)=0;
 	virtual RESULT createPESReader(eMainloop *context, ePtr<iDVBPESReader> &reader)=0;
-	virtual RESULT createTSRecorder(ePtr<iDVBTSRecorder> &recorder, unsigned int packetsize = 188, bool streaming=false, bool sync_mode=false, bool is_streaming_output=false)=0;
+	virtual RESULT createTSRecorder(ePtr<iDVBTSRecorder> &recorder, unsigned int packetsize = 188, bool streaming=false)=0;
 	virtual RESULT getMPEGDecoder(ePtr<iTSMPEGDecoder> &reader, int index = 0)=0;
 	virtual RESULT getSTC(pts_t &pts, int num=0)=0;
 	virtual RESULT getCADemuxID(uint8_t &id)=0;
@@ -796,10 +796,6 @@ public:
 	virtual bool canFlush() const { return false; }
 
 	virtual RESULT flush() { return -1; }
-
-	/** Release demux filters by closing fds (no DMX_STOP ioctl).
-	 *  Prevents deadlock/crash on mipsel PVR-sourced demuxes. */
-	virtual void freeDecoder() { /* default no-op; mipsel decoder overrides */ }
 
 	struct videoEvent
 	{
