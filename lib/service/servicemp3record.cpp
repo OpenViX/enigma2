@@ -10,13 +10,24 @@
 #include <gst/gst.h>
 #include <gst/pbutils/missing-plugins.h>
 
+#include <algorithm>
 #include <fstream>
+#include <list>
+#include <set>
 
 #define HTTP_TIMEOUT 120
 
 DEFINE_REF(eServiceMP3Record);
 
 namespace {
+
+	/* recordings whose connection playback can use, and urls of stopped recordings still closing their connection.
+	 * The lock also guards each recording's m_players, which handleRecordProbe() reads in the streaming thread. */
+GMutex s_shared_lock;
+std::list<eServiceMP3Record*> s_shared_recordings;
+std::multiset<std::string> s_stopping_urls;
+	/* a paused player stops reading its appsrc: drop its buffers above this */
+const guint64 PLAYER_MAX_QUEUED = 8 * 1024 * 1024;
 
 const int STREAM_TYPE_MPEG2 = 0x02;
 const int STREAM_TYPE_H264 = 0x1B;
@@ -157,6 +168,8 @@ eServiceMP3Record::~eServiceMP3Record()
 
 	if (m_state > stateIdle)
 		stop();
+		/* e.g. restartRecordingFromEos() failed after being shared */
+	unshare(false);
 
 	if (m_recording_pipeline)
 	{
@@ -243,6 +256,7 @@ struct RecordStopWorkerArgs
 {
 	GstElement *pipeline;
 	RecordStopWatchdog *watchdog;
+	std::string shared_url; /* in s_stopping_urls until the connection is closed */
 };
 
 /* gst_element_set_state(..., GST_STATE_NULL) can block the calling thread for
@@ -257,12 +271,20 @@ gpointer recordStopWorker(gpointer data)
 	RecordStopWorkerArgs *args = static_cast<RecordStopWorkerArgs*>(data);
 	GstElement *pipeline = args->pipeline;
 	RecordStopWatchdog *watchdog = args->watchdog;
+	std::string shared_url = args->shared_url;
 	delete args;
 
 	GstStateChangeReturn ret = gst_element_set_state(pipeline, GST_STATE_NULL);
 	if (ret != GST_STATE_CHANGE_SUCCESS)
 		eDebug("[eServiceMP3Record] stop GST_STATE_NULL failure");
 	gst_object_unref(pipeline);
+
+	if (!shared_url.empty())
+	{
+		g_mutex_lock(&s_shared_lock);
+		s_stopping_urls.erase(s_stopping_urls.find(shared_url));
+		g_mutex_unlock(&s_shared_lock);
+	}
 
 	g_atomic_int_set(&watchdog->done, 1);
 	recordStopWatchdogRelease(watchdog);
@@ -344,6 +366,8 @@ RESULT eServiceMP3Record::stop()
 		if (m_ts_parser)
 			m_ts_parser->stopSave();
 
+		bool shared = unshare(true);
+
 		/* See recordStopWorker()'s comment: hand the actual (potentially
 		 * blocking) teardown off to a worker thread instead of doing it here,
 		 * plus a watchdog thread that just logs if it's taking unexpectedly
@@ -351,7 +375,7 @@ RESULT eServiceMP3Record::stop()
 		 * and not a timer. */
 		gst_object_ref(m_recording_pipeline);
 		RecordStopWatchdog *watchdog = new RecordStopWatchdog{0, 2};
-		GThread *worker = g_thread_new("mp3recstop", recordStopWorker, new RecordStopWorkerArgs{m_recording_pipeline, watchdog});
+		GThread *worker = g_thread_new("mp3recstop", recordStopWorker, new RecordStopWorkerArgs{m_recording_pipeline, watchdog, shared ? m_ref.path : std::string()});
 		g_thread_unref(worker);
 		GThread *watchdogThread = g_thread_new("mp3recstopwd", recordStopWatchdog, watchdog);
 		g_thread_unref(watchdogThread);
@@ -468,6 +492,11 @@ int eServiceMP3Record::doRecord()
 		return err;
 	}
 
+	bool share = m_ref.path.find("://") != std::string::npos && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false);
+		/* playback of this url may just have stopped to leave the connection to us */
+	if (share)
+		eServiceMP3::waitForHardwareRelease(500);
+
 	if (gst_element_set_state(m_recording_pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
 	{
 		eDebug("[eMP3ServiceRecord] doRecord error cannot set pipeline to state_playing");
@@ -479,8 +508,104 @@ int eServiceMP3Record::doRecord()
 	eDebug("[eMP3ServiceRecord] recording");
 	m_state = stateRecording;
 	m_error = 0;
+	if (share)
+	{
+		g_mutex_lock(&s_shared_lock);
+		if (std::find(s_shared_recordings.begin(), s_shared_recordings.end(), this) == s_shared_recordings.end())
+			s_shared_recordings.push_back(this);
+		g_mutex_unlock(&s_shared_lock);
+	}
 	m_event((iRecordableService*)this, evRecordRunning);
 	return 0;
+}
+
+	/* stopping: the connection is being closed by recordStopWorker(), which then takes the url out of s_stopping_urls */
+bool eServiceMP3Record::unshare(bool stopping)
+{
+	g_mutex_lock(&s_shared_lock);
+	std::list<eServiceMP3Record*>::iterator it = std::find(s_shared_recordings.begin(), s_shared_recordings.end(), this);
+	bool shared = it != s_shared_recordings.end();
+	if (shared)
+	{
+		s_shared_recordings.erase(it);
+		if (stopping)
+			s_stopping_urls.insert(m_ref.path);
+	}
+	for (GstElement *player : m_players)
+		gst_object_unref(player);
+	m_players.clear();
+	g_mutex_unlock(&s_shared_lock);
+	return shared;
+}
+
+bool eServiceMP3Record::isRecording(const std::string &url)
+{
+	bool found = false;
+	g_mutex_lock(&s_shared_lock);
+	for (eServiceMP3Record *rec : s_shared_recordings)
+	{
+		if (rec->m_ref.path == url)
+		{
+			found = true;
+			break;
+		}
+	}
+	g_mutex_unlock(&s_shared_lock);
+	return found;
+}
+
+bool eServiceMP3Record::attachPlayer(const std::string &url, GstElement *appsrc)
+{
+	bool found = false;
+	g_mutex_lock(&s_shared_lock);
+	for (eServiceMP3Record *rec : s_shared_recordings)
+	{
+		if (rec->m_ref.path == url)
+		{
+			rec->m_players.push_back(GST_ELEMENT(gst_object_ref(appsrc)));
+			eDebug("[eServiceMP3Record] playback attached to the recording of %s, %d player(s)", url.c_str(), (int)rec->m_players.size());
+			found = true;
+			break;
+		}
+	}
+	g_mutex_unlock(&s_shared_lock);
+	return found;
+}
+
+void eServiceMP3Record::detachPlayer(GstElement *appsrc)
+{
+	g_mutex_lock(&s_shared_lock);
+	for (eServiceMP3Record *rec : s_shared_recordings)
+	{
+		std::vector<GstElement*>::iterator it = std::find(rec->m_players.begin(), rec->m_players.end(), appsrc);
+		if (it != rec->m_players.end())
+		{
+			rec->m_players.erase(it);
+			gst_object_unref(appsrc);
+			eDebug("[eServiceMP3Record] playback detached from the recording of %s", rec->m_ref.path.c_str());
+		}
+	}
+	g_mutex_unlock(&s_shared_lock);
+}
+
+void eServiceMP3Record::waitForStop(const std::string &url, unsigned int timeout_ms)
+{
+	unsigned int waited_ms = 0;
+	while (true)
+	{
+		g_mutex_lock(&s_shared_lock);
+		bool stopping = s_stopping_urls.count(url) > 0;
+		g_mutex_unlock(&s_shared_lock);
+		if (!stopping)
+			return;
+		if (waited_ms >= timeout_ms)
+		{
+			eDebug("[eServiceMP3Record] waitForStop: the recording of %s still has its connection after %ums", url.c_str(), waited_ms);
+			return;
+		}
+		g_usleep(5000);
+		waited_ms += 5;
+	}
 }
 
 void eServiceMP3Record::gstPoll(ePtr<GstMessageContainer> const &msg)
@@ -794,6 +919,19 @@ GstPadProbeReturn eServiceMP3Record::handleRecordProbe(GstPad *pad, GstPadProbeI
 			_this->processApScData(map.data, map.size);
 			gst_buffer_unmap(buffer, &map);
 		}
+			/* playback attached to this recording, see attachPlayer() */
+		g_mutex_lock(&s_shared_lock);
+		for (GstElement *player : _this->m_players)
+		{
+			guint64 queued = 0;
+			g_object_get(G_OBJECT(player), "current-level-bytes", &queued, NULL);
+			if (queued < PLAYER_MAX_QUEUED)
+			{
+				GstFlowReturn ret;
+				g_signal_emit_by_name(player, "push-buffer", buffer, &ret);
+			}
+		}
+		g_mutex_unlock(&s_shared_lock);
 	}
 	return GST_PAD_PROBE_OK;  /* never drop/modify - this is observation only */
 }
