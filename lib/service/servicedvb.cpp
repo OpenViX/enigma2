@@ -1480,7 +1480,7 @@ RESULT eDVBServicePlay::start()
 	ePtr<iTsSource> source;
 	ePtr<eDVBResourceManager> res_mgr;
 		/* no source when the stream is already running, e.g. being recorded: tuneExt then shares that connection */
-	if (type != eDVBServicePMTHandler::streamclient || scrambled || eDVBResourceManager::getInstance(res_mgr) || !res_mgr->findStreamChannel(service.path))
+	if (type != eDVBServicePMTHandler::streamclient || scrambled || !eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false) || eDVBResourceManager::getInstance(res_mgr) || !res_mgr->findStreamChannel(service.path))
 		source = createTsSource(service, packetsize);
 	ret = m_service_handler.tuneExt(service, source, service.path.c_str(), m_cue, false, m_dvb_service, type, scrambled);
 
