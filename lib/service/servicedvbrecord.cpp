@@ -287,7 +287,7 @@ int eDVBServiceRecord::doPrepare()
 				servicetype = eDVBServicePMTHandler::streamclient;
 				ePtr<eDVBResourceManager> res_mgr;
 					/* no source when the stream is already running, e.g. being watched: tuneExt then shares that connection */
-				if (m_descramble || eDVBResourceManager::getInstance(res_mgr) || !res_mgr->findStreamChannel(m_ref.path))
+				if (m_descramble || !eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false) || eDVBResourceManager::getInstance(res_mgr) || !res_mgr->findStreamChannel(m_ref.path))
 				{
 					if (m_ref.path.substr(0, 8) == "https://")
 					{
