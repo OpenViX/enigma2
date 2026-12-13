@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 12:34+0200\n"
-"PO-Revision-Date: 2026-12-11 20:45+0200\n"
+"POT-Creation-Date: 2026-12-13 18:10+0200\n"
+"PO-Revision-Date: 2026-12-13 20:35+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -1505,9 +1505,6 @@ msgstr ""
 msgid "A full image backup can be created at any time."
 msgstr "Koko imagen varmuuskopiointi voidaan luoda milloin tahansa."
 
-msgid "A full reboot is needed for this change. Reboot now?"
-msgstr "Tämä muutos edellyttää järjestelmän täydellistä uudelleenkäynnistystä. Käynnistetäänkö järjestelmä uudelleen nyt?"
-
 msgid "A highlight on the remote control image shows which button the help refers to. If more than one button performs the indicated function, more than one highlight will be shown. Text below the list indicates whether the function is for a long press of the button(s)."
 msgstr "Korostus kaukosäätimen kuvassa näyttää mihin ohje viittaa. Jos useampi näppäin suorittaa korostetun toiminnon, niin usempi korostus näytetään. Teksti kuvan alla näyttää tarvitaanko näppäimen/näppäinten pitkä painallus."
 
@@ -1906,9 +1903,6 @@ msgstr "Sähkökatkon jälkeen"
 
 msgid "Agenten"
 msgstr "Agentit"
-
-msgid "Aggressive"
-msgstr "Aggressiivinen"
 
 msgid "Aland Islands"
 msgstr "Ahvenanmaa"
@@ -2934,9 +2928,6 @@ msgstr "Broadcomin oletusasetus"
 msgid "Brunei Darussalam"
 msgstr "Brunei Darussalam"
 
-msgid "Buffer descrambled data before starting playback. Fixes audio dropouts with passthrough AC3 by ensuring enough data is available when the decoder starts. Higher values are more stable but increase channel switch time. *Restart E2 for changes to take effect."
-msgstr "Puskuroi puretun datan ennen toiston aloittamista. Korjaa äänen katkokset AC3-läpiviennillä varmistamalla, että dataa on saatavilla riittävästi dekooderin käynnistyessä. Korkeammat arvot ovat vakaampia, mutta pidentävät kanavanvaihtoaikaa. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
-
 #, python-format
 msgid "Buffering %d%%"
 msgstr "Puskuroi %d%%"
@@ -3099,8 +3090,8 @@ msgstr "CPU:\t%s %s %s\n"
 msgid "CVBS"
 msgstr "Komposiitti (CVBS)"
 
-msgid "CW Delay Compensation *"
-msgstr "CW-viiveen kompensointi *"
+msgid "CW delay compensation"
+msgstr "CW-viiveen kompensointi"
 
 msgid "CaID: "
 msgstr "CaID: "
@@ -3814,8 +3805,10 @@ msgstr "Comoros"
 msgid "Comparing against backup..."
 msgstr "Vertaillaan varmuuskopioon..."
 
-msgid "Compensates for descrambling keys (CW) that arrive too late by delaying playback. 'Automatic' starts at a tenth of a second and raises the delay when a key came too late, up to five seconds. A fixed value delays every channel switch by that much instead. *Restart E2 for changes to take effect."
-msgstr "Kompensoi liian myöhään saapuvia purkuavaimia (CW) viivästyttämällä toistoa. ”Automaattinen”-asetus aloittaa kymmenesosasekunnin viiveellä ja kasvattaa viivettä, jos avain saapuu liian myöhään – enintään viiteen sekuntiin saakka. Kiinteä arvo puolestaan ​​viivästyttää jokaista kanavanvaihtoa kyseisen ajan verran. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
+msgid "Compensates for descrambling keys (CW) that arrive too late by delaying playback. 'Automatic' starts at a tenth of a second and raises the delay when a key came too late, up to five seconds. A fixed value delays every channel switch by that much instead. Takes effect with the next channel switch."
+msgstr ""
+"Korjaa liian myöhään saapuvien salauksen purkuavainten (CW) vaikutusta viivästämällä toistoa. ”Automaattinen” -asetus alkaa kymmenesosasta sekunnista ja pidentää viivettä, kun avain saapuu liian myöhään, enintään viiteen sekuntiin asti. Kiinteä arvo viivästää sen sijaan jokaista kanavanvaihtoa kyseisellä ajalla. Asetus astuu "
+"voimaan seuraavan kanavanvaihdon yhteydessä."
 
 msgid "Complete"
 msgstr "Täysi"
@@ -4855,15 +4848,6 @@ msgstr "Debug tiedostoon"
 msgid "Debug+ Logs"
 msgstr "Debug+ lokit"
 
-msgid "Decoder Release Strategy *"
-msgstr "Dekooderin vapautusstrategia *"
-
-msgid "Decoder Start Delay *"
-msgstr "Dekooderin käynnistysviive *"
-
-msgid "Decoder Start Timeout *"
-msgstr "Dekooderin käynnistyksen aikakatkaisu *"
-
 msgid "Decrement end time"
 msgstr "Vähennä loppuaikaa"
 
@@ -5076,9 +5060,6 @@ msgstr "Pura vastaanotettavat http-streamit"
 
 msgid "Descramble sending http streams"
 msgstr "Pura lähetettävät http-streamit"
-
-msgid "Descrambling of CSA-ALT services by the dmxcsa kernel module. Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. Enabling DmxCSA needs a full reboot; disabling it needs a restart of E2."
-msgstr "CSA-ALT-palveluiden dekoodaus dmxcsa-ytimen moduulin avulla. Vain joko SoftCSA tai DmxCSA voidaan ottaa käyttöön: toisen käyttöönotto poistaa toisen käytöstä. DmxCSA:n käyttöönotto vaatii täydellisen uudelleenkäynnistyksen; sen käytöstä poistaminen vaatii E2:n uudelleenkäynnistyksen."
 
 msgid "Description"
 msgstr "Kuvaus"
@@ -5843,9 +5824,6 @@ msgstr "Aut.käynnistys käyttöön"
 msgid "Enable Bluetooth Audio"
 msgstr "Ota Bluetooth-ääni käyttöön"
 
-msgid "Enable DmxCSA *"
-msgstr "Ota DmxCSA käyttöön *"
-
 msgid "Enable EIT EPG"
 msgstr "Ota käyttöön EIT EPG"
 
@@ -5872,9 +5850,6 @@ msgstr "Ota käyttöön OpenTV:n lataus"
 
 msgid "Enable SWAP at startup"
 msgstr "SWAP päälle käynnistyksessä"
-
-msgid "Enable SoftCSA *"
-msgstr "Ota SoftCSA käyttöön *"
 
 msgid "Enable ViaSat EPG"
 msgstr "Ota käyttöön ViaSat EPG"
@@ -7641,9 +7616,6 @@ msgstr "Kuinka monta minuuttia haluat tallentaa?"
 msgid "How to display the date format for date items in the About screen."
 msgstr "Kuinka näytettään päivämäärän muoto päivämääräkohdille Tietoja-näytössä."
 
-msgid "How to release the hardware decoder when switching to software descrambling. 'Quick' releases immediately (faster zapping). 'Normal' performs clean shutdown first (more stable on some boxes). 'Aggressive' resets the HW-descrambler slots and also bypasses the in-process CSA-ALT cache. *Restart E2 for changes to take effect."
-msgstr "Kuinka vapauttaa laitteistodekooderin käyttö siirryttäessä ohjelmistopohjaiseen salauksenpurkuun. 'Nopea' vapauttaa laitteen välittömästi (nopeampi kanavanvaihto). 'Normaali' tekee ensin siistin sammutuksen (vakaampi joillakin laitteilla). 'Aggressiivinen' nollaa laitteistodekooderin paikat ja ohittaa myös käynnissä olevan CSA-ALT-välimuistin. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
-
 msgid "Http(s) stream start delay"
 msgstr "Http/https streamin käynnistysviive"
 
@@ -9059,9 +9031,6 @@ msgstr "Säilytettävien varmuuskopioiden maksimimäärä. Vanhat varmuuskopiot 
 
 msgid "Maximum number of days"
 msgstr "Maksimi päivien lukumäärä"
-
-msgid "Maximum time to wait for the first descrambling key (CW) before starting the decoder. 'Disabled' starts the decoder immediately without waiting. Useful for boxes where waiting causes unnecessary delay. *Restart E2 for changes to take effect."
-msgstr "Enimmäisaika, joka odotetaan ensimmäistä salauksenpurkuavainta (CW) ennen dekooderin käynnistämistä. 'Pois käytöstä' käynnistää dekooderin välittömästi odottamatta. Hyödyllinen laitteissa, joissa odottaminen aiheuttaa tarpeetonta viivettä. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
 
 msgid "Maximum total space used (MB)"
 msgstr "Maksimi tilankäyttö (MB)"
@@ -13260,9 +13229,6 @@ msgstr "Valitse vaakaerottelu:"
 msgid "Select how quickly the dish should move between satellites."
 msgstr "Valitse kuinka nopeasti antennin pitäisi liikkua satelliittien välillä."
 
-msgid "Select how the descrambled data stream is processed. 'Automatic' uses asynchronous writes (lower CPU usage) with automatic fallback to synchronous if kernel AIO is not supported. 'Synchronous' forces blocking writes (stable, most compatible). *Restart E2 for changes to take effect."
-msgstr "Valitse, miten dekoodattu streami käsitellään. 'Automaattinen' käyttää asynkronisia kirjoituksia (pienempi CPU-käyttö) ja siirtyy automaattisesti synkroniseen tilaan, jos ytimen AIO-toimintoa ei tueta. 'Synkroninen' pakottaa kirjoitukset estämään (vakaa, yhteensopivin). *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
-
 msgid "Select how the satellite dish is set up. i.e. fixed dish, single LNB, DiSEqC switch, positioner, etc."
 msgstr "Valitse kuinka satelliittiantenni on rakennettu eli kiinteä antenni, yksittäis LNB, DiSEqC-kytkin, kääntömoottori jne."
 
@@ -13654,7 +13620,7 @@ msgid "Services"
 msgstr "Palvelut"
 
 msgid "Services may be grouped in bouquets. When enabled, you can use more than one bouquet."
-msgstr "Kanavat voidaan järjestää suosikkilistoksi. Kun päällä, voit käyttää useita suosikkilistoja."
+msgstr "Kanavat voidaan järjestää suosikkilistoksi. Kun käytössä, voit käyttää useita suosikkilistoja."
 
 msgid "Set CI assignment for detection of available services."
 msgstr "Aseta CI-toimeksianto saatavilla oleville kanaville."
@@ -14599,8 +14565,8 @@ msgstr "Yhteiskunta"
 msgid "Society & Culture"
 msgstr "Yhteiskunta & Kulttuuri"
 
-msgid "SoftCSA / DmxCSA Settings"
-msgstr "SoftCSA / DmxCSA-asetukset"
+msgid "SoftCSA Settings"
+msgstr "SoftCSA-asetukset"
 
 msgid "Softcam Actions"
 msgstr "Softcam-asetukset"
@@ -14640,9 +14606,6 @@ msgstr "Softcam komentosarja, valitse cam-komentosarja"
 
 msgid "Software Update"
 msgstr "Ohjelmiston päivitys"
-
-msgid "Software descrambling of CSA-ALT services by enigma2 (libdvbcsa). Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. *Restart E2 for changes to take effect."
-msgstr "CSA-ALT-palveluiden ohjelmistopohjainen purku Enigma2:ssa (libdvbcsa). Vain joko SoftCSA tai DmxCSA voi olla käytössä; toisen aktivointi poistaa toisen käytöstä. *Käynnistä E2 uudelleen, jotta muutokset tulevat voimaan."
 
 #, python-format
 msgid "Software descrambling:\t%s\n"
@@ -15328,9 +15291,6 @@ msgstr "Symbolinopeus & FEC"
 msgid "Symbol rate:"
 msgstr "Symbolinopeus:"
 
-msgid "Sync Mode *"
-msgstr "Synkronointitila *"
-
 msgid "Sync failure moving back to origin !"
 msgstr "Synkronointivirhe, palataan takaisin alkuperäiseen !"
 
@@ -15339,9 +15299,6 @@ msgstr "Synkronoi aika käyttäen"
 
 msgid "Synchronize system time using transponder or internet."
 msgstr "Synkronoi laitteen kello transponderista tai internetistä."
-
-msgid "Synchronous"
-msgstr "Synkroninen"
 
 msgid "Syrian Arab Republic"
 msgstr "Syrian Arab Republic"
@@ -15407,7 +15364,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 11.12.2026 ---\n"
+"--- 13.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -16912,6 +16869,9 @@ msgstr "Käytä sovitinta"
 msgid "Use official channel numbering"
 msgstr "Käytä virallista kanavanumerointia"
 
+msgid "Use one connection for IPTV playback and recording"
+msgstr "Käytä yhtä yhteyttä IPTV:n toistoon ja tallennukseen"
+
 msgid "Use original DVB subtitle position"
 msgstr "Käytä alkuperäisen DVB-tekstityksen paikkaa"
 
@@ -17579,139 +17539,142 @@ msgid "When TV issues wakeup, receiver will action based on 'Wakeup signal from 
 msgstr "Kun televisio herää lepotilasta, vastaanotin toimii ”Käynnistyssignaali TV:ltä” -asetuksen mukaisesti."
 
 msgid "When enabled a forced download will be possible from the extensions menu (blue button). Shows after next restart."
-msgstr "Kun sallittu, pakotettu lataus on mahdollista laajennusvalikosta (sininen näppäin). Näkyy seuraavan uudelleenkäynnistyksen jälkeen."
+msgstr "Kun käytössä, pakotettu lataus on mahdollista laajennusvalikosta (sininen näppäin). Näkyy seuraavan uudelleenkäynnistyksen jälkeen."
 
 msgid "When enabled enigma2 will load unlinked userbouquets. This means that userbouquets that are available, but not included in the bouquets.tv or bouquets.radio files, will still be loaded. This allows you for example to keep your own user bouquet while installed settings are upgraded"
-msgstr "Kun päällä, Enigma2 näyttää piilotetut suosikkilistat. Suosikkilistat jotka ovat saatavilla, mutta eivät ole bouquets.tv tai bouquets.radio tiedostoissa, näytetään silti. Tämä antaa sinun pitää omat suosikkilistasi samalla kun asennettuja päivitetään"
+msgstr "Kun käytössä, Enigma2 näyttää piilotetut suosikkilistat. Suosikkilistat jotka ovat saatavilla, mutta eivät ole bouquets.tv tai bouquets.radio tiedostoissa, näytetään silti. Tämä antaa sinun pitää omat suosikkilistasi samalla kun asennettuja päivitetään"
 
 msgid "When enabled the online checker will also check for experimental versions"
-msgstr "Kun päällä, päivitys etsii myös kokeiluversioita"
+msgstr "Kun käytössä, päivitys etsii myös kokeiluversioita"
 
 msgid "When enabled the receiver will automatically return to standby when the TV is turned off."
-msgstr "Kun päällä, vastaanotin palaa automaattisesti valmiustilaan, kun TV sammutetaan."
+msgstr "Kun käytössä, vastaanotin palaa automaattisesti valmiustilaan, kun TV sammutetaan."
 
 msgid "When enabled the set top box is able to wakeup on LAN"
-msgstr "Kun valittu, niin bigiboksi voi herätä lähiverkossa"
+msgstr "Kun käytössä, niin bigiboksi voi herätä lähiverkossa"
 
 msgid "When enabled will allow CEC address change. *Reboot required to activate"
 msgstr "Kun käytössä, niin sallii CEC-osoitteen muutoksen. *Aktivointi vaatii uudelleenkäynnistyksen."
 
 msgid "When enabled, AIT data will be included in http streams. This allows a client receiver to use HbbTV."
-msgstr "Kun päällä, AIT-tiedot lähetetään http-streameissä. Tämä mahdollistaa HbbTV:n käyttämisen asiakasvastaanottimessa."
+msgstr "Kun käytössä, AIT-tiedot lähetetään http-streameissä. Tämä mahdollistaa HbbTV:n käyttämisen asiakasvastaanottimessa."
 
 msgid "When enabled, EIT data will be included in http streams. This allows a client receiver to show EPG."
-msgstr "Kun päällä, EIT-tiedot lähetetään http-streameissä. Tämä mahdollistaa EPG:n näkymisen asiakasvastaanottimessa."
+msgstr "Kun käytössä, EIT-tiedot lähetetään http-streameissä. Tämä mahdollistaa EPG:n näkymisen asiakasvastaanottimessa."
 
 msgid "When enabled, a popup message will be shown when a movie has finished and the next one will start."
-msgstr "Kun päällä, näytetään viesti-ikkuna kun tallenne loppuu ja seuraava alkaa."
+msgstr "Kun käytössä, näytetään viesti-ikkuna kun tallenne loppuu ja seuraava alkaa."
 
 msgid "When enabled, a popup message will be shown when a recording starts."
-msgstr "Kun päällä, näytetään viesti kun tallennus alkaa."
+msgstr "Kun käytössä, näytetään viesti kun tallennus alkaa."
 
 msgid "When enabled, a recording is allowed to interrupt live TV, when there are no free tuners."
-msgstr "Kun päällä, tallennus saa keskeyttää TV:n katselun, jos vapaita virittimiä ei ole saatavilla."
+msgstr "Kun käytössä, tallennus saa keskeyttää TV:n katselun, jos vapaita virittimiä ei ole saatavilla."
 
 msgid "When enabled, a warning will be displayed and the user will get an option to stop or to continue the timeshift."
-msgstr "Kun päällä, näytetään varoitus ja käyttäjällä on mahdollisuus pysäyttää tai jatkaa ajansiirtoa."
+msgstr "Kun käytössä, näytetään varoitus ja käyttäjällä on mahdollisuus pysäyttää tai jatkaa ajansiirtoa."
 
 msgid "When enabled, always descramble receiving http streams. This takes up more resources (descrambling demuxers), only enable if necessary. Individual streams are always descrambled if 0x100 is added to the service type, regardless of this setting."
-msgstr "Kun valittu, pura vastaanotettavat http-streamit. Tämä vaatii enemmän resursseja. Käytä vain jos todella tarvitset. Yksittäiset streamit puretaan aina, jos 0x100 on lisätty kanavatietoihin riippumatta tästä asetuksesta."
+msgstr "Kun käytössä, pura vastaanotettavat http-streamit. Tämä vaatii enemmän resursseja. Käytä vain jos todella tarvitset. Yksittäiset streamit puretaan aina, jos 0x100 on lisätty kanavatietoihin riippumatta tästä asetuksesta."
 
 msgid "When enabled, authentication is required to watch http streams."
-msgstr "Kun valittuna, hyväksyntä vaaditaan katsottaessa http-palveluita."
+msgstr "Kun käytössä, hyväksyntä vaaditaan katsottaessa http-palveluita."
 
 msgid "When enabled, channel numbering will start at '1' for every bouquet."
-msgstr "Kun päällä, suosikkilistojen kanavanumerointi alkaa joka listassa '1':stä."
+msgstr "Kun käytössä, suosikkilistojen kanavanumerointi alkaa joka listassa '1':stä."
 
 msgid "When enabled, content with an aspect ratio of 4:3 will be stretched to fit the screen."
-msgstr "Kun päällä, 4:3 kuvasuhteen kuva venytetään koko näytölle."
+msgstr "Kun käytössä, 4:3 kuvasuhteen kuva venytetään koko näytölle."
 
 msgid "When enabled, continue to the next bouquet when the last channel of the current bouquet is reached."
-msgstr "Kun päällä, jatketaan seuraavaan suosikkilistaan, kun saavutetaan nykyisen suosikkilistan viimeinen kanava."
+msgstr "Kun käytössä, jatketaan seuraavaan suosikkilistaan, kun saavutetaan nykyisen suosikkilistan viimeinen kanava."
 
 msgid "When enabled, deleted recordings are moved to the trash can, instead of being deleted immediately."
-msgstr "Kun päällä, poistetut tallenteet siirretään roskakoriin sen sijaan, että ne poistettaisiin välittömästi."
+msgstr "Kun käytössä, poistetut tallenteet siirretään roskakoriin sen sijaan, että ne poistettaisiin välittömästi."
 
 msgid "When enabled, graphical DVB subtitles are preferred over teletext subtitles, when both types are available."
-msgstr "Kun päällä, DVB-tekstitystä suositaan teksti-tv pohjaisen tekstityksen sijaan, kun molemmat ovat saatavilla."
+msgstr "Kun käytössä, DVB-tekstitystä suositaan teksti-tv pohjaisen tekstityksen sijaan, kun molemmat ovat saatavilla."
 
 msgid "When enabled, graphical DVB subtitles will be displayed at their original position."
-msgstr "Kun päällä, DVB-tekstitys näytetään alkuperäisellä paikallaan."
+msgstr "Kun käytössä, DVB-tekstitys näytetään alkuperäisellä paikallaan."
 
 msgid "When enabled, http streams are descrambled on the server side. The (remote) client receiver does not have to do descrambling."
-msgstr "Kun valittuna, http-streamit puretaan lähetyspäässä. Asiakas etävastaanottimen ei tarvitse purkaa salausta."
+msgstr "Kun käytössä, http-streamit puretaan lähetyspäässä. Asiakas etävastaanottimen ei tarvitse purkaa salausta."
 
 msgid "When enabled, it is possible to leave the Movie Player with exit."
-msgstr "Kun tämä on käytössä, elokuvasoittimesta voi poistua EXIT:llä."
+msgstr "Kun käytössä, elokuvasoittimesta voi poistua EXIT:llä."
 
 msgid "When enabled, measure power consumption to detect when the rotor stops turning (when supported by the tuner)."
-msgstr "Kun päällä, mitataan virrankulutusta, jotta voidaan havaita, kun kääntömoottori pysähtyy (jos viritin tukee tätä)."
+msgstr "Kun käytössä, mitataan virrankulutusta, jotta voidaan havaita, kun kääntömoottori pysähtyy (jos viritin tukee tätä)."
 
 msgid "When enabled, network trash cans are probed for cleaning."
-msgstr "Kun päällä, verkkolevyjen roskakorit tutkitaan tyhjennystä varten."
+msgstr "Kun käytössä, verkkolevyjen roskakorit tutkitaan tyhjennystä varten."
 
 msgid "When enabled, number markers will be hidden."
-msgstr "Kun päällä, numeromerkit piilotetaan."
+msgstr "Kun käytössä, numeromerkit piilotetaan."
+
+msgid "When enabled, playback and recording of the same IPTV stream share one connection to the provider. Use this when your provider allows only one connection at a time. On 4097 channels, playback restarts briefly when a recording of the channel you are watching starts or ends."
+msgstr "Kun käytössä, saman IPTV-lähetyksen toisto ja tallennus jakavat yhden yhteyden palveluntarjoajaan. Käytä tätä asetusta, jos palveluntarjoajasi sallii vain yhden yhteyden kerrallaan. Kanavatyypissä 4097 toisto käynnistyy hetkellisesti uudelleen, kun katsomasi kanavan tallennus alkaa tai päättyy."
 
 msgid "When enabled, pressing '0' will zap you to the first channel in your first bouquet and delete your zap-history."
-msgstr "Kun päällä, '0'-näppäin vaihtaa ensimmäisen suosikkilistan ensimmäiselle kanavalle ja poistaa katseluhistorian."
+msgstr "Kun käytössä, '0'-näppäin vaihtaa ensimmäisen suosikkilistan ensimmäiselle kanavalle ja poistaa katseluhistorian."
 
 msgid "When enabled, recordings are grouped by name into collections automatically."
-msgstr "Kun päällä, tallenteet ryhmitetään nimen mukaan kokoelmiksi automaattisesti."
+msgstr "Kun käytössä, tallenteet ryhmitetään nimen mukaan kokoelmiksi automaattisesti."
 
 msgid "When enabled, reformat subtitles to match the width of the screen."
-msgstr "Kun päällä, tekstityksen leveys sovitetaan näytön leveyteen."
+msgstr "Kun käytössä, tekstityksen leveys sovitetaan näytön leveyteen."
 
 msgid "When enabled, show channel numbers in the channel selection screen."
-msgstr "Kun päällä, näytä kanavanvalinnassa kanavanumerot."
+msgstr "Kun käytössä, näytä kanavanvalinnassa kanavanumerot."
 
 msgid "When enabled, subtitles for the hearing impaired can be used."
-msgstr "Kun päällä, kuulovammaisten tekstitystä voidaan käyttää."
+msgstr "Kun käytössä, kuulovammaisten tekstitystä voidaan käyttää."
 
 msgid "When enabled, subtitles for the hearing impaired will be preferred over normal subtitles, when both types are available."
-msgstr "Kun päällä, kuulovammaisten tekstitystä suositaan tavallisen tekstityksen sijaan, kun molemmat ovat saatavilla."
+msgstr "Kun käytössä, kuulovammaisten tekstitystä suositaan tavallisen tekstityksen sijaan, kun molemmat ovat saatavilla."
 
 msgid "When enabled, teletext pages will be cached, allowing faster access."
-msgstr "Kun päällä, teksti-tv:n sivut ladataan muistiin ja ne ovat nopeammin käytettävissä."
+msgstr "Kun käytössä, teksti-tv:n sivut ladataan muistiin ja ne ovat nopeammin käytettävissä."
 
 msgid "When enabled, teletext subtitles will be displayed at their original position."
-msgstr "Kun päällä, teksti-tv pohjaiset tekstitykset näytetään alkuperäisellä paikallaan."
+msgstr "Kun käytössä, teksti-tv pohjaiset tekstitykset näytetään alkuperäisellä paikallaan."
 
 msgid "When enabled, the PiP can be closed by the EXIT button."
-msgstr "Kun päällä, PiP voidaan sulkea exit-napilla."
+msgstr "Kun käytössä, PiP voidaan sulkea exit-napilla."
 
 msgid "When enabled, the VCR scart option will be shown in the main menu"
-msgstr "Kun päällä, VCR SCART -valinta näytetään päävalikossa"
+msgstr "Kun käytössä, VCR SCART -valinta näytetään päävalikossa"
 
 msgid "When enabled, the length of each recording will be shown in the movielist (this might cause some additional loading time)."
-msgstr "Kun päällä, tallenteiden pituus näytetään tallenneluettelossa (tämä voi aiheuttaa tallenneluettelon latausajan pitenemisen)."
+msgstr "Kun käytössä, tallenteiden pituus näytetään tallenneluettelossa (tämä voi aiheuttaa tallenneluettelon latausajan pitenemisen)."
 
 msgid "When enabled, the receiver will automatically use the audio track which you selected before."
-msgstr "Kun päällä, vastaanotin käyttää kanavalle aiemmin valitsemaasi ääniraitaa automaattisesti."
+msgstr "Kun käytössä, vastaanotin käyttää kanavalle aiemmin valitsemaasi ääniraitaa automaattisesti."
 
 msgid "When enabled, the receiver will automatically use the subtitles which you selected before."
-msgstr "Kun päällä, vastaanotin käyttää kanavalle aiemmin valitsemaasi tekstitystä automaattisesti."
+msgstr "Kun käytössä, vastaanotin käyttää kanavalle aiemmin valitsemaasi tekstitystä automaattisesti."
 
 msgid "When enabled, the receiver will select an AC3 track (when available)."
-msgstr "Kun päällä, vastaanotin valitsee AC3-ääniraidan (kun saatavilla)."
+msgstr "Kun käytössä, vastaanotin valitsee AC3-ääniraidan (kun saatavilla)."
 
 msgid "When enabled, the receiver will select an AC3+ track (when available)."
-msgstr "Kun päällä, vastaanotin valitsee AC3+ ääniraidan (kun saatavilla)."
+msgstr "Kun käytössä, vastaanotin valitsee AC3+ ääniraidan (kun saatavilla)."
 
 msgid "When enabled, this setting has more weight than 'Preferred tuner for recordings'."
-msgstr "Kun päällä, tämä ohittaa tallennusten ensisijainen viritin valinnan."
+msgstr "Kun käytössä, tämä ohittaa tallennusten ensisijainen viritin valinnan."
 
 msgid "When enabled, this setting has more weight than 'Preferred tuner'."
-msgstr "Kun päällä, tämä ohittaa ensisijainen viritin valinnan."
+msgstr "Kun käytössä, tämä ohittaa ensisijainen viritin valinnan."
 
 msgid "When enabled, timeshift starts automatically in background after the specified time."
-msgstr "Kun päällä, ajansiirto käynnistyy automaattisesti taustalle määritetyn ajan kuluttua."
+msgstr "Kun käytössä, ajansiirto käynnistyy automaattisesti taustalle määritetyn ajan kuluttua."
 
 msgid "When enabled, use DHCP for the IP configuration."
-msgstr "Kun päällä, käytetään DHCP:tä IP-määritykseen."
+msgstr "Kun käytössä, käytetään DHCP:tä IP-määritykseen."
 
 msgid "When enabled, your receiver will detect activity on the VCR SCART input."
-msgstr "Kun päällä, vastaanotin tunnistaa toiminnan VCR SCART-tulossa."
+msgstr "Kun käytössä, vastaanotin tunnistaa toiminnan VCR SCART-tulossa."
 
 msgid "When flashing from the recovery image it is possible to flash it to the recovery slot."
 msgstr "Kun flashataan palautus-imagesta, on se mahdollista flashata palautuspaikkaan."
