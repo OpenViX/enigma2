@@ -103,6 +103,9 @@ A service list holds three kinds of entries, and each can have its own layout. F
 - Size is `width` (a number, `auto` has no meaning here, use `*` or a number) and `height` (default: the row height); `pos="x,y,w,h"` places it freely.
 - A plain filled rectangle (no radius, no border) uses the fast fill path. Rounded or bordered ones are drawn as a rectangle with the fill as background colour. A rounded frame without any fill is the one combination I have not verified on a device.
 
+**`picon`**
+- `radius` works as on a `rect` and rounds the corners of the picon as it is drawn, so also of one that does not fill its box.
+
 **`pixmap`**
 - `src` is a path resolved like other skin images; `srcSelected` is optional. A missing file is logged and the item is skipped.
 - Content sized (`width="auto"`, no `height`): drawn at its natural size and placed by `align` / `valign`. With a `width` and/or `height` it is fitted into that box keeping its aspect ratio (`keepAspect="0"` stretches it), centred unless `align` / `valign` say otherwise.
