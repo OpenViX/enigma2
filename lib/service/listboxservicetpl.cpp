@@ -1071,6 +1071,9 @@ void eListboxServiceTemplateContent::buildRow(const Template &tpl, const eServic
 				break;
 		{
 			op.pixmap = s.pix;
+			// radius="..." rounds the corners of the picon as it is drawn, not those of its box
+			op.radius = it.radius;
+			op.edges = it.edges;
 			// the picon is fitted into its box: full row height minus margin, or `height` placed by valign
 			const int boxH = it.height > 0 ? std::min(it.height, h) : h - 2 * it.margin;
 			op.rect = eRect(x, ty + (it.height > 0 ? vpos(h - boxH) : it.margin), w, boxH);
@@ -1708,9 +1711,13 @@ void eListboxServiceTemplateContent::paintOps(gPainter &painter, eWindowStyle &s
 			painter.blit(pm, ePoint(r.left(), r.top()), r, gPainter::BT_ALPHABLEND);
 			break;
 		case opBlitScale:
+			if (op.radius > 0)
+				painter.setRadius(op.radius, op.edges); // the next blit takes it
 			painter.blitScale(pm, r, r, op.flags);
 			break;
 		case opBlitSVG:
+			if (op.radius > 0)
+				painter.setRadius(op.radius, op.edges);
 			painter.blit(pm, r, r, op.flags);
 			break;
 		case opFill:
