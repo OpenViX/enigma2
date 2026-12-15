@@ -1,4 +1,5 @@
 from os.path import exists, ismount, join
+from re import search
 from math import ceil
 import tempfile
 import struct
@@ -189,7 +190,11 @@ class MultiBootSelector(Screen, HelpableScreen):
 					return
 				self.tmp_dir = tempfile.mkdtemp(prefix="MultibootSelector_addSTARTUPs")
 				_mount(SystemInfo["MBbootdevice"], self.tmp_dir)  # wait for the mount: KexecMountRet writes the STARTUP files into it
-				Console().ePopen("/sbin/blkid | grep " + "/dev/" + hdd[0], self.KexecMountRet)
+				if not ismount(self.tmp_dir):
+					self.session.open(MessageBox, _("Multiboot ERROR! - unable to mount the boot partition, no USB slots have been added."), MessageBox.TYPE_ERROR, timeout=20)
+					self.cancel()
+					return
+				Console().ePopen(["/sbin/blkid", "/sbin/blkid", f"/dev/{hdd[0]}"], self.KexecMountRet, [hdd[0]])  # only this partition, so no other line (e.g. sda10 for sda1) can be picked up
 
 		else:
 			hiKey = sorted(SystemInfo["canMultiBoot"].keys(), reverse=True)[0]
@@ -227,7 +232,14 @@ class MultiBootSelector(Screen, HelpableScreen):
 			self.session.open(TryQuitMainloop, QUIT_RESTART)
 
 	def KexecMountRet(self, result=None, retval=None, extra_args=None):
-		self.device_uuid = "UUID=" + result.split("UUID=")[1].split(" ")[0].replace('"', '')
+		device = extra_args[0] if extra_args else ""
+		uuid = search(r'(?<![A-Z_])UUID="?([^"\s]+)', result or "")  # the filesystem UUID, not PARTUUID
+		if not uuid:
+			print(f"[MultiBootSelector][KexecMountRet] no UUID for /dev/{device}, blkid returned {retval}: {result}")
+			self.session.open(MessageBox, _("Unable to read the UUID of the USB device /dev/%s, no USB slots have been added.") % device, MessageBox.TYPE_ERROR, timeout=20)
+			self.cancel()  # unmounts the boot partition
+			return
+		self.device_uuid = f"UUID={uuid.group(1)}"
 		boxmodel = BOXTYPE[2:]
 		# using UUID	 kernel=/linuxrootfs1/boot/zImage root=UUID="12c2025e-2969-4bd1-9e0c-da08b97d40ce" rootsubdir=linuxrootfs1
 		# using dev = "kernel=/linuxrootfs4/zImage root=/dev/%s rootsubdir=linuxrootfs4" % hdd[0] 	# /STARTUP_4
