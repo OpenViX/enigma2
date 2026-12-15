@@ -1112,6 +1112,8 @@ eDVBServicePlay::eDVBServicePlay(const eServiceReference &ref, eDVBService *serv
 	if (eDMXCSAStatus *status = eDMXCSAStatus::getInstance())
 	{
 		status->activeChanged.connect(sigc::mem_fun(*this, &eDVBServicePlay::softDescramblingChanged));
+		/* the module started, ended or moved a path: follow it right away */
+		status->shadowsChanged.connect(sigc::mem_fun(*this, &eDVBServicePlay::softDescramblingChanged));
 		status->event.connect(sigc::mem_fun(*this, &eDVBServicePlay::softDescramblingEvent));
 	}
 	m_reader_hold_timer = eTimer::create(eApp);
@@ -4152,7 +4154,20 @@ bool eDVBServicePlay::isSoftDescrambled()
 	if (!status || m_is_pvr || m_is_stream || m_service_handler.getDataDemux(demux) || !demux)
 		return false;
 	demux->getCADemuxID(id);
-	return status->isActive(id);
+	/* a module with the shadows file: a decoder running through a shadow counts too */
+	return status->isActive(id) || (status->hasShadows() && status->shadowDemux(id) >= 0);
+}
+
+int eDVBServicePlay::serviceShadow()
+{
+	const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
+	ePtr<iDVBDemux> demux;
+	uint8_t id = 0;
+
+	if (!status || m_service_handler.getDataDemux(demux) || !demux)
+		return -1;
+	demux->getCADemuxID(id);
+	return status->shadowDemux(id);
 }
 
 void eDVBServicePlay::softDescramblingEvent(int demux, int what)
@@ -4197,7 +4212,7 @@ void eDVBServicePlay::softDescramblingChanged()
 	}
 	m_dmxcsa_drop_timer->stop();
 	const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
-	const int shadow = (now && status) ? status->shadowDemux() : -1;
+	const int shadow = (now && status) ? serviceShadow() : -1;
 	/* our readers are on the shadow demux the module uses now: leave them running */
 	const bool in_place = now && shadow >= 0 && m_readers_shadow == shadow;
 
@@ -4269,7 +4284,7 @@ int eDVBServicePlay::getReaderDemux(ePtr<iDVBDemux> &demux, bool decode)
 		if (readsShadow())
 		{
 			const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
-			const int shadow = status->shadowDemux();
+			const int shadow = serviceShadow();
 			if (shadow < 0)
 				return -1;
 			/* the module picks the shadow demux per service */
@@ -4347,7 +4362,7 @@ void eDVBServicePlay::video_event(struct iTSMPEGDecoder::videoEvent event)
 				/* Between two dmxcsa services "active" may not change at all, while the module
 				 * moves to its other shadow demux: the readers started on the old one. */
 				const eDMXCSAStatus *status = eDMXCSAStatus::getInstance();
-				const int shadow = status ? status->shadowDemux() : -1;
+				const int shadow = status ? serviceShadow() : -1;
 				if (shadow >= 0 && shadow != m_readers_shadow)
 				{
 					eDebug("[eDVBServicePlay] dmxcsa moved to shadow demux %d", shadow);
