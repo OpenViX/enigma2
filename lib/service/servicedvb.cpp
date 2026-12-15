@@ -2848,6 +2848,14 @@ RESULT eDVBServicePlay::startTimeshift()
 	}
 	if (!deferTimeshiftRecorder())
 		m_record->start();
+	else
+	{
+		/* Permanent timeshift hardlinks the file and its .sc right after this (ptsCreateHardlink):
+		 * create the .sc now. The recorder opens it with O_CREAT | O_TRUNC later, the same inode. */
+		int fd = ::open((m_timeshift_file + ".sc").c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+		if (fd >= 0)
+			::close(fd);
+	}
 
 	return 0;
 }
