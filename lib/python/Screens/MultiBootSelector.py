@@ -1,4 +1,3 @@
-from os import rmdir
 from os.path import exists, ismount, join
 from math import ceil
 import tempfile
@@ -20,7 +19,7 @@ from Screens.Standby import QUIT_REBOOT, QUIT_RESTART, TryQuitMainloop
 from Screens.Setup import Setup
 from Tools.BoundFunction import boundFunction
 from Tools.Directories import copyfile, fileReadLine, fileWriteLine
-from Tools.Multiboot import emptySlot, GetImagelist, GetCurrentImageMode, restoreSlots
+from Tools.Multiboot import emptySlot, GetImagelist, GetCurrentImageMode, restoreSlots, _mount, _unmountAndRemove
 
 ACTION_SELECT = 0
 ACTION_CREATE = 1
@@ -105,7 +104,12 @@ class MultiBootSelector(Screen, HelpableScreen):
 
 	def reboot(self):
 		self.tmp_dir = tempfile.mkdtemp(prefix="MultibootSelector_reboot")
-		Console().ePopen("mount %s %s" % (SystemInfo["MBbootdevice"], self.tmp_dir))
+		_mount(SystemInfo["MBbootdevice"], self.tmp_dir)  # wait for the mount: STARTUP is written straight after
+		if not ismount(self.tmp_dir):
+			_unmountAndRemove(self.tmp_dir)
+			self.tmp_dir = None
+			self.session.open(MessageBox, _("Multiboot ERROR! - unable to mount the boot partition, the slot has not been changed."), MessageBox.TYPE_ERROR, timeout=20)
+			return
 		currentSelected = self["config"].getCurrent()
 		slot = currentSelected[0][1][0]
 		boxmode = currentSelected[0][1][1]
@@ -120,9 +124,14 @@ class MultiBootSelector(Screen, HelpableScreen):
 				open(join(self.tmp_dir, "STARTUP"), "w").write(f)
 		else:
 			copyfile(join(self.tmp_dir, SystemInfo["canMultiBoot"][slot]["startupfile"]), join(self.tmp_dir, "STARTUP"))
-		if SystemInfo["HasMultibootMTD"]:
-			with open('/dev/block/by-name/flag', 'wb') as f:
-				f.write(struct.pack("B", int(slot)))
+		if SystemInfo["HasMultibootFlags"]:  # only boxes with a flag partition (Qviart Dual 4K) boot from the flag
+			try:
+				with open("/dev/block/by-name/flag", "wb") as f:
+					f.write(struct.pack("B", int(slot)))
+			except OSError as err:
+				print(f"[MultiBootSelector] unable to write the boot flag: {err}")
+		_unmountAndRemove(self.tmp_dir)  # unmounting also flushes STARTUP to the boot partition before the restart
+		self.tmp_dir = None
 		self.cancel(QUIT_REBOOT)
 
 	def deleteImage(self):
@@ -179,7 +188,7 @@ class MultiBootSelector(Screen, HelpableScreen):
 					self.cancel()
 					return
 				self.tmp_dir = tempfile.mkdtemp(prefix="MultibootSelector_addSTARTUPs")
-				Console().ePopen("mount %s %s" % (SystemInfo["MBbootdevice"], self.tmp_dir))
+				_mount(SystemInfo["MBbootdevice"], self.tmp_dir)  # wait for the mount: KexecMountRet writes the STARTUP files into it
 				Console().ePopen("/sbin/blkid | grep " + "/dev/" + hdd[0], self.KexecMountRet)
 
 		else:
@@ -191,7 +200,7 @@ class MultiBootSelector(Screen, HelpableScreen):
 			self.close()
 		else:
 			self.tmp_dir = tempfile.mkdtemp(prefix="MultibootSelector_addSTARTUPs")
-			Console().ePopen("mount %s %s" % (SystemInfo["MBbootdevice"], self.tmp_dir))
+			_mount(SystemInfo["MBbootdevice"], self.tmp_dir)  # wait for the mount: the STARTUP files are written straight after
 			hiKey = sorted(SystemInfo["canMultiBoot"].keys(), reverse=True)[0]
 			UUIDkey = SystemInfo["VuUUIDSlot"][0]
 			print(f"[MultiBootSelector][addSTARTUPs]1 answer:{answer} hiKey:{hiKey} UUIDkey:{UUIDkey}")
@@ -213,9 +222,8 @@ class MultiBootSelector(Screen, HelpableScreen):
 					with open("/%s/STARTUP_%d" % (self.tmp_dir, usbslot), 'w') as f:
 						f.write(STARTUP_usbslot)
 					print("[MultiBootSelector] STARTUP_%d --> %s, self.tmp_dir: %s" % (usbslot, STARTUP_usbslot, self.tmp_dir))
-			Console().ePopen("umount %s" % self.tmp_dir)
-			if not ismount(self.tmp_dir):
-				rmdir(self.tmp_dir)
+			_unmountAndRemove(self.tmp_dir)  # wait, so the STARTUP files are on the boot partition before the restart
+			self.tmp_dir = None
 			self.session.open(TryQuitMainloop, QUIT_RESTART)
 
 	def KexecMountRet(self, result=None, retval=None, extra_args=None):
@@ -234,19 +242,17 @@ class MultiBootSelector(Screen, HelpableScreen):
 			with open("/%s/STARTUP_%d" % (self.tmp_dir, usbslot), 'w') as f:
 				f.write(STARTUP_usbslot)
 		SystemInfo["HasKexecUSB"] = True
-		Console().ePopen("umount %s" % self.tmp_dir)
-		if not ismount(self.tmp_dir):
-			rmdir(self.tmp_dir)
+		_unmountAndRemove(self.tmp_dir)  # wait, so the STARTUP files are on the boot partition before the restart
+		self.tmp_dir = None
 		self.session.open(TryQuitMainloop, QUIT_RESTART)
 
 	def cancel(self, value=None):
 		if value == QUIT_REBOOT:
 			self.session.open(TryQuitMainloop, QUIT_REBOOT)
 		elif self.tmp_dir:
-			if ismount(self.tmp_dir):
-				Console().ePopen("umount %s" % self.tmp_dir)
-			if not ismount(self.tmp_dir):
-				rmdir(self.tmp_dir)
+			if exists(self.tmp_dir):
+				_unmountAndRemove(self.tmp_dir)  # waits for the unmount, so the folder can then be removed
+			self.tmp_dir = None
 			self.close()
 		else:
 			self.close()

@@ -390,7 +390,9 @@ def bootmviSlot(imagedir="/", text=" ", slot=0):
 
 
 def restoreSlots():
-	for slot in SystemInfo["canMultiBoot"]:
+	for slot, data in SystemInfo["canMultiBoot"].items():
+		if slot == 0 or "root" not in data:  # recovery/flash slot 0 is never emptied and may have no root
+			continue
 		imagedir, tmpdir = _mountSlot(slot)
 		if path.isfile(path.join(imagedir, "usr/bin/enigmax")):
 			rename(path.join(imagedir, "usr/bin/enigmax"), path.join(imagedir, "usr/bin/enigma2"))
@@ -402,7 +404,10 @@ def isFat32(device):
 		with open(device, "rb") as fd:
 			bootSector = fd.read(512)
 			fsType = bootSector[82:90].decode("ascii", errors="ignore").strip()
-			return fsType == "FAT32" or int.from_bytes(bootSector[36:40], "little") != 0
+			if fsType == "FAT32":
+				return True
+			# no FAT32 label: accept only a valid boot sector whose FAT16 FAT size is 0 and FAT32 FAT size is set, as FAT16 keeps non-zero drive number and signature bytes at 36-39
+			return bootSector[510:512] == b"\x55\xaa" and int.from_bytes(bootSector[11:13], "little") in (512, 1024, 2048, 4096) and int.from_bytes(bootSector[22:24], "little") == 0 and int.from_bytes(bootSector[36:40], "little") != 0
 	except Exception:
 		return False
 
@@ -498,11 +503,27 @@ def getBootCodeDescription(bootCode=None):
 def activateSlot(slotCode, bootCode, callback):
 	# print(f"[MultiBoot][activateSlot] slotCode:{slotCode} bootCode:{bootCode}")
 	slot = int(slotCode)
+	startupfile = SystemInfo["canMultiBoot"][slot]["startupfile"]
 	tmpdir = tempfile.mkdtemp(prefix="Webif_Multiboot")
 	_mount(SystemInfo['MBbootdevice'], tmpdir)
-	copyfile(path.join(tmpdir, SystemInfo["canMultiBoot"][slot]["startupfile"]), path.join(tmpdir, "STARTUP"))
-	if SystemInfo["HasMultibootMTD"]:
-		with open('/dev/block/by-name/flag', 'wb') as f:
-			f.write(struct.pack("B", int(slotCode)))
+	if SystemInfo["canMode12"]:  # same as MultiBootSelector: the stored file may be either boxmode variant, so pick the one asked for (mode 1 unless 12)
+		boxmode = 12 if str(bootCode).strip() == "12" else 1
+		if "BOXMODE" in startupfile:
+			copyfile(path.join(tmpdir, f"{startupfile.rsplit('_', 1)[0]}_{boxmode}"), path.join(tmpdir, "STARTUP"))
+		else:
+			with open(path.join(tmpdir, startupfile)) as fd:
+				content = fd.read()
+			if boxmode == 12:
+				content = content.replace("boxmode=1'", "boxmode=12'").replace(f"{SystemInfo['canMode12'][0]}", f"{SystemInfo['canMode12'][1]}")
+			with open(path.join(tmpdir, "STARTUP"), "w") as fd:
+				fd.write(content)
+	else:
+		copyfile(path.join(tmpdir, startupfile), path.join(tmpdir, "STARTUP"))
+	if SystemInfo["HasMultibootFlags"]:  # only boxes with a flag partition (Qviart Dual 4K) boot from the flag
+		try:
+			with open("/dev/block/by-name/flag", "wb") as f:
+				f.write(struct.pack("B", slot))
+		except OSError as err:
+			print(f"[MultiBoot][activateSlot] unable to write the boot flag: {err}")
 	_unmountAndRemove(tmpdir)
 	callback(0, 0)
