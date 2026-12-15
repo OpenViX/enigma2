@@ -2465,7 +2465,9 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 
 	def hidePipzapMessage(self):
 		self.pipzaptimer.stop()
-		self.session.pip.inactive()
+		# the timer of a pipzap outlives the PiP if the PiP is closed before it runs out (the PiP button)
+		if hasattr(self.session, "pip"):
+			self.session.pip.inactive()
 
 	# called from infoBar and channelSelected
 	def zap(self, enable_pipzap=False, preview_zap=False, checkParentalControl=True, ref=None):
