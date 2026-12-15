@@ -564,9 +564,13 @@ int eListboxServiceContent::setCurrentMarked(bool state)
 						eDebug("[eListboxServiceContent] no valid service selected");
 					else
 					{
-						int pos = cursorGet();
-						eDebugNoNewLineStart("[eListboxServiceContent] move %s to %d ", ref.toString().c_str(), pos);
-						if (list->moveService(ref, cursorGet()))
+						// put it in front of the entry that now follows it: the bouquet also holds the services hidden in the database,
+						// and the entries hidden here are not counted, so a position here is no position in the bouquet
+						eServiceReference before;
+						if (std::next(m_cursor) != m_list.end())
+							before = *std::next(m_cursor);
+						eDebugNoNewLineStart("[eListboxServiceContent] move %s before %s ", ref.toString().c_str(), before ? before.toString().c_str() : "the end");
+						if (list->removeService(ref, false) || list->addService(ref, before))
 							eDebugNoNewLine("failed\n");
 						else
 							eDebugNoNewLine("ok\n");
