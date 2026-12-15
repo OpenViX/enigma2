@@ -54,7 +54,8 @@ class LogBase(TextBox):
 		if not isinstance(self.skinName, list):
 			self.skinName = [self.skinName]
 		if "NetworkInadynLog" not in self.skinName:
-			self.skinName.append("NetworkInadynLog")
+			# before TextBox, which TextBox.__init__ has added already: its screen has a "text" label, the log has an "infotext" one
+			self.skinName.insert(self.skinName.index("TextBox") if "TextBox" in self.skinName else len(self.skinName), "NetworkInadynLog")
 		self.setTitle(_("Log"))
 		self.onLayoutFinish.append(self.layoutFinished)
 
