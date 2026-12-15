@@ -87,7 +87,7 @@ std::string toLower(std::string& data) {
 // visible rows, rebuilt lazily after the list (or the marked / hide settings it depends on) changed.
 bool eListboxServiceContent::isHiddenEntry(const eServiceReference &ref) const
 {
-	return (m_marked.empty() && m_hide_number_marker && (ref.flags & eServiceReference::isNumberedMarker)) || (ref.flags & eServiceReference::isInvisible);
+	return (m_marked.empty() && m_hide_number_marker && (ref.flags & eServiceReference::isNumberedMarker)) || (!m_show_invisible && (ref.flags & eServiceReference::isInvisible));
 }
 
 void eListboxServiceContent::buildVisiblePrefix()
@@ -508,7 +508,7 @@ void eListboxServiceContent::cursorHome()
 		m_cursor_number = 0;
 		while (m_cursor != m_list.end())
 		{
-			if (!((m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) || (m_cursor->flags & eServiceReference::isInvisible)))
+			if (!isHiddenEntry(*m_cursor))
 				break;
 			m_cursor++;
 			m_cursor_number++;
@@ -600,7 +600,7 @@ int eListboxServiceContent::cursorMove(int count)
 					m_listbox->entryChanged(cursorResolve(m_cursor_number));
 			}
 			++m_cursor_number;
-			if (!(m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) && !(m_cursor->flags & eServiceReference::isInvisible))
+			if (!isHiddenEntry(*m_cursor))
 				--count;
 		}
 	}
@@ -616,12 +616,12 @@ int eListboxServiceContent::cursorMove(int count)
 					m_listbox->entryChanged(cursorResolve(m_cursor_number));
 			}
 			--m_cursor_number;
-			if (!(m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) && !(m_cursor->flags & eServiceReference::isInvisible))
+			if (!isHiddenEntry(*m_cursor))
 				++count;
 		}
 		while (m_cursor != m_list.end())
 		{
-			if (!((m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) || (m_cursor->flags & eServiceReference::isInvisible)))
+			if (!isHiddenEntry(*m_cursor))
 				break;
 			m_cursor++;
 			m_cursor_number++;
