@@ -1189,6 +1189,8 @@ class BackupFiles(Screen):
 		config.misc.restorewizardrun.setValue(True)
 		config.misc.restorewizardrun.save()
 		configfile.save()
+		self.session.nav.PowerTimer.saveTimer()
+		self.session.nav.RecordTimer.saveTimer()
 		print("[BackupManager] Backup running")
 		backupdate = datetime.now()
 		backupType = "-"
