@@ -138,7 +138,10 @@ def getMultibootslots():
 					elif "STARTUP_RECOVERY" not in file:
 						SystemInfo["HasRootSubdir"] = slot.get("rootsubdir")
 					if "kernel" not in slot:
-						slot["kernel"] = f"{slot['root'].split('p')[0]}p{int(slot['root'].split('p')[1]) - 1}"  # oldstyle MB kernel = root-1
+						if (rootPartition := re.fullmatch(r"(.*\D)(\d+)", slot["root"])):  # oldstyle MB kernel = root-1, e.g. /dev/mmcblk0p5 -> /dev/mmcblk0p4, /dev/sda2 -> /dev/sda1
+							slot["kernel"] = f"{rootPartition.group(1)}{int(rootPartition.group(2)) - 1}"
+						else:
+							print(f"[Multiboot][getMultibootslots] slot {slotnumber}: no kernel in STARTUP and none derivable from root {slot['root']}")
 					bootslots[int(slotnumber)] = slot
 				elif slotnumber == "0":
 					bootslots[int(slotnumber)] = slot
@@ -164,13 +167,12 @@ def getMultibootslots():
 					flag = f.read(struct.calcsize(struct_fmt))
 					slot = struct.unpack(struct_fmt, flag)
 					SystemInfo["MultiBootSlot"] = int(slot[0])  # needs to be tested so this comment can be removed.
-			elif bootArgs and SystemInfo["HasRootSubdir"] and "root=/dev/sda" not in bootArgs and not UBIMB:							# RootSubdir receiver or sf8008 receiver with root in eMMC slot
-				slot = [x[-1] for x in bootArgs.split() if x.startswith("rootsubdir")]
-				SystemInfo["MultiBootSlot"] = int(slot[0])
-			else:
-				root = dict([(x.split("=", 1)[0].strip(), x.split("=", 1)[1].strip()) for x in bootArgs.strip().split(" ") if "=" in x])["root"]  # Broadband receiver (e.g. gbue4k) or sf8008 with sd card as root/kernel pair
-				for slot in bootslots:
-					if "root" not in bootslots[slot]:
+			elif bootArgs and SystemInfo["HasRootSubdir"] and "root=/dev/sda" not in bootArgs and not UBIMB and (rootsubdir := re.search(r"(?<!\S)rootsubdir=\S*?(\d+)(?!\S)", bootArgs)):  # RootSubdir receiver or sf8008 receiver with root in eMMC slot; the whole number, so slot 10 and up work
+				SystemInfo["MultiBootSlot"] = int(rootsubdir.group(1))
+			else:  # also a slot booted without rootsubdir (e.g. slot 0), found from its root
+				root = dict([(x.split("=", 1)[0].strip(), x.split("=", 1)[1].strip()) for x in bootArgs.strip().split(" ") if "=" in x]).get("root")  # Broadband receiver (e.g. gbue4k) or sf8008 with sd card as root/kernel pair
+				for slot in bootslots if root else ():
+					if "root" not in bootslots[slot] or "rootsubdir=" not in bootArgs and bootslots[slot].get("rootsubdir"):  # booted without rootsubdir: a rootsubdir slot sharing the partition is not the one running
 						continue
 					if bootslots[slot]["root"] == root:
 						SystemInfo["MultiBootSlot"] = slot
