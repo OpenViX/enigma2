@@ -1426,6 +1426,9 @@ class ChannelSelectionEdit:
 		else:
 			self.mutableList = self.getMutableList()
 			self.movemode = True
+			self.servicelist.l.setHideNumberMarker(False)  # show what is hidden, so it can be moved too
+			self.servicelist.l.setShowInvisible(True)
+			self.servicelist.resetRoot()  # before picking the entry up: reloading puts the cursor back on top
 			select and self.toggleMoveMarked()
 			self.saved_title = self.getTitle()
 			self.buildTitleString()
