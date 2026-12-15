@@ -1273,6 +1273,10 @@ def InitUsageConfig():
 		("", _("Don't restart")),
 		("s", _("Restart softcam"))])
 
+	def setSoftCSAEnabled(configElement):
+		if SystemInfo["HasSoftCSA"]:
+			fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "1" if configElement.value else "0")
+
 	def setSoftCSAPlaybackDelay(configElement):
 		if SystemInfo["HasSoftCSA"]:
 			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value))
@@ -1282,7 +1286,7 @@ def InitUsageConfig():
 			fileWriteLine("/sys/module/dmxcsa/parameters/prebuffer", str(configElement.value))
 
 	config.misc.softcsa = ConfigSubsection()
-	config.misc.softcsa.notifications = ConfigYesNo(default=True)
+	config.misc.softcsa.enabled = ConfigYesNo(default=True)
 	config.misc.softcsa.playbackDelay = ConfigSelection(
 		default=-1,
 		choices=[(0, _("Disabled")), (-1, _("Automatic"))] + [(x, _("%d ms") % x) for x in list(range(250, 2001, 250)) + list(range(2500, 5001, 500))]
@@ -1291,6 +1295,8 @@ def InitUsageConfig():
 		default=0,
 		choices=[(0, _("Disabled"))] + [(x, _("%d ms") % x) for x in range(100, 2001, 100)]
 	)
+	config.misc.softcsa.notifications = ConfigYesNo(default=True)
+	config.misc.softcsa.enabled.addNotifier(setSoftCSAEnabled)
 	config.misc.softcsa.playbackDelay.addNotifier(setSoftCSAPlaybackDelay)
 	config.misc.softcsa.bufferTime.addNotifier(setSoftCSABufferTime)
 
