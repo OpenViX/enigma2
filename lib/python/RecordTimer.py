@@ -1320,7 +1320,7 @@ class RecordTimer(Timer):
 		entry.timeChanged()
 		# print("[Timer] Record %s" % entry)
 		entry.Timer = self
-		self.addTimerEntry(entry)
+		self.addTimerEntry(entry, dosave=dosave)
 
 		# Trigger onTimerAdded callbacks
 		for f in self.onTimerAdded:
