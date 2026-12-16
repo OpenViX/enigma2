@@ -2886,8 +2886,12 @@ class PiPZapSelection(ChannelSelection):
 					self.close(True)
 				else:
 					self.pipzapfailed = True
+					slist = Screens.InfoBar.InfoBar.instance and Screens.InfoBar.InfoBar.instance.servicelist
+					if slist and slist.dopipzap:
+						slist.togglePipzap()
 					self.session.pipshown = False
-					del self.session.pip
+					if hasattr(self.session, "pip"):
+						del self.session.pip
 					if SystemInfo["LCDMiniTVPiP"] and int(config.lcd.minitvpipmode.value) >= 1:
 						print("[LCDMiniTV] disable PIP")
 						fileWriteLine("/proc/stb/lcd/mode", config.lcd.minitvmode.value)

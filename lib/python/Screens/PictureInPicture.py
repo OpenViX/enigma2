@@ -35,8 +35,12 @@ def closePip():
 	from Screens.InfoBar import InfoBar
 	session = InfoBar.instance and InfoBar.instance.session
 	if session and session.pipshown and session.pip:
-		session.pipshown = False
-		del session.pip
+		slist = InfoBar.instance.servicelist
+		if slist and slist.dopipzap:
+			slist.togglePipzap()
+		if session.pipshown:
+			session.pipshown = False
+			del session.pip
 		return True
 	return False
 
