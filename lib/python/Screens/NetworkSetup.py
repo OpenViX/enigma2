@@ -51,8 +51,7 @@ class LogBase(TextBox):
 		TextBox.__init__(self, session, label=self.label)
 		self.filename = filename
 		self.console = Console(binary=True)
-		if not isinstance(self.skinName, list):
-			self.skinName = [self.skinName]
+		self.skinName = [self.__class__.__name__]
 		if "NetworkInadynLog" not in self.skinName:
 			self.skinName.append("NetworkInadynLog")
 		self.setTitle(_("Log"))
