@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 21:45+0200\n"
-"PO-Revision-Date: 2026-12-16 07:37+0200\n"
+"POT-Creation-Date: 2026-12-16 13:56+0200\n"
+"PO-Revision-Date: 2026-12-16 18:34+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -2932,6 +2932,9 @@ msgstr "Brunei Darussalam"
 msgid "Buffering %d%%"
 msgstr "Puskuroi %d%%"
 
+msgid "Buffers the descrambled stream before the decoder starts. Fixes audio dropouts with passthrough (AC3) audio. Higher values are more stable but make channel switching slower."
+msgstr "Puskuroi puretun tietovirran ennen dekooderin käynnistymistä. Korjaa äänen pätkimisen käytettäessä läpivientiä (AC3-ääni). Suuremmat arvot lisäävät vakautta, mutta hidastavat kanavanvaihtoa."
+
 msgid "Buffers:"
 msgstr "Puskurit:"
 
@@ -5824,6 +5827,9 @@ msgstr "Aut.käynnistys käyttöön"
 
 msgid "Enable Bluetooth Audio"
 msgstr "Ota Bluetooth-ääni käyttöön"
+
+msgid "Enable DmxCSA"
+msgstr "Ota DmxCSA käyttöön"
 
 msgid "Enable EIT EPG"
 msgstr "Ota käyttöön EIT EPG"
@@ -9496,6 +9502,12 @@ msgstr "Multiboot"
 
 msgid "Multiboot ERROR! - no STARTUP in boot partition."
 msgstr "Multiboot-virhe! - Käynnistys-osiota ei ole olemassa."
+
+msgid "Multiboot ERROR! - unable to mount the boot partition, no USB slots have been added."
+msgstr "Multiboot-VIRHE! – käynnistysosion liittäminen epäonnistui; yhtäkään USB-paikkaa ei ole lisätty."
+
+msgid "Multiboot ERROR! - unable to mount the boot partition, the slot has not been changed."
+msgstr "Multiboot-VIRHE! – käynnistysosion liittäminen epäonnistui; paikkaa ei ole vaihdettu."
 
 msgid "Multiboot only able to restore this backup to mmc slot1"
 msgstr "Multiboot voi palauttaa tämän varmuuskopion vain mmc:lle paikkaan 1"
@@ -13323,9 +13335,6 @@ msgstr "Valitse nykyinen valikkokohde"
 msgid "Select the default initial directory"
 msgstr "Valitse oletushakemisto"
 
-msgid "Select the delay to buffer descrambled data before starting playback. This can reduce AC3 audio dropouts by ensuring enough data is available when the decoder starts. Higher values are more stable but increase channel switch time."
-msgstr "Valitse viive, jonka ajan dekoodattua dataa puskuroidaan ennen toiston aloittamista. Tämä voi vähentää AC3-äänen katkeiluja varmistamalla, että dekooderin käynnistyessä käytettävissä on riittävästi dataa. Suuremmat arvot takaavat vakaamman toiminnan, mutta pidentävät kanavanvaihtoaikaa."
-
 msgid "Select the desired function and click on \"OK\" to assign it. Use \"CH+/-\" to toggle between the lists. Select an assigned function and click on \"OK\" to de-assign it. Use \"Next/Previous\" to change the order of the assigned functions."
 msgstr "Valitse haluttu toiminto uudelleen sijoitettavaksi painamalla \"OK\"  Vaihda listoja painamalla \"CH+/-\"  Sijoita uudelleen painamalla \"OK\" Käytä \"Seuraava/Edellinen\" näppäimiä vaihtaaksesi toimintojen järjestystä."
 
@@ -16577,6 +16586,10 @@ msgstr "Varmuuskopiolaitteelta lukeminen epäonnistui. Tarkista, että laite on 
 msgid "Unable to read swap information"
 msgstr "Swap-tietojen lukeminen epäonnistui"
 
+#, python-format
+msgid "Unable to read the UUID of the USB device /dev/%s, no USB slots have been added."
+msgstr "USB-laitteen /dev/%s UUID:tä ei voitu lukea, USB-paikkoja ei ole lisätty."
+
 msgid "Uncover dashed flickering line for this service"
 msgstr "Näytä yläreunan pistejuova tältä kanavalta"
 
@@ -17673,6 +17686,9 @@ msgstr "Kun käytössä, tämä ohittaa ensisijainen viritin valinnan."
 
 msgid "When enabled, timeshift starts automatically in background after the specified time."
 msgstr "Kun käytössä, ajansiirto käynnistyy automaattisesti taustalle määritetyn ajan kuluttua."
+
+msgid "When enabled, turn on the software descrambling of CSA-ALT services. Takes effect with the next channel switch."
+msgstr "Kun käytössä, CSA-ALT-palveluiden ohjelmistopohjainen salauksen purku kytketään päälle. Tulee voimaan seuraavan kanavanvaihdon yhteydessä."
 
 msgid "When enabled, use DHCP for the IP configuration."
 msgstr "Kun käytössä, käytetään DHCP:tä IP-määritykseen."
