@@ -3267,7 +3267,10 @@ void eDVBServicePlay::switchToTimeshift()
 /* Follow the video PID (the audio PID for radio) of a live service with a scrambling monitor on the data demux. */
 void eDVBServicePlay::updateScrambleMonitor()
 {
-	if (m_is_pvr || m_is_stream || m_timeshift_active)
+	/* Not for PiP: a second TS tap on the same PID and demux as the main service makes the Vu+ (Broadcom
+	 * nexus) driver oops in recpump_dataready when one of the two is closed; the next DMX_STOP on that
+	 * demux then blocks enigma2 for good. */
+	if (m_is_pvr || m_is_stream || m_timeshift_active || !m_is_primary)
 		return;
 
 	int pid = -1;
