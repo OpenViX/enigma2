@@ -4,10 +4,6 @@ from re import search, sub
 from requests import get
 from sys import version_info, version as pyversion
 from enigma import eTimer, getDesktop, getEnigmaLastCommitDate, getEnigmaLastCommitHash, getEGLVersionString, getGLESVersionString
-try:
-	from enigma import eDVBCSAEngine  # soft-CSA (libdvbcsa) builds only, dmxcsa builds don't have it
-except ImportError:
-	eDVBCSAEngine = None
 from Components.About import getBoxUptime, getCPUArch, getEnigmaUptime, getIfConfig, getIfTransferredData
 from Components.ActionMap import ActionMap
 from Components.Button import Button
@@ -83,19 +79,6 @@ def getGStreamerVersionString():
 		return gst[1].split("+")[0].split("-")[0].replace("\n", "")
 	except:
 		return _("unknown")
-
-
-def getSoftwareDescrambler():
-	# dmxcsa builds descramble in the dmxcsa kernel module, soft-CSA builds use libdvbcsa through eDVBCSAEngine
-	if fileReadLine("/sys/module/dmxcsa/initstate") == "live":
-		dmxcsaVersion = fileReadLine("/sys/module/dmxcsa/version").title().replace("-", " ")
-		return f"DmxCSA {dmxcsaVersion}" if dmxcsaVersion else _("No -check dmxcsa installation and Oscam status")
-	if eDVBCSAEngine is not None:
-		if eDVBCSAEngine.isAvailable():
-			return "libdvbcsa %s" % eDVBCSAEngine.getLibraryVersion()
-		if eDVBCSAEngine.isDisabled():
-			return _("libdvbcsa disabled")
-	return ""
 
 
 def getGlibcVersion():
@@ -296,9 +279,10 @@ class About(AboutBase):
 				if match:
 					hwVersion = match.group(0)
 				AboutText += _("Hardware Version:\t%s\n") % hwVersion
-		descrambler = getSoftwareDescrambler()
-		if descrambler:
-			AboutText += _("Software descrambling:\t%s\n") % descrambler
+				
+		if fileReadLine("/sys/module/dmxcsa/initstate") == "live":
+			dmxcsaVersion = fileReadLine("/sys/module/dmxcsa/version").title().replace("-", " ")
+			AboutText += _("Software Descrambling:\t%s\n") % (f"DmxCSA {dmxcsaVersion}" if dmxcsaVersion else _("No -check dmxcsa installation and Oscam status"))
 
 		egl = " / ".join([x for x in (eglStr(), glesStr()) if x])
 		if egl:
