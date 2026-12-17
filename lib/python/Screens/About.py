@@ -279,7 +279,7 @@ class About(AboutBase):
 				if match:
 					hwVersion = match.group(0)
 				AboutText += _("Hardware Version:\t%s\n") % hwVersion
-				
+
 		if fileReadLine("/sys/module/dmxcsa/initstate") == "live":
 			dmxcsaVersion = fileReadLine("/sys/module/dmxcsa/version").title().replace("-", " ")
 			AboutText += _("Software Descrambling:\t%s\n") % (f"DmxCSA {dmxcsaVersion}" if dmxcsaVersion else _("No -check dmxcsa installation and Oscam status"))
