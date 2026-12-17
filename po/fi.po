@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 13:56+0200\n"
-"PO-Revision-Date: 2026-12-16 18:34+0200\n"
+"POT-Creation-Date: 2026-12-17 11:54+0200\n"
+"PO-Revision-Date: 2026-12-17 18:14+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -14617,12 +14617,12 @@ msgstr "Softcam-skripti salli/estä cam:n uudelleenkäynnistys"
 msgid "SoftcamScript select camscript"
 msgstr "Softcam komentosarja, valitse cam-komentosarja"
 
+#, python-format
+msgid "Software Descrambling:\t%s\n"
+msgstr "Ohjelmistopohjainen purku:\t%s\n"
+
 msgid "Software Update"
 msgstr "Ohjelmiston päivitys"
-
-#, python-format
-msgid "Software descrambling:\t%s\n"
-msgstr "Ohjelmistopohjainen purku:\t%s\n"
 
 msgid "Software update"
 msgstr "Ohjelmiston päivitys"
@@ -15377,7 +15377,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 16.12.2026 ---\n"
+"--- 17.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -18920,9 +18920,6 @@ msgstr "vapaa-ajan harrastukset (yleinen)"
 
 msgid "length"
 msgstr "Pituus"
-
-msgid "libdvbcsa disabled"
-msgstr "libdvbcsa pois käytöstä"
 
 msgid "limit ..., aborting !"
 msgstr "raja ..., keskeytetään !"
