@@ -186,6 +186,14 @@ def isPlaylist(sref):  # skip converting these to type 1 as they are not DVB com
 	return len(sref_split := str(sref).split(":")) > 10 and sref_split[10].split("?", 1)[0].endswith((".m3u", ".m3u8"))
 
 
+def sharedPlayback(rec_ref):  # 4097 playback of the url being recorded, which uses the recording's connection (config.recording.iptv_single_connection)
+	if config.recording.iptv_single_connection.value and rec_ref and rec_ref.type == 4097:
+		cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
+		if cur_ref and cur_ref.type == 4097 and cur_ref.getPath() == rec_ref.getPath():
+			return cur_ref
+	return None
+
+
 class RecordTimerEntry(TimerEntry):
 	def __init__(self, serviceref, begin, end, name, description, eit, disabled=False, justplay=False, afterEvent=AFTEREVENT.AUTO, checkOldTimers=False, dirname=None, tags=None, descramble="notset", record_ecm="notset", isAutoTimer=False, always_zap=False, rename_repeat=True, conflict_detection=True, pipzap=False, autoTimerId=None, ice_timer_id=None):
 		TimerEntry.__init__(self, int(begin), int(end))
@@ -504,6 +512,39 @@ class RecordTimerEntry(TimerEntry):
 		tuner_info = fedata and "tuner_number" in fedata and chr(ord("A") + fedata.get("tuner_number")) or "(fallback) stream"
 		self.log(level, "%s recording on tuner: %s" % (state, tuner_info))
 
+	def wakeupAndZap(self):
+		self.wasInStandby = True
+		eActionMap.getInstance().bindAction("", -maxsize - 1, self.keypress)
+		# set service to zap after standby
+		Screens.Standby.inStandby.prev_running_service = self.service_ref.ref
+		Screens.Standby.inStandby.paused_service = None
+		# wakeup standby
+		Screens.Standby.inStandby.Power()
+
+	def zapAsPiP(self, notify):
+		# returns True if the timer service is now playing in PiP
+		session = self.InfoBarInstance and self.InfoBarInstance.session
+		cur_ref_group = NavigationInstance.instance.getCurrentlyPlayingServiceOrGroup()
+		if not (cur_ref_group and cur_ref_group != self.service_ref.ref and session and hasattr(session, "pipshown") and not Components.ParentalControl.parentalControl.isProtected(self.service_ref.ref)):
+			return False
+		if session.pipshown and hasattr(self.InfoBarInstance, "showPiP"):
+			self.InfoBarInstance.showPiP()
+		if hasattr(session, "pip"):
+			del session.pip
+			session.pipshown = False
+		session.pip = session.instantiateDialog(PictureInPicture)
+		session.pip.show()
+		if session.pip.playService(self.service_ref.ref):
+			session.pipshown = True
+			session.pip.servicePath = self.InfoBarInstance.servicelist and self.InfoBarInstance.servicelist.getCurrentServicePath()
+			self.log(11, "zapping as PiP")
+			if notify:
+				Notifications.AddPopup(text=_("Zapped to timer service %s as PiP!") % self.service_ref.getServiceName(), type=MessageBox.TYPE_INFO, timeout=5)
+			return True
+		del session.pip
+		session.pipshown = False
+		return False
+
 	def activate(self):
 		if not self.InfoBarInstance:
 			try:
@@ -525,13 +566,7 @@ class RecordTimerEntry(TimerEntry):
 
 			if self.always_zap:
 				if Screens.Standby.inStandby:
-					self.wasInStandby = True
-					eActionMap.getInstance().bindAction("", -maxsize - 1, self.keypress)
-					# set service to zap after standby
-					Screens.Standby.inStandby.prev_running_service = self.service_ref.ref
-					Screens.Standby.inStandby.paused_service = None
-					# wakeup standby
-					Screens.Standby.inStandby.Power()
+					self.wakeupAndZap()
 					self.log(5, "wakeup and zap to recording service")
 				else:
 					self.sendactivesource()
@@ -607,7 +642,8 @@ class RecordTimerEntry(TimerEntry):
 #
 			with wasrec_lock:
 				if ospath.exists("/tmp/was_rectimer_wakeup") and not wasRecTimerWakeup:
-					wasRecTimerWakeup = int(open("/tmp/was_rectimer_wakeup", "r").read()) and True or False
+					with open("/tmp/was_rectimer_wakeup") as f:
+						wasRecTimerWakeup = bool(int(f.read()))
 					remove("/tmp/was_rectimer_wakeup")
 
 			self.autostate = Screens.Standby.inStandby
@@ -621,39 +657,15 @@ class RecordTimerEntry(TimerEntry):
 
 			if self.justplay:
 				if Screens.Standby.inStandby:
-					self.wasInStandby = True
-					eActionMap.getInstance().bindAction("", -maxsize - 1, self.keypress)
 					self.log(11, "wakeup and zap")
-					# set service to zap after standby
-					Screens.Standby.inStandby.prev_running_service = self.service_ref.ref
-					Screens.Standby.inStandby.paused_service = None
-					# wakeup standby
-					Screens.Standby.inStandby.Power()
+					self.wakeupAndZap()
 				else:
 					self.sendactivesource()
 					notify = config.usage.show_message_when_recording_starts.value and self.InfoBarInstance and self.InfoBarInstance.execing
 					cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
 					pip_zap = self.pipzap or (cur_ref and cur_ref.getPath() and '%3a//' not in cur_ref.toString() and SystemInfo["PIPAvailable"])
-					if pip_zap:
-						cur_ref_group = NavigationInstance.instance.getCurrentlyPlayingServiceOrGroup()
-						if cur_ref_group and cur_ref_group != self.service_ref.ref and self.InfoBarInstance and hasattr(self.InfoBarInstance.session, 'pipshown') and not Components.ParentalControl.parentalControl.isProtected(self.service_ref.ref):
-							if self.InfoBarInstance.session.pipshown:
-								hasattr(self.InfoBarInstance, "showPiP") and self.InfoBarInstance.showPiP()
-							if hasattr(self.InfoBarInstance.session, "pip"):
-								del self.InfoBarInstance.session.pip
-								self.InfoBarInstance.session.pipshown = False
-							self.InfoBarInstance.session.pip = self.InfoBarInstance.session.instantiateDialog(PictureInPicture)
-							self.InfoBarInstance.session.pip.show()
-							if self.InfoBarInstance.session.pip.playService(self.service_ref.ref):
-								self.InfoBarInstance.session.pipshown = True
-								self.InfoBarInstance.session.pip.servicePath = self.InfoBarInstance.servicelist and self.InfoBarInstance.servicelist.getCurrentServicePath()
-								self.log(11, "zapping as PiP")
-								if notify:
-									Notifications.AddPopup(text=_("Zapped to timer service %s as PiP!") % self.service_ref.getServiceName(), type=MessageBox.TYPE_INFO, timeout=5)
-								return True
-							else:
-								del self.InfoBarInstance.session.pip
-								self.InfoBarInstance.session.pipshown = False
+					if pip_zap and self.zapAsPiP(notify):
+						return True
 					if self.checkingTimeshiftRunning():
 						if self.ts_dialog is None:
 							self.openChoiceActionBeforeZap()
@@ -684,7 +696,12 @@ class RecordTimerEntry(TimerEntry):
 						self._bouquet_search()
 				return True
 			else:
+				playing = sharedPlayback(self.service_ref and self.service_ref.ref)
+				if playing:  # leave the connection to the recording, then play through it
+					NavigationInstance.instance.stopService()
 				record_res = self.record_service.start()
+				if playing:
+					NavigationInstance.instance.playService(playing)
 				self.setRecordingPreferredTuner(setdefault=True)
 				if record_res:
 					self.log(13, "start recording error: %d" % record_res)
@@ -706,8 +723,12 @@ class RecordTimerEntry(TimerEntry):
 			RecordingsState(-1)
 			if not self.justplay:
 				if self.record_service:
+					playing = sharedPlayback(self.service_ref and self.service_ref.ref)
 					NavigationInstance.instance.stopRecordService(self.record_service)
 					self.record_service = None
+					if playing:  # it played through the recording's connection: give it its own
+						NavigationInstance.instance.stopService()
+						NavigationInstance.instance.playService(playing)
 
 			# From here on we are checking whether to put the box into Standby or
 			# Deep Standby.
@@ -724,10 +745,10 @@ class RecordTimerEntry(TimerEntry):
 			if self.justplay:
 				return True
 			from Components.Converter.ClientsStreaming import ClientsStreaming
-			if (not Screens.Standby.inStandby and NavigationInstance.instance.getCurrentlyPlayingServiceReference() and
-				("0:0:0:0:0:0:0:0:0" in NavigationInstance.instance.getCurrentlyPlayingServiceReference().toString() or
-					"4097:" in NavigationInstance.instance.getCurrentlyPlayingServiceReference().toString())):
-				return True
+			if not Screens.Standby.inStandby:
+				cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
+				if cur_ref and ("0:0:0:0:0:0:0:0:0" in cur_ref.toString() or "4097:" in cur_ref.toString()):
+					return True
 
 			if self.afterEvent == AFTEREVENT.STANDBY or (not wasRecTimerWakeup and self.autostate and self.afterEvent == AFTEREVENT.AUTO) or self.wasInStandby:
 				self.keypress()  # this unbinds the keypress detection
@@ -1071,7 +1092,7 @@ class RecordTimer(Timer):
 			self.cleanupDisabled()
 
 		# Remove old log entries as set in config
-		self.cleanupLogs(config.recording.keep_timers.value, config.recording.keep_finished_timer_logs.value, False)
+		self.cleanupLogs(config.recording.keep_timers.value, config.recording.keep_finished_timer_logs.value)
 
 		self.stateChanged(w)
 		if dosave:
@@ -1101,7 +1122,13 @@ class RecordTimer(Timer):
 		checkit = False
 		timer_text = ""
 		now = time()
+		loaded = set()
 		for timer in root.findall("timer"):
+			key = tuple(sorted(timer.attrib.items()))
+			if key in loaded:
+				print("[RecordTimer] skipping duplicate timer", timer.get("name"), timer.get("begin"))
+				continue
+			loaded.add(key)
 			newTimer = createTimer(timer)
 			conflict_list = self.record(newTimer, ignoreTSC=True, dosave=False, loadtimer=True, justLoad=justLoad, sanityCheck=now < newTimer.end)
 			if conflict_list:
@@ -1293,7 +1320,7 @@ class RecordTimer(Timer):
 		entry.timeChanged()
 		# print("[Timer] Record %s" % entry)
 		entry.Timer = self
-		self.addTimerEntry(entry)
+		self.addTimerEntry(entry, dosave=dosave)
 
 		# Trigger onTimerAdded callbacks
 		for f in self.onTimerAdded:

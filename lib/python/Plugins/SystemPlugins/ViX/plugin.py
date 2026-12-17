@@ -11,7 +11,7 @@ from Tools.BoundFunction import boundFunction
 from .BackupManager import BackupManagerautostart
 from .ImageManager import ImageManagerautostart
 from .IPKInstaller import IpkgInstaller
-from .ScriptRunner import ScriptRunnerAutostart
+from .ScriptRunner import VIXScriptRunner  # also defines config.scriptrunner, which Plugins() reads
 from .SoftcamManager import SoftcamAutostart
 from .SwapManager import SwapAutostart
 
@@ -163,7 +163,6 @@ def MountManagerMenu(session, **kwargs):
 
 
 def ScriptRunner(session):
-	from .ScriptRunner import VIXScriptRunner
 	return VIXScriptRunner(session)
 
 
@@ -220,7 +219,6 @@ def Plugins(**kwargs):
 	plist.append(PluginDescriptor(where=PluginDescriptor.WHERE_AUTOSTART, fnc=SwapAutostart))
 	plist.append(PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=ImageManagerautostart))
 	plist.append(PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=BackupManagerautostart))
-	plist.append(PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=ScriptRunnerAutostart))
 	if config.misc.firstrun.value and not config.misc.restorewizardrun.value:
 		if backupAvailable:  # skip language wizard as it was set from the backup
 			plist.append(PluginDescriptor(name=_("Restore wizard"), where=PluginDescriptor.WHERE_WIZARD, needsRestart=False, fnc=(4, RestoreWizard)))

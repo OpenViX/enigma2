@@ -244,11 +244,7 @@ void *gRC::thread()
 			const bool isFlush = o.opcode == gOpcode::flush;
 			int behind = 0;
 			if (isFlush && !m_flush_pending.empty())
-			{
 				submitted = m_flush_pending.front();
-				m_flush_pending.pop_front();
-				behind = (int)m_flush_pending.size();
-			}
 			if (!frameStartSet)
 			{
 				frameStart = std::chrono::steady_clock::now();
@@ -274,6 +270,14 @@ void *gRC::thread()
 			}
 			if (isFlush)
 			{
+				/* only now is the frame no longer pending: drawing and presenting it (above) is the slow part */
+#ifndef SYNC_PAINT
+				pthread_mutex_lock(&mutex);
+				if (!m_flush_pending.empty())
+					m_flush_pending.pop_front();
+				behind = (int)m_flush_pending.size();
+				pthread_mutex_unlock(&mutex);
+#endif
 				if (renderTraceEnabled())
 				{
 					const auto now = std::chrono::steady_clock::now();

@@ -89,14 +89,14 @@ class DVDTitle:
 			if active:
 				trackstring = audiotrack.format.value
 				language = audiotrack.language.value
-				if language in languageChoices:
+				if language in languageChoices.langdict:
 					trackstring += ' (' + languageChoices.langdict[language] + ')'
 				audiolist.append(trackstring)
 		audiostring = ', '.join(audiolist)
 		template = template.replace("$A", audiostring)
 
 		if template.find("$l") >= 0:
-			lengthstring = "%d:%02d:%02d" % (self.length / 3600, self.length % 3600 / 60, self.length % 60)
+			lengthstring = "%d:%02d:%02d" % (self.length // 3600, self.length % 3600 // 60, self.length % 60)
 			template = template.replace("$l", lengthstring)
 		if self.timeCreate:
 			template = template.replace("$Y", str(self.timeCreate[0]))
@@ -151,7 +151,7 @@ class DVDTitle:
 			part = accumulated_in / (self.length * 90000.0)
 			usedsize = int(part * self.filesize)
 			self.estimatedDiskspace = usedsize
-			self.length = accumulated_in / 90000
+			self.length = accumulated_in // 90000
 
 	def getChapterMarks(self, template="$h:$m:$s.$t"):
 		timestamps = []

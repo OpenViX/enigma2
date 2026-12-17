@@ -59,6 +59,8 @@ class eDVBServicePMTHandler: public eDVBPMTParser
 	eUsePtr<iDVBChannel> m_channel;
 	eUsePtr<iDVBChannel> m_sr_channel;
 	eUsePtr<iDVBPVRChannel> m_pvr_channel;
+		/* set when this handler is a user of a shareable stream channel */
+	eDVBChannel *m_stream_channel;
 	ePtr<eDVBResourceManager> m_resourceManager;
 	ePtr<iDVBDemux> m_demux, m_pvr_demux_tmp;
 
@@ -153,8 +155,7 @@ public:
 		scrambled_streamserver = 8,
 		streamclient = 9,
 		offline = 10,
-		pvrDescramble = 11,
-		scrambled_livetv = 12
+		pvrDescramble = 11
 	};
 
 	/* deprecated interface */
@@ -166,8 +167,6 @@ public:
 	void free();
 	void addCaHandler();
 	void removeCaHandler();
-	bool isCiConnected();
-	void allocatePVRChannel();
 private:
 	bool m_have_cached_program;
 	program m_cached_program;

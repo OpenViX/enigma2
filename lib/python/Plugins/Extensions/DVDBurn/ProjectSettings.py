@@ -215,7 +215,7 @@ class ProjectSettings(ConfigListScreen, Screen):
 		if config.usage.setup_level.index >= 2:  # expert+
 			self.applySettings()
 			ret = self.project.saveProject(resolveFilename(SCOPE_PLUGINS) + "Extensions/DVDBurn/")
-			if ret.startswith:
+			if ret:
 				text = _("Save") + ' ' + _('OK') + ':\n' + ret
 				self.session.open(MessageBox, text, type=MessageBox.TYPE_INFO)
 			else:

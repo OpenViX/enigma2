@@ -134,8 +134,8 @@ def resolveFilename(scope, base="", path_prefix=None):
 		elif base.endswith(".svg"):
 			baseList.append("%s%s" % (base[:-3], "png"))
 		for item in resolveList:
-			for base in baseList:
-				file = pathJoin(item, base)
+			for name in baseList:
+				file = pathJoin(item, name)
 				if pathExists(file):
 					return file
 		return base
@@ -242,6 +242,8 @@ def resolveFilename(scope, base="", path_prefix=None):
 	else:
 		path, flags = defaultPaths[scope]
 		path = pathJoin(path, base)
+	if path is None:  # SCOPE_PLUGIN_ABSOLUTE or SCOPE_PLUGIN_RELATIVE not called from a plugin
+		return None
 	path = pathNormpath(path)
 	if pathIsdir(path) and not path.endswith(sep):  # If the path is a directory then ensure that it ends with a "/".
 		path = "%s%s" % (path, sep)
@@ -306,8 +308,7 @@ def fileWriteLines(filename, lines, *args, **kwargs):
 	try:
 		with open(filename, "w") as fd:
 			if isinstance(lines, list):
-				lines.append("")
-				lines = "\n".join(lines)
+				lines = "\n".join(lines + [""])  # without changing the list of the caller
 			fd.write(lines)
 		return 1
 	except (IOError, OSError):
@@ -321,11 +322,7 @@ def comparePaths(leftPath, rightPath):
 	if rightPath.endswith(sep):
 		rightPath = rightPath[:-1]
 	left = leftPath.split(sep)
-	right = rightPath.split(sep)
-	for segment in range(len(left)):
-		if left[segment] != right[segment]:
-			return False
-	return True
+	return rightPath.split(sep)[:len(left)] == left
 
 
 def bestRecordingLocation(candidates):
@@ -437,7 +434,7 @@ def getRecordingFilename(basename, dirname=None):
 	# The "replaces" remove dvb emphasis chars.
 	# Also, "." is replaced with "_" which respects the original code. (Why was this required?)
 	# Max filename length for ext4 is 255 bytes (minus 8 bytes for ".ts.meta", minus 4 bytes for "_%03d")
-	filename = sanitizeFilename(basename.replace("\xc2\x86", "").replace("\xc2\x87", "").replace(".", "_"), maxlen=243)
+	filename = sanitizeFilename(basename.replace("\x86", "").replace("\x87", "").replace(".", "_"), maxlen=243)
 	if dirname is not None:
 		if not dirname.startswith("/"):
 			dirname = pathJoin(defaultRecordingLocation(), dirname)

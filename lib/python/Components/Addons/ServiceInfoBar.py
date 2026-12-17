@@ -1,4 +1,4 @@
-from enigma import eListbox, eListboxPythonMultiContent, BT_ALIGN_CENTER, iPlayableService, iRecordableService, eServiceReference, iServiceInformation, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER, RT_VALIGN_TOP, RT_VALIGN_BOTTOM, RT_HALIGN_CENTER, eTimer, getDesktop, ePoint, eSize, eStreamServer
+from enigma import eListbox, eListboxPythonMultiContent, BT_ALIGN_CENTER, iPlayableService, iRecordableService, iServiceInformation, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER, RT_VALIGN_TOP, RT_VALIGN_BOTTOM, RT_HALIGN_CENTER, eTimer, getDesktop, ePoint, eSize, eStreamServer
 from skin import parseScale, applySkinFactor, parseBoolean, parseColor, parseFont, parameters
 
 from Components.Addons.GUIAddon import GUIAddon
@@ -199,161 +199,133 @@ class ServiceInfoBar(GUIAddon):
 			self.l.setItemWidth(max(width, 1))
 
 	def detectVisible(self, key):
-		if self.nav is not None:
-			service = self.nav.getCurrentService()
-			pending_service_ref = self.nav.getCurrentServiceReferenceOriginal()
-			pending_sref = pending_service_ref and pending_service_ref.toString() or ""
-			info = service and service.info()
-			isRef = isinstance(service, eServiceReference)
-			# self.current_info = info
-			if not info:
-				return None
+		if self.nav is None:
+			return None
+		service = self.nav.getCurrentService()
+		info = service and service.info()
+		if not info:
+			return None
+		pending_service_ref = self.nav.getCurrentServiceReferenceOriginal()
+		pending_sref = pending_service_ref and pending_service_ref.toString() or ""
+		isIPTV = "%3a//" in pending_sref.lower() and not pending_service_ref.getStreamRelay()
+		if isIPTV:
+			self.isCryptedDetected = False
 
-			if "%3a//" in pending_sref and pending_service_ref and not pending_service_ref.getStreamRelay():
-				self.isCryptedDetected = False
-
-			video_height = None
-			# video_aspect = None
+		if key == "videoRes":
 			video_height = getVideoHeight(info)
-			if key == "videoRes":
-				if video_height >= 720 and video_height < 1500:
-					return "IS_HD"
-				elif video_height >= 1500:
-					return "IS_4K"
-				else:
-					return "IS_SD"
-			elif key == "txt":
-				tpid = info.getInfo(iServiceInformation.sTXTPID)
-				if tpid > 0 and tpid < 100000:
-					return key
-			elif key == "dolby" and not isRef:
-				audio = service.audioTracks()
-				if audio:
-					for idx in range(audio.getNumberOfTracks()):
-						i = audio.getTrackInfo(idx)
-						description = StdAudioDesc(i.getDescription())
-						if description and description.split()[0] in ("AC4", "AAC+", "AC3", "AC3+", "Dolby", "DTS", "DTS-HD", "HE-AAC", "IPCM", "LPCM", "WMA Pro"):
-							return key
-			elif key == "audioCodec" and not isRef:
-				description = getCurrentAudioCodec(service)
-				icon = AUDIO_CODEC_INFO.get(description, (description, ""))[1]
-				if icon:
-					return ("dynamicIcon", "audioCodec", f"{self.codecIconPrefix}{icon}")
-			elif key == "audioChannels" and not isRef:
-				channels = getCurrentAudioChannels(service)
-				label = AUDIO_CHANNEL_LABELS.get(channels)
-				if label:
-					icon = label.replace(".", "-")  # "5.1" -> "5-1", "2.0" -> "2-0"
-					return ("dynamicIcon", "audioChannels", f"{self.codecIconPrefix}{icon}")
-			elif key == "videoCodec" and not isRef:
-				videoType = getCurrentVideoCodec(info)
-				icon = VIDEO_CODEC_INFO.get(videoType, ("", ""))[1]
-				if icon:
-					return ("dynamicIcon", "videoCodec", f"{self.codecIconPrefix}{icon}")
-			elif key == "crypt" and not isRef:
-				if "%3a//" in pending_sref and pending_service_ref and not pending_service_ref.getStreamRelay():
-					return key + "_off"
-				if info.getInfo(iServiceInformation.sIsCrypted) == 1 and info.getInfo(iServiceInformation.sIsSoftCSA) != 1 and scramblingState(info) != 0 and not isFallbackStream(service, pending_service_ref):
-					self.isCryptedDetected = True
-					return "IS_CRYPT"
-				if info.getInfo(iServiceInformation.sIsSoftCSA) == 1:
-					self.isCryptedDetected = True
-					return "IS_CRYPT_CSA"
-			elif key == "cryptscsa" and not isRef:
-				if "%3a//" in pending_sref and pending_service_ref and not pending_service_ref.getStreamRelay():
-					return key + "_off"
-				if info.getInfo(iServiceInformation.sIsSoftCSA) == 1:
-					self.isCryptedDetected = True
-					return key
-			elif key == "audiotrack" and not isRef:
-				audio = service.audioTracks()
-				if bool(audio) and audio.getNumberOfTracks() > 1:
-					return key
-			elif key == "subtitletrack" and not isRef:
-				subtitle = service and service.subtitle()
-				subtitlelist = subtitle and subtitle.getSubtitleList()
-				if subtitlelist and len(subtitlelist) > 0:
-					return key
-			elif key == "hbbtv" and not isRef:
-				if info.getInfoString(iServiceInformation.sHBBTVUrl) != "":
-					return key
-			elif key == "pdc" and not isRef:
-				event = info.getEvent(0)  # now
-				if event and event.getPdcPil():
-					return key
-			elif key == "subservices" and not isRef:
-				if hasActiveSubservicesForCurrentChannel(service):
-					return key
-			elif key == "stream" and not isRef:
-				if self.streamServer is None:
-					return None
-				if self.streamServer.getConnectedClients() or StreamServiceList:
-					return key
-			elif key == "currentCrypto":
-				if "%3a//" in pending_sref and pending_service_ref and not pending_service_ref.getStreamRelay():
-					self.refreshCryptoInfo.stop()
-					self.currentCrypto = ""
-					return key + "_off"
-				if not isRef:
-					self.currentCrypto = createCurrentCaidLabel(info)
-				self.refreshCryptoInfo.start(1000)
+			if video_height >= 1500:
+				return "IS_4K"
+			return "IS_HD" if video_height >= 720 else "IS_SD"
+		elif key == "txt":
+			tpid = info.getInfo(iServiceInformation.sTXTPID)
+			if 0 < tpid < 100000:
 				return key
-			elif key == "record":
-				self.gotRecordEvent(None, None)
-				if self.records_running > 0:
-					return key
-			elif key == "gamma" and not isRef and not self.serviceEnded:
+		elif key == "dolby":
+			audio = service.audioTracks()
+			if audio:
+				for idx in range(audio.getNumberOfTracks()):
+					description = StdAudioDesc(audio.getTrackInfo(idx).getDescription())
+					if description and description.split()[0] in ("AC4", "AAC+", "AC3", "AC3+", "Dolby", "DTS", "DTS-HD", "HE-AAC", "IPCM", "LPCM", "WMA Pro"):
+						return key
+		elif key == "audioCodec":
+			description = getCurrentAudioCodec(service)
+			icon = AUDIO_CODEC_INFO.get(description, (description, ""))[1]
+			if icon:
+				return ("dynamicIcon", "audioCodec", f"{self.codecIconPrefix}{icon}")
+		elif key == "audioChannels":
+			label = AUDIO_CHANNEL_LABELS.get(getCurrentAudioChannels(service))
+			if label:
+				icon = label.replace(".", "-")  # "5.1" -> "5-1", "2.0" -> "2-0"
+				return ("dynamicIcon", "audioChannels", f"{self.codecIconPrefix}{icon}")
+		elif key == "videoCodec":
+			icon = VIDEO_CODEC_INFO.get(getCurrentVideoCodec(info), ("", ""))[1]
+			if icon:
+				return ("dynamicIcon", "videoCodec", f"{self.codecIconPrefix}{icon}")
+		elif key == "crypt":
+			if isIPTV:
+				return key + "_off"
+			isSoftCSA = info.getInfo(iServiceInformation.sIsSoftCSA) == 1
+			if info.getInfo(iServiceInformation.sIsCrypted) == 1 and not isSoftCSA and scramblingState(info) != 0 and not isFallbackStream(service, pending_service_ref):
+				self.isCryptedDetected = True
+				return "IS_CRYPT"
+			if isSoftCSA:
+				self.isCryptedDetected = True
+				return "IS_CRYPT_CSA"
+		elif key == "cryptscsa":
+			if isIPTV:
+				return key + "_off"
+			if info.getInfo(iServiceInformation.sIsSoftCSA) == 1:
+				self.isCryptedDetected = True
+				return key
+		elif key == "audiotrack":
+			audio = service.audioTracks()
+			if audio and audio.getNumberOfTracks() > 1:
+				return key
+		elif key == "subtitletrack":
+			subtitle = service.subtitle()
+			if subtitle and subtitle.getSubtitleList():
+				return key
+		elif key == "hbbtv":
+			if info.getInfoString(iServiceInformation.sHBBTVUrl):
+				return key
+		elif key == "pdc":
+			event = info.getEvent(0)  # now
+			if event and event.getPdcPil():
+				return key
+		elif key == "subservices":
+			if hasActiveSubservicesForCurrentChannel(service):
+				return key
+		elif key == "stream":
+			if self.streamServer and (self.streamServer.getConnectedClients() or StreamServiceList):
+				return key
+		elif key == "currentCrypto":
+			if isIPTV:
+				self.refreshCryptoInfo.stop()
+				self.currentCrypto = ""
+				return key + "_off"
+			self.currentCrypto = createCurrentCaidLabel(info)
+			self.refreshCryptoInfo.start(1000)
+			return key
+		elif key == "record":
+			self.gotRecordEvent(None, None)
+			if self.records_running > 0:
+				return key
+		elif key == "gamma":
+			if not self.serviceEnded:
 				hdr = info.getInfo(iServiceInformation.sHDRType)
-				is_hdr = hdr == 3 if hdr > 0 else info.getInfo(iServiceInformation.sGamma) == 1
-				is_hdr10 = hdr == 1 if hdr > 0 else info.getInfo(iServiceInformation.sGamma) == 2
-				is_hlg = hdr == 2 if hdr > 0 else info.getInfo(iServiceInformation.sGamma) == 3
-				if is_hdr:
-					return "IS_HDR"
-				if is_hdr10:
-					return "IS_HDR10"
-				if is_hlg:
-					return "IS_HLG"
-			elif key == "tuners":
-				string = ""
-				if self.frontendInfoSource:
-					for n in nimmanager.nim_slots:
-						if n.enabled:
-							if n.slot == self.frontendInfoSource.slot_number:
-								color = Hex2strColor(self.tunerColors[0])
-							elif self.frontendInfoSource.tuner_mask & 1 << n.slot:
-								color = Hex2strColor(self.tunerColors[1])
-							else:
-								continue
-							if string:
-								string += " "
-							string += color + chr(ord("A") + n.slot)
-					self.tuner_string = string
-				if string:
-					return key
-			elif key == "catchup":
-				match = re.search(r"catchupdays=(\d*)", pending_sref)
-				if match and int(match.group(1)) > 0:
-					return key
-			elif key == "servicetype":
-				if "%3a//" in pending_sref.lower() and pending_service_ref and not pending_service_ref.getStreamRelay():
-					return "iptv"
-				elif not isRef:
-					if self.frontendInfoSource:
-						tuner_system = self.frontendInfoSource.frontend_type
-						if tuner_system:
-							if "DVB-S" in tuner_system:
-								return "sat"
-							elif "DVB-C" in tuner_system:
-								return "cable"
-							elif "DVB-T" in tuner_system:
-								return "terestrial"
-			elif key == "updateStable":
-				if self.updateStateKey == "updateStable":
-					return key
-			elif key == "updateUnstable":
-				if self.updateStateKey == "updateUnstable":
-					return key
-
+				if hdr > 0:
+					return {3: "IS_HDR", 1: "IS_HDR10", 2: "IS_HLG"}.get(hdr)
+				return {1: "IS_HDR", 2: "IS_HDR10", 3: "IS_HLG"}.get(info.getInfo(iServiceInformation.sGamma))
+		elif key == "tuners":
+			tuners = []
+			if self.frontendInfoSource:
+				for n in nimmanager.nim_slots:
+					if n.enabled:
+						if n.slot == self.frontendInfoSource.slot_number:
+							color = Hex2strColor(self.tunerColors[0])
+						elif self.frontendInfoSource.tuner_mask & 1 << n.slot:
+							color = Hex2strColor(self.tunerColors[1])
+						else:
+							continue
+						tuners.append(color + chr(ord("A") + n.slot))
+				self.tuner_string = " ".join(tuners)
+			if tuners:
+				return key
+		elif key == "catchup":
+			match = re.search(r"catchupdays=(\d*)", pending_sref)
+			if match and int(match.group(1)) > 0:
+				return key
+		elif key == "servicetype":
+			if isIPTV:
+				return "iptv"
+			tuner_system = self.frontendInfoSource and self.frontendInfoSource.frontend_type
+			if tuner_system:
+				for system, servicetype in (("DVB-S", "sat"), ("DVB-C", "cable"), ("DVB-T", "terestrial")):
+					if system in tuner_system:
+						return servicetype
+		elif key in ("updateStable", "updateUnstable"):
+			if self.updateStateKey == key:
+				return key
 		return None
 
 	def findDynamicIcon(self, enabledKey):

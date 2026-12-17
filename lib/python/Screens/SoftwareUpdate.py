@@ -119,6 +119,7 @@ class UpdatePlugin(Screen, ProtectedScreen):
 		self.channellist_only = 0
 		self.channellist_name = ''
 		self.SettingsBackupDone = False
+		self.backupFailureAccepted = False
 		self.ImageBackupDone = False
 		self.autobackuprunning = False
 		self.updating = False
@@ -364,7 +365,7 @@ class UpdatePlugin(Screen, ProtectedScreen):
 				message = _("Do you want to update your %s %s?") % (DISPLAYBRAND, MACHINENAME) + packagesMsg
 			choices = [self.options["showlist"], self.options["cold"]]
 			if not self.SettingsBackupDone and not config.softwareupdate.autosettingsbackup.value and hasattr(config, "backupmanager") and config.backupmanager.backuplocation.value:
-				choices.append(self.options["imagebackup"])
+				choices.append(self.options["backup"])
 				message += "\n" + _("Making a settings backup before updating is highly recommended.")
 			if not self.ImageBackupDone and not config.softwareupdate.autoimagebackup.value and hasattr(config, "imagemanager") and config.imagemanager.backuplocation.value:
 				choices.append(self.options["imagebackup"])
@@ -439,9 +440,29 @@ class UpdatePlugin(Screen, ProtectedScreen):
 		from Screens.TaskView import JobView
 		Components.Task.job_manager.in_background = False
 		if not self.autobackuprunning:
-			self.session.openWithCallback(self.startActualUpgrade(("menu", "menu")), JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
+			self.session.openWithCallback(self.manualBackupDone, JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
 		else:
-			self.session.openWithCallback(self.doAutoBackup, JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
+			self.session.openWithCallback(self.autoBackupDone, JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
+
+	def manualBackupDone(self, *args):
+		if self.SettingsBackupDone and not self.BackupFiles.backupSucceeded:
+			self.SettingsBackupDone = False  # offer the settings backup again
+		self.startActualUpgrade(("menu", "menu"))
+
+	def autoBackupDone(self, *args):
+		if self.SettingsBackupDone and not self.BackupFiles.backupSucceeded and not self.backupFailureAccepted:
+			self.session.openWithCallback(self.settingsBackupFailedAnswer, MessageBox, _("The settings backup failed. Do you want to continue anyway?"), MessageBox.TYPE_YESNO, default=False)
+		else:
+			self.doAutoBackup()
+
+	def settingsBackupFailedAnswer(self, answer):
+		if answer:
+			self.backupFailureAccepted = True  # do not ask again after the image backup
+			self.doAutoBackup()
+		else:
+			self.autobackuprunning = False
+			self.SettingsBackupDone = False  # try the backup again if the update is chosen again
+			self.startActualUpgrade(("menu", "menu"))
 
 	def exit(self):
 		if not self.ipkg.isRunning():

@@ -397,7 +397,7 @@ class Status:
 	def iwconfigFinished(self, result, retval, extra_args):
 		iface = extra_args
 		ssid = "off"
-		data = {"essid": False, "frequency": False, "accesspoint": False, "bitrate": False, "encryption": False, "quality": False, "signal": False, "channel": False, "encryption_type": False, "frequency": False, "frequency_norm": False}
+		data = {"essid": False, "frequency": False, "accesspoint": False, "bitrate": False, "encryption": False, "quality": False, "signal": False, "channel": False, "encryption_type": False, "frequency_norm": False}
 		for line in result.splitlines():
 			line = line.strip()
 			if "ESSID" in line:

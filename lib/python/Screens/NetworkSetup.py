@@ -1,4 +1,3 @@
-import glob
 from os import rename, system, unlink
 from os.path import exists
 import netifaces as ni
@@ -7,11 +6,11 @@ import string
 
 from enigma import eTimer, eConsoleAppContainer
 
-from Components.ActionMap import ActionMap, NumberActionMap, HelpableActionMap
-from Components.config import config, ConfigSubsection, ConfigYesNo, ConfigIP, ConfigText, ConfigPassword, ConfigSelection, getConfigListEntry, ConfigNumber, ConfigLocations, NoSave, ConfigMacText
+from Components.ActionMap import ActionMap, HelpableActionMap
+from Components.config import config, ConfigYesNo, ConfigIP, ConfigText, ConfigPassword, ConfigSelection, getConfigListEntry, ConfigNumber, NoSave, ConfigMacText
 from Components.ConfigList import ConfigListScreen
 from Components.Console import Console
-from Components.ServiceAutostart import setServiceAutostart
+from Components.ServiceAutostart import serviceIsEnabled, setServiceAutostart
 from Components.FileList import MultiFileSelectList
 from Components.Label import Label, MultiColorLabel
 from Components.MenuList import MenuList
@@ -21,7 +20,7 @@ from Components.Pixmap import Pixmap, MultiPixmap
 from Components.PluginComponent import plugins
 from Components.Sources.StaticText import StaticText
 from Components.Sources.List import List
-from Components.SystemInfo import SystemInfo, BOXTYPE, DISPLAYBRAND, MACHINENAME
+from Components.SystemInfo import SystemInfo, DISPLAYBRAND, MACHINENAME
 from Plugins.Plugin import PluginDescriptor
 from Screens.HelpMenu import HelpableScreen
 from Screens.MessageBox import MessageBox
@@ -40,16 +39,10 @@ if isPluginInstalled("WirelessLan"):
 	from Plugins.SystemPlugins.WirelessLan.Wlan import brcmWLConfig, iStatus, wpaSupplicant
 	from Plugins.SystemPlugins.WirelessLan.plugin import WlanScan, WlanStatus
 
-# Define a function to determine whether a service is configured to
-# start at boot time.
-# This checks for a start file in rc2.d (rc4.d might be more
-# appropriate, but historically it's been rc2.d, so...).
-#
-
-
-def ServiceIsEnabled(service_name):
-	starter_list = glob.glob("/etc/rc2.d/S*" + service_name)
-	return len(starter_list) > 0
+opkgConsole = Console(binary=True)  # not owned by a screen, so opkg is not killed when the screen closes
+serviceConsole = Console()  # the same for the other commands of the service screens
+serviceConsoleB = Console(binary=True)
+opkgRunning = {}  # service name: title, for the opkg installs and removes still running, which can outlive their screen
 
 
 class LogBase(TextBox):
@@ -58,8 +51,7 @@ class LogBase(TextBox):
 		TextBox.__init__(self, session, label=self.label)
 		self.filename = filename
 		self.console = Console(binary=True)
-		if not isinstance(self.skinName, list):
-			self.skinName = [self.skinName]
+		self.skinName = [self.__class__.__name__]
 		if "NetworkInadynLog" not in self.skinName:
 			self.skinName.append("NetworkInadynLog")
 		self.setTitle(_("Log"))
@@ -82,6 +74,14 @@ class LogBase(TextBox):
 
 
 class NSCommon:
+	def whileOpen(self, callback):  # a Console callback that is dropped when the screen closes before the command has finished
+		if not hasattr(self, "screenOpen"):  # NSCommon has no __init__ of its own
+			self.screenOpen = [True]  # a list, so the callbacks still see it after the closed screen has cleared its attributes
+			screenOpen = self.screenOpen
+			self.onClose.append(lambda: screenOpen.__setitem__(0, False))
+		screenOpen = self.screenOpen
+		return lambda *args: screenOpen[0] and callback(*args)
+
 	def StartStopCallback(self, result=None, retval=None, extra_args=None):
 		if not hasattr(self, "updateTimer"):  # NSCommon has no __init__ of its own
 			self.updateTimer = eTimer()
@@ -90,7 +90,11 @@ class NSCommon:
 		self.updateTimer.start(3000, True)  # give the service time to start or stop, without freezing the GUI
 
 	def removeComplete(self, result=None, retval=None, extra_args=None):
-		if self.reboot_at_end:
+		result = result.decode()
+		print(f"[NetworkSetup][removeComplete] retval:{retval} result;{result}")
+		if retval:  # opkg failed
+			self.session.openWithCallback(self.operationFailed, MessageBox, result, type=MessageBox.TYPE_ERROR, timeout=10, close_on_any_key=True)
+		elif self.reboot_at_end:
 			restartbox = self.session.openWithCallback(self.operationComplete, MessageBox,
 				_("Your %s %s needs to be restarted to complete the removal of %s\nDo you want to reboot now ?") % (DISPLAYBRAND, MACHINENAME, self.getTitle()), MessageBox.TYPE_YESNO)
 			restartbox.setTitle(_("Reboot required"))
@@ -100,8 +104,8 @@ class NSCommon:
 	def installComplete(self, result=None, retval=None, extra_args=None):
 		result = result.decode()
 		print(f"[NetworkSetup][installComplete] retval:{retval} result;{result}")
-		if "Cannot install package" in result:
-			self.session.openWithCallback(self.updateService(), MessageBox, ("%s" % result), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
+		if retval:  # opkg failed
+			self.session.openWithCallback(self.operationFailed, MessageBox, result, type=MessageBox.TYPE_ERROR, timeout=10, close_on_any_key=True)
 		elif self.reboot_at_end:
 			restartbox = self.session.openWithCallback(self.operationComplete, MessageBox,
 				_("Your %s %s needs to be restarted to complete the installation of %s\nDo you want to reboot now ?") % (DISPLAYBRAND, MACHINENAME, self.getTitle()), MessageBox.TYPE_YESNO)
@@ -109,25 +113,70 @@ class NSCommon:
 		else:
 			self.close()
 
+	def operationFailed(self, answer=None):
+		self.updateService()
+
+	def setupClosed(self, *args):
+		if args and args[0] is True:  # "exit all"
+			self.close(True)
+		else:
+			self.updateService()
+
 	def operationComplete(self, reboot=False):
 		if reboot:
 			Notifications.AddNotification(TryQuitMainloop, 2)
-		self.message.close()
 		self.close()
 
 	def doRemove(self, callback, pkgname):
-		self.message = self.session.open(MessageBox, _("Please wait..."), MessageBox.TYPE_INFO, enable_input=False)
-		self.message.setTitle(_("Removing Service"))
-		self.ConsoleB.ePopen("/usr/bin/opkg remove " + pkgname + " --force-remove --autoremove", callback)
+		self.runOpkg(callback, _("Removing Service"), "/usr/bin/opkg remove " + pkgname + " --force-remove --autoremove")
 
 	def doInstall(self, callback, pkgname):
-		self.message = self.session.open(MessageBox, _("Please wait..."), MessageBox.TYPE_INFO, timeout=10, enable_input=True)
-		self.message.setTitle(_("Installing Service"))
-		self.ConsoleB.ePopen("/usr/bin/opkg install " + pkgname, callback)
+		self.runOpkg(callback, _("Installing Service"), "/usr/bin/opkg install " + pkgname)
+
+	# The "Please wait" message stays until opkg has finished, unless it is closed with OK or exit. The result
+	# is only handled once the message has closed, as a screen closes later than close() is called: a screen
+	# opened or closed before that would act on the message instead. If the screen is closed while opkg is
+	# still running, opkg is left to finish but the result is not handled.
+	def runOpkg(self, callback, title, command):
+		self.opkgResult = None
+		self.message = self.session.openWithCallback(self.messageClosed, MessageBox, _("Please wait..."), MessageBox.TYPE_INFO)
+		self.message.setTitle(title)
+		service = self.service_name
+		opkgRunning[service] = self.getTitle()
+		finished = self.whileOpen(self.opkgFinished)
+
+		def opkgDone(result, retval, callback):
+			opkgRunning.pop(service, None)
+			finished(result, retval, callback)
+
+		opkgConsole.ePopen(command, opkgDone, callback)
+
+	def opkgInProgress(self, callback=None, runningAtQuery=False, anyService=False):  # True after telling the user, when an install or remove of this service, or with anyService of any service, is still running
+		running = [title for name, title in opkgRunning.items() if anyService or name == self.service_name]
+		if not running and not runningAtQuery:  # if it ran when opkg was queried, the query may be out of date even when it has finished since
+			return False
+		self.session.openWithCallback(callback, MessageBox, _("The installation or removal of %s is still running. Please try again when it has finished.") % (", ".join(running) or self.getTitle()), MessageBox.TYPE_INFO, timeout=10)
+		return True
+
+	def opkgFinished(self, result, retval, callback):
+		if self.message is not None:
+			self.opkgResult = (callback, result, retval)
+			self.message.close()
+		else:  # the message was closed already
+			callback(result, retval)
+
+	def messageClosed(self, *args):
+		self.message = None
+		if self.opkgResult:
+			callback, result, retval = self.opkgResult
+			self.opkgResult = None
+			callback(result, retval)
 
 	def checkNetworkState(self, str, retval, extra_args):
+		if self.opkgInProgress(lambda *args: self.close(), extra_args):  # a message box returns True, which the menu takes as exit all
+			return
 		if "Collected errors" in str:
-			self.session.openWithCallback(self.close, MessageBox, _("A background update check is in progress, please wait a few minutes and then try again."), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
+			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("A background update check is in progress, please wait a few minutes and then try again."), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
 		elif not str:
 			if (SystemInfo["imagetype"] != "release" and feedsstatuscheck.getFeedsBool() not in ("unknown", "alien", "developer")) or (SystemInfo["imagetype"] == "release" and feedsstatuscheck.getFeedsBool() not in ("stable", "unstable", "alien", "developer")):
 				self.session.openWithCallback(self.InstallPackageFailed, MessageBox, feedsstatuscheck.getFeedsErrorMessage(), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
@@ -138,29 +187,31 @@ class NSCommon:
 			self.updateService()
 
 	def UninstallCheck(self):
-		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.RemovedataAvail)
+		self.ConsoleB.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.RemovedataAvail), self.service_name in opkgRunning)
 
 	def RemovedataAvail(self, result, retval, extra_args):
+		if self.opkgInProgress(runningAtQuery=extra_args):
+			return
 		if result:
 			self.session.openWithCallback(self.RemovePackage, MessageBox, _("Are you ready to remove %s ?") % self.getTitle(), MessageBox.TYPE_YESNO)
 		else:
 			self.updateService()
 
 	def RemovePackage(self, val):
-		if val:
+		if val and not self.opkgInProgress(anyService=True):  # opkg cannot run twice at once
 			self.doRemove(self.removeComplete, self.service_name)
 
 	def InstallPackage(self, val):
-		if val:
-			self.doInstall(self.installComplete, self.service_name)
-		else:
+		if not val:
 			self.close()
+		elif not self.opkgInProgress(lambda *args: self.close(), anyService=True):  # opkg cannot run twice at once
+			self.doInstall(self.installComplete, self.service_name)
 
 	def InstallPackageFailed(self, val):
 		self.close()
 
 	def InstallCheck(self):
-		self.Console.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.checkNetworkState)
+		self.Console.ePopen("/usr/bin/opkg list_installed " + self.service_name, self.whileOpen(self.checkNetworkState), self.service_name in opkgRunning)
 
 	def createSummary(self):
 		return NetworkServicesSummary
@@ -172,8 +223,6 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 		HelpableScreen.__init__(self)
 		self.setTitle(_("Device"))
 		# print("[NetworkSetup][NetworkAdapterSelection]")
-		self.wlan_errortext = _("No working wireless network adapter found.\nPlease verify that you have attached a compatible WLAN device and your network is configured correctly.")
-		self.lan_errortext = _("No working local network adapter found.\nPlease verify that you have attached a network cable and your network is configured correctly.")
 		self.oktext = _("Press OK on your remote control to continue.")
 		self.edittext = _("Press OK to edit the settings.")
 		self.defaulttext = _("Press yellow to set this interface as the default interface.")
@@ -333,7 +382,9 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 			self.session.openWithCallback(self.AdapterSetupClosed, AdapterSetupConfiguration, selection[0])
 
 	def AdapterSetupClosed(self, *ret):
-		if len(self.adapters) == 1:
+		if ret and ret[0] is True:  # "exit all"
+			self.close(True)
+		elif len(self.adapters) == 1:
 			self.close()
 		else:
 			self.updateList()
@@ -366,23 +417,16 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 			self.session.openWithCallback(self.AdapterSetupClosed, NetworkWizard, selection[0])
 
 
-class NameserverSetup(ConfigListScreen, HelpableScreen, Screen):
+class NameserverSetup(Setup):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		self.setTitle(_("Nameserver Settings"))
-		self.skinName = ["NameserverSetup", "Setup"]
-		self.backupNameserverList = iNetwork.getNameserverList()[:]
-		# print("[NetworkSetup][NameserverSetup] backup-list:%s" % self.backupNameserverList)
 		yellow_button = {"text": _("Add"), "function": self.add, "helptext": _("Add a nameserver entry")}
 		blue_button = {"text": _("Remove"), "function": self.remove, "helptext": _("Remove a nameserver entry")}
-		ConfigListScreen.__init__(self, [], session=session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button, blue_button=blue_button)
 		self.createConfig()
-		self.createSetup()
+		Setup.__init__(self, session, yellow_button=yellow_button, blue_button=blue_button)  # skinName: the class name, then "Setup"
+		self.setTitle(_("Nameserver Settings"))
 
-	def createConfig(self):
-		self.nameservers = iNetwork.getNameserverList()
-		self.nameserverEntries = [NoSave(ConfigIP(default=nameserver)) for nameserver in self.nameservers]
+	def createConfig(self):  # the nameservers are only changed in iNetwork when saved
+		self.nameserverEntries = [NoSave(ConfigIP(default=nameserver)) for nameserver in iNetwork.getNameserverList()]
 
 	def createSetup(self):
 		self["config"].list = [getConfigListEntry(_("Nameserver %d") % (i + 1), x) for i, x in enumerate(self.nameserverEntries)]  # noqa: E226
@@ -398,50 +442,38 @@ class NameserverSetup(ConfigListScreen, HelpableScreen, Screen):
 		self.keySave()
 
 	def keyCancel(self):
-		iNetwork.clearNameservers()
-		print("[NameserverSetup] backup-list:%s" % self.backupNameserverList)
-		for nameserver in self.backupNameserverList:
-			iNetwork.addNameserver(nameserver)
 		self.close()
 
 	def add(self):
-		iNetwork.addNameserver([0, 0, 0, 0])
-		self.createConfig()
+		self.nameserverEntries.append(NoSave(ConfigIP(default=[0, 0, 0, 0])))
 		self.createSetup()
 
 	def remove(self):
-		print("[NameserverSetup] currentIndex:%s" % self["config"].getCurrentIndex())
 		index = self["config"].getCurrentIndex()
-		if index < len(self.nameservers):
-			iNetwork.removeNameserver(self.nameservers[index])
-			self.createConfig()
+		if index < len(self.nameserverEntries):
+			del self.nameserverEntries[index]
 			self.createSetup()
 
 
-class NetworkMacSetup(ConfigListScreen, HelpableScreen, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		# print("[NetworkSetup][NetworkMacSetup]")
-		self.skinName = ["NetworkMacSetup", "Setup"]
-		self.setTitle(_("MAC Address Settings"))
-		ifacex = "wlan0"
-		ifacey = "wlan3"
-		if iNetwork.getAdapterAttribute(ifacex, "up"):
-			self.mode = ifacex
-			self.curMac = self.getmac(ifacex)
-		elif iNetwork.getAdapterAttribute(ifacey, "up"):
-			self.mode = ifacey
-			self.curMac = self.getmac(ifacey)
+class NetworkMacSetup(Setup):
+	def __init__(self, session, iface=None):
+		if iface:  # the MAC can only be set for eth0 (hwmac) and wlan0/wlan3 (resetWiFiMac)
+			self.mode = iface
+			self.curMac = self.getmac(iface) if iface in ("eth0", "wlan0", "wlan3") else None
+		elif iNetwork.getAdapterAttribute("wlan0", "up"):
+			self.mode = "wlan0"
+			self.curMac = self.getmac("wlan0")
+		elif iNetwork.getAdapterAttribute("wlan3", "up"):
+			self.mode = "wlan3"
+			self.curMac = self.getmac("wlan3")
 		else:
 			self.mode = "eth0"
 			self.curMac = self.getmac("eth0")
 		# print("[NetworkSetup]self.mode=, MacWiFiLan=", self.mode, "   ", self.curMac)
 		if self.curMac:
 			self.getConfigMac = NoSave(ConfigMacText(default=self.curMac))
-
-		ConfigListScreen.__init__(self, [], session=session, on_change=self.changedEntry, fullUI=True)
-		self.createSetup()
+		Setup.__init__(self, session)  # skinName: the class name, then "Setup"
+		self.setTitle(_("MAC Address Settings"))
 
 	def getmac(self, iface):
 		nit = ni.ifaddresses(iface)
@@ -459,6 +491,8 @@ class NetworkMacSetup(ConfigListScreen, HelpableScreen, Screen):
 				f.write(self.getConfigMac.value)
 				f.close()
 			self.restartLan()
+		else:
+			self.close()
 
 	def run(self):
 		self.keySave()
@@ -530,20 +564,14 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 	def layoutFinished(self):
 		self["DNS1"].setText(self.primaryDNS.getText())
 		self["DNS2"].setText(self.secondaryDNS.getText())
-		if self.ipConfigEntry.getText() is not None:
-			if self.ipConfigEntry.getText() == "0.0.0.0":
-				self["IP"].setText(_("N/A"))
-			else:
-				self["IP"].setText(self.ipConfigEntry.getText())
-		else:
+		if self.ipConfigEntry.getText() == "0.0.0.0":
 			self["IP"].setText(_("N/A"))
-		if self.netmaskConfigEntry.getText() is not None:
-			if self.netmaskConfigEntry.getText() == "0.0.0.0":
-				self["Mask"].setText(_("N/A"))
-			else:
-				self["Mask"].setText(self.netmaskConfigEntry.getText())
 		else:
-			self["IP"].setText(_("N/A"))
+			self["IP"].setText(self.ipConfigEntry.getText())
+		if self.netmaskConfigEntry.getText() == "0.0.0.0":
+			self["Mask"].setText(_("N/A"))
+		else:
+			self["Mask"].setText(self.netmaskConfigEntry.getText())
 		if iNetwork.getAdapterAttribute(self.iface, "gateway"):
 			if self.gatewayConfigEntry.getText() == "0.0.0.0":
 				self["Gatewaytext"].setText(_("Gateway"))
@@ -599,7 +627,7 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 
 		self.activateInterfaceEntry = NoSave(ConfigYesNo(default=iNetwork.getAdapterAttribute(self.iface, "up") or False))
 		self.dhcpConfigEntry = NoSave(ConfigYesNo(default=iNetwork.getAdapterAttribute(self.iface, "dhcp") or False))
-		self.ipConfigEntry = NoSave(ConfigIP(default=iNetwork.getAdapterAttribute(self.iface, "ip")) or [0, 0, 0, 0])
+		self.ipConfigEntry = NoSave(ConfigIP(default=iNetwork.getAdapterAttribute(self.iface, "ip") or [0, 0, 0, 0]))
 		self.netmaskConfigEntry = NoSave(ConfigIP(default=iNetwork.getAdapterAttribute(self.iface, "netmask") or [255, 0, 0, 0]))
 		if iNetwork.getAdapterAttribute(self.iface, "gateway"):
 			self.dhcpdefault = True
@@ -689,17 +717,17 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 			num_configured_if = len(iNetwork.getConfiguredAdapters())
 			if num_configured_if >= 1:
 				if self.iface in iNetwork.getConfiguredAdapters():
-					self.applyConfig(True)
+					self.applyConfig()
 				else:
 					self.session.openWithCallback(self.secondIfaceFoundCB, MessageBox, _("A second configured interface has been found.\n\nDo you want to disable the second network interface?"), default=True)
 			else:
-				self.applyConfig(True)
+				self.applyConfig()
 		else:
 			self.keyCancel()
 
 	def secondIfaceFoundCB(self, data):
 		if data is False:
-			self.applyConfig(True)
+			self.applyConfig()
 		else:
 			configuredInterfaces = iNetwork.getConfiguredAdapters()
 			for interface in configuredInterfaces:
@@ -710,35 +738,32 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 
 	def deactivateSecondInterfaceCB(self, data):
 		if data is True:
-			self.applyConfig(True)
+			self.applyConfig()
 
-	def applyConfig(self, ret=False):
-		if ret is True:
-			self.applyConfigRef = None
-			iNetwork.setAdapterAttribute(self.iface, "up", self.activateInterfaceEntry.value)
-			iNetwork.setAdapterAttribute(self.iface, "dhcp", self.dhcpConfigEntry.value)
-			iNetwork.setAdapterAttribute(self.iface, "ip", self.ipConfigEntry.value)
-			iNetwork.setAdapterAttribute(self.iface, "netmask", self.netmaskConfigEntry.value)
-			if self.hasGatewayConfigEntry.value:
-				iNetwork.setAdapterAttribute(self.iface, "gateway", self.gatewayConfigEntry.value)
-			else:
-				iNetwork.removeAdapterAttribute(self.iface, "gateway")
-			if self.extended is not None and self.configStrings is not None:
-				iNetwork.setAdapterAttribute(self.iface, "configStrings", self.configStrings(self.iface))
-				self.ws.writeConfig(self.iface)
-			if self.activateInterfaceEntry.value is False:
-				iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
-				iNetwork.writeNetworkConfig()
-				self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is deactivated..."), type=MessageBox.TYPE_INFO, enable_input=False)
-			else:
-				if self.oldInterfaceState is False:
-					iNetwork.activateInterface(self.iface, self.deactivateInterfaceCB)
-				else:
-					iNetwork.deactivateInterface(self.iface, self.activateInterfaceCB)
-				iNetwork.writeNetworkConfig()
-				self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is activated..."), type=MessageBox.TYPE_INFO, enable_input=False)
+	def applyConfig(self):
+		self.applyConfigRef = None
+		iNetwork.setAdapterAttribute(self.iface, "up", self.activateInterfaceEntry.value)
+		iNetwork.setAdapterAttribute(self.iface, "dhcp", self.dhcpConfigEntry.value)
+		iNetwork.setAdapterAttribute(self.iface, "ip", self.ipConfigEntry.value)
+		iNetwork.setAdapterAttribute(self.iface, "netmask", self.netmaskConfigEntry.value)
+		if self.hasGatewayConfigEntry.value:
+			iNetwork.setAdapterAttribute(self.iface, "gateway", self.gatewayConfigEntry.value)
 		else:
-			self.keyCancel()
+			iNetwork.removeAdapterAttribute(self.iface, "gateway")
+		if self.extended is not None and self.configStrings is not None:
+			iNetwork.setAdapterAttribute(self.iface, "configStrings", self.configStrings(self.iface))
+			self.ws.writeConfig(self.iface)
+		if self.activateInterfaceEntry.value is False:
+			iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
+			iNetwork.writeNetworkConfig()
+			self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is deactivated..."), type=MessageBox.TYPE_INFO, enable_input=False)
+		else:
+			if self.oldInterfaceState is False:
+				iNetwork.activateInterface(self.iface, self.deactivateInterfaceCB)
+			else:
+				iNetwork.deactivateInterface(self.iface, self.activateInterfaceCB)
+			iNetwork.writeNetworkConfig()
+			self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait while your network configuration is activated..."), type=MessageBox.TYPE_INFO, enable_input=False)
 
 	def deactivateInterfaceCB(self, data):
 		if data is True:
@@ -837,7 +862,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		self["devicepic"] = MultiPixmap()
 
 		self.oktext = _("Press OK on your remote control to continue.")
-		self.reboottext = _("Your STB will restart after pressing OK on your remote control.")
 		self.errortext = _("No working wireless network interface found.\n Please verify that you have attached a compatible WLAN device or enable your local network interface.")
 		self.missingwlanplugintxt = _("The wireless LAN plugin is not installed!\nPlease install it.")
 
@@ -852,6 +876,7 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		self["OkCancelActions"] = HelpableActionMap(self, "OkCancelActions",
 		{
 			"cancel": (self.close, _("Exit network adapter setup menu")),
+			"close": (self.closeRecursive, _("Exit all menus")),
 			"ok": (self.ok, _("Select menu entry")),
 		})
 
@@ -859,17 +884,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		{
 			"red": (self.close, _("Exit network adapter setup menu")),
 		})
-
-		self["actions"] = NumberActionMap(["WizardActions", "ShortcutActions"],
-		{
-			"ok": self.ok,
-			"back": self.close,
-			"up": self.up,
-			"down": self.down,
-			"red": self.close,
-			"left": self.left,
-			"right": self.right,
-		}, -2)  # noqa: E123
 
 		self.updateStatusbar()
 		self.onClose.append(self.cleanup)
@@ -900,8 +914,10 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 				print("[AdapterSetupConfiguration] error: ", error_no, error_str)
 		return False
 
+	def closeRecursive(self):
+		self.close(True)
+
 	def ok(self):
-		self.title = _("Network Setup") + " - " + _("Processing, please wait")
 		self.cleanup()
 		if self["menulist"].getCurrent()[1] == "edit":
 			if iNetwork.isWirelessInterface(self.iface):
@@ -916,7 +932,7 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		if self["menulist"].getCurrent()[1] == "dns":
 			self.session.open(NameserverSetup)
 		if self["menulist"].getCurrent()[1] == "mac":
-			self.session.open(NetworkMacSetup)
+			self.session.open(NetworkMacSetup, self.iface)
 		if self["menulist"].getCurrent()[1] == "scanwlan":
 			if wirelessLan and self.queryWirelessDevice(self.iface):
 				self.session.openWithCallback(self.WlanScanClosed, WlanScan, self.iface)
@@ -934,7 +950,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		if self["menulist"].getCurrent()[1][0] == "extendedSetup":
 			self.extended = self["menulist"].getCurrent()[1][2]
 			self.extended(self.session, self.iface)
-		self.title = _("Network Setup")
 
 	def up(self):
 		self["menulist"].up()
@@ -1000,9 +1015,6 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			self["devicepic"].setPixmapNum(0)
 		self["devicepic"].show()
 
-	def doNothing(self):
-		pass
-
 	def genMainMenu(self):
 		menu = [(_("Adapter settings"), "edit"), (_("Nameserver settings"), "dns"), (_("Network test"), "test"), (_("Restart network"), "lanrestart")]
 
@@ -1032,7 +1044,9 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		return menu
 
 	def AdapterSetupClosed(self, *ret):
-		if ret is not None and len(ret):
+		if ret and ret[0] is True:  # "exit all"
+			self.close(True)
+		elif ret is not None and len(ret):
 			if ret[0] == "ok" and (iNetwork.isWirelessInterface(self.iface) and iNetwork.getAdapterAttribute(self.iface, "up") is True):
 				if wirelessLan:
 					if self.queryWirelessDevice(self.iface):
@@ -1131,9 +1145,10 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			self["statuspic"].show()
 
 
-class NetworkAdapterTest(Screen):
+class NetworkAdapterTest(Screen, HelpableScreen):
 	def __init__(self, session, iface=None):
 		Screen.__init__(self, session)
+		HelpableScreen.__init__(self)
 		self.setTitle(_("Network Test"))
 		self.iface = iface
 		self.oldInterfaceState = iNetwork.getAdapterAttribute(self.iface, "up")
@@ -1141,44 +1156,45 @@ class NetworkAdapterTest(Screen):
 		self.onClose.append(self.cleanup)
 		self.onHide.append(self.cleanup)
 
-		self["updown_actions"] = NumberActionMap(["WizardActions", "ShortcutActions"],
+		self["updown_actions"] = HelpableActionMap(self, ["WizardActions", "ShortcutActions"],
 		{
-			"ok": self.KeyOK,
-			"blue": self.KeyOK,
-			"up": lambda: self.updownhandler("up"),
-			"down": lambda: self.updownhandler("down"),
+			"ok": (self.KeyOK, _("Show information about the selected test")),
+			"blue": (self.KeyOK, _("Show information about the selected test")),
+			"up": (lambda: self.updownhandler("up"), _("Select the previous test")),
+			"down": (lambda: self.updownhandler("down"), _("Select the next test")),
+		}, prio=-2)
 
-		}, -2)
-
-		self["shortcuts"] = ActionMap(["ShortcutActions", "WizardActions"],
+		self["shortcuts"] = HelpableActionMap(self, ["ShortcutActions", "WizardActions"],
 		{
-			"red": self.cancel,
-			"back": self.cancel,
-		}, -2)
-		self["infoshortcuts"] = ActionMap(["ShortcutActions", "WizardActions"],
+			"red": (self.cancel, _("Close the network test")),
+			"back": (self.cancel, _("Close the network test")),
+		}, prio=-2)
+		self["infoshortcuts"] = HelpableActionMap(self, ["ShortcutActions", "WizardActions"],
 		{
-			"red": self.closeInfo,
-			"back": self.closeInfo,
-		}, -2)
-		self["shortcutsgreen"] = ActionMap(["ShortcutActions"],
+			"red": (self.closeInfo, _("Close the information")),
+			"back": (self.closeInfo, _("Close the information")),
+		}, prio=-2)
+		self["shortcutsgreen"] = HelpableActionMap(self, ["ShortcutActions"],
 		{
-			"green": self.KeyGreen,
-		}, -2)
-		self["shortcutsgreen_restart"] = ActionMap(["ShortcutActions"],
+			"green": (self.KeyGreen, _("Start the network test")),
+		}, prio=-2)
+		self["shortcutsgreen_restart"] = HelpableActionMap(self, ["ShortcutActions"],
 		{
-			"green": self.KeyGreenRestart,
-		}, -2)
-		self["shortcutsyellow"] = ActionMap(["ShortcutActions"],
+			"green": (self.KeyGreenRestart, _("Restart the network test")),
+		}, prio=-2)
+		self["shortcutsyellow"] = HelpableActionMap(self, ["ShortcutActions"],
 		{
-			"yellow": self.KeyYellow,
-		}, -2)
+			"yellow": (self.KeyYellow, _("Stop the network test")),
+		}, prio=-2)
 
 		self["shortcutsgreen_restart"].setEnabled(False)
 		self["updown_actions"].setEnabled(False)
 		self["infoshortcuts"].setEnabled(False)
 		self.onClose.append(self.delTimer)
+		self.onClose.append(self.endTestRun)
 		self.onLayoutFinish.append(self.layoutFinished)
 		self.steptimer = False
+		self.testRun = 0  # counts the test runs, so that the result of a stopped run is ignored
 		self.nextstep = 0
 		self.activebutton = 0
 		self.nextStepTimer = eTimer()
@@ -1200,6 +1216,9 @@ class NetworkAdapterTest(Screen):
 	def delTimer(self):
 		del self.steptimer
 		del self.nextStepTimer
+
+	def endTestRun(self):
+		self.testRun += 1
 
 	def nextStepTimerFire(self):
 		self.nextStepTimer.stop()
@@ -1320,14 +1339,16 @@ class NetworkAdapterTest(Screen):
 	def doStep5(self):
 		self["IPtext"].setForegroundColorNum(1)
 		self["IP"].setText(_("Please wait..."))
-		iNetwork.checkNetworkState(self.NetworkStatedataAvail)
+		testRun = self.testRun
+		iNetwork.checkNetworkState(lambda data: testRun == self.testRun and self.NetworkStatedataAvail(data))
 
 	def doStep6(self):
 		self.steptimer = False
 		self.nextStepTimer.stop()
 		self["DNStext"].setForegroundColorNum(1)
 		self["DNS"].setText(_("Please wait..."))
-		iNetwork.checkDNSLookup(self.DNSLookupdataAvail)
+		testRun = self.testRun
+		iNetwork.checkDNSLookup(lambda data: testRun == self.testRun and self.DNSLookupdataAvail(data))
 
 	def KeyGreen(self):
 		self["shortcutsgreen"].setEnabled(False)
@@ -1361,6 +1382,9 @@ class NetworkAdapterTest(Screen):
 		self.nextStepTimer.start(1000)
 
 	def KeyOK(self):
+		if self.activebutton == 6:  # Edit Settings
+			self.session.open(AdapterSetup, self.iface)
+			return
 		self["infoshortcuts"].setEnabled(True)
 		self["shortcuts"].setEnabled(False)
 		if self.activebutton == 1:  # Adapter Check
@@ -1388,10 +1412,9 @@ class NetworkAdapterTest(Screen):
 			self["InfoTextBorder"].show()
 			self["InfoText"].show()
 			self["key_red"].setText(_("Back"))
-		if self.activebutton == 6:  # Edit Settings
-			self.session.open(AdapterSetup, self.iface)
 
 	def KeyYellow(self):
+		self.endTestRun()
 		self.nextstep = 0
 		self["shortcutsgreen_restart"].setEnabled(True)
 		self["shortcutsgreen"].setEnabled(False)
@@ -1570,6 +1593,7 @@ class NetworkMountsMenu(Screen, HelpableScreen):
 		self["OkCancelActions"] = HelpableActionMap(self, "OkCancelActions",
 		{
 			"cancel": (self.close, _("Exit mounts setup menu")),
+			"close": (self.closeRecursive, _("Exit all menus")),
 			"ok": (self.ok, _("Select menu entry")),
 		})
 
@@ -1577,17 +1601,6 @@ class NetworkMountsMenu(Screen, HelpableScreen):
 		{
 			"red": (self.close, _("Exit networkadapter setup menu")),
 		})
-
-		self["actions"] = NumberActionMap(["WizardActions", "ShortcutActions"],
-		{
-			"ok": self.ok,
-			"back": self.close,
-			"up": self.up,
-			"down": self.down,
-			"red": self.close,
-			"left": self.left,
-			"right": self.right,
-		}, -2)  # noqa: E123
 
 		if self.selectionChanged not in self["menulist"].onSelectionChanged:
 			self["menulist"].onSelectionChanged.append(self.selectionChanged)
@@ -1609,6 +1622,9 @@ class NetworkMountsMenu(Screen, HelpableScreen):
 			desc = ""
 		for cb in self.onChangedEntry:
 			cb(name, desc)
+
+	def closeRecursive(self):
+		self.close(True)
 
 	def ok(self):
 		if self["menulist"].getCurrent()[1][0] == "extendedSetup":
@@ -1648,305 +1664,103 @@ class NetworkMountsMenu(Screen, HelpableScreen):
 		return menu
 
 
-class NetworkAfp(NSCommon, Screen):
-	def __init__(self, session):
+class NetworkService(NSCommon, Screen):
+	"""A service with only a start/stop and an autostart: package is the package to install and remove, None when it is always there."""
+
+	def __init__(self, session, title, summaryTitle, initScript, process, package=None, rebootAtEnd=False, logScreen=None):
 		Screen.__init__(self, session)
-		self.setTitle(_("AFP"))
+		self.setTitle(title)
 		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label()
-		self["status_summary"] = StaticText()
-		self["autostartstatus_summary"] = StaticText()
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_afp_active = False
-		self.my_afp_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.AfpStartStop,
-			"yellow": self.activateAfp
-		})
-		self.service_name = "packagegroup-base-appletalk netatalk"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = True
-
-	def AfpStartStop(self):
-		if not self.my_afp_run:
-			self.ConsoleB.ePopen("/etc/init.d/atalk start", self.StartStopCallback)
-		elif self.my_afp_run:
-			self.ConsoleB.ePopen("/etc/init.d/atalk stop", self.StartStopCallback)
-
-	def activateAfp(self):
-		self.ConsoleB.ePopen(setServiceAutostart("atalk", not ServiceIsEnabled("atalk")), self.StartStopCallback)
-
-	def updateService(self, result=None, retval=None, extra_args=None):
-		import process
-		p = process.ProcessList()
-		afp_process = str(p.named("afpd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_afp_active = False
-		self.my_afp_run = False
-		if ServiceIsEnabled("atalk"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_afp_active = True
-		if afp_process:
-			self.my_afp_run = True
-		if self.my_afp_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("AFP Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-
-class NetworkFtp(NSCommon, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("FTP"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label()
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label()
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_ftp_active = False
-		self.my_ftp_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"green": self.FtpStartStop,
-			"yellow": self.activateFtp
-		})
-		self.onLayoutFinish.append(self.updateService)
-		self.reboot_at_end = False
-
-	def FtpStartStop(self):
-		commands = []
-		if not self.my_ftp_run:
-			commands.append("/etc/init.d/vsftpd start")
-		elif self.my_ftp_run:
-			commands.append("/etc/init.d/vsftpd stop")
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def activateFtp(self):
-		commands = []
-		commands.append(setServiceAutostart("vsftpd", not ServiceIsEnabled("vsftpd")))
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		ftp_process = str(p.named("vsftpd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_ftp_active = False
-		if ServiceIsEnabled("vsftpd"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_ftp_active = True
-
-		self.my_ftp_run = False
-		if ftp_process:
-			self.my_ftp_run = True
-		if self.my_ftp_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("FTP Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-
-class NetworkNfs(NSCommon, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("NFS"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label()
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_nfs_active = False
-		self.my_nfs_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.NfsStartStop,
-			"yellow": self.Nfsset
-		})
-		self.service_name = "packagegroup-base-nfs"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = True
-
-	def NfsStartStop(self):
-		if not self.my_nfs_run:
-			self.ConsoleB.ePopen("/etc/init.d/nfsserver start", self.StartStopCallback)
-		elif self.my_nfs_run:
-			self.ConsoleB.ePopen("/etc/init.d/nfsserver stop", self.StartStopCallback)
-
-	def Nfsset(self):
-		self.ConsoleB.ePopen(setServiceAutostart("nfsserver", not ServiceIsEnabled("nfsserver")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		nfs_process = str(p.named("nfsd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_nfs_active = False
-		self.my_nfs_run = False
-		if ServiceIsEnabled("nfsserver"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_nfs_active = True
-		if nfs_process:
-			self.my_nfs_run = True
-		if self.my_nfs_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("NFS Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-
-class NetworkOpenvpn(NSCommon, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("OpenVPN"))
-		self.skinName = "NetworkServiceSetup"
+		self.summaryTitle = summaryTitle
+		self.initScript = initScript
+		self.process = process
+		self.logScreen = logScreen
 		self.onChangedEntry = []
 		self["lab1"] = Label(_("Autostart:"))
 		self["labactive"] = Label(_("Disabled"))
 		self["lab2"] = Label(_("Current Status:"))
 		self["labstop"] = Label(_("Stopped"))
 		self["labrun"] = Label(_("Running"))
+		self["key_red"] = Label(_("Remove Service") if package else "")
 		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label(_("Remove Service"))
 		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_vpn_active = False
-		self.my_vpn_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
+		self["key_blue"] = Label(_("Show Log") if logScreen else "")
+		self.Console = serviceConsole
+		self.ConsoleB = serviceConsoleB
+		self.running = False
+		actions = {
 			"ok": self.close,
 			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.VpnStartStop,
-			"yellow": self.activateVpn,
-			"blue": self.Vpnshowlog
-		})
-		self.service_name = "openvpn"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
+			"green": self.startStop,
+			"yellow": self.autostart
+		}
+		if package:
+			actions["red"] = self.UninstallCheck
+		if logScreen:
+			actions["blue"] = self.showLog
+		self["actions"] = ActionMap(["WizardActions", "ColorActions"], actions)
+		self.reboot_at_end = rebootAtEnd
+		if package:
+			self.service_name = package
+			self.onLayoutFinish.append(self.InstallCheck)
+		else:
+			self.onLayoutFinish.append(self.updateService)
 
-	def Vpnshowlog(self):
-		self.session.open(NetworkVpnLog)
+	def startCommands(self):
+		return ["/etc/init.d/%s start" % self.initScript]
 
-	def VpnStartStop(self):
-		if not self.my_vpn_run:
-			self.ConsoleB.ePopen("/etc/init.d/openvpn start", self.StartStopCallback)
-		elif self.my_vpn_run:
-			self.ConsoleB.ePopen("/etc/init.d/openvpn stop", self.StartStopCallback)
+	def stopCommands(self):
+		return ["/etc/init.d/%s stop" % self.initScript]
 
-	def activateVpn(self):
-		self.ConsoleB.ePopen(setServiceAutostart("openvpn", not ServiceIsEnabled("openvpn")), self.StartStopCallback)
+	def startStop(self):
+		commands = self.stopCommands() if self.running else self.startCommands()
+		if commands:
+			self.ConsoleB.eBatch(commands, self.whileOpen(self.StartStopCallback), debug=True)
 
-	def updateService(self):
+	def autostart(self):
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.whileOpen(self.StartStopCallback))
+
+	def showLog(self):
+		self.session.open(self.logScreen)
+
+	def updateService(self, *args):
 		import process
-		p = process.ProcessList()
-		openvpn_process = str(p.named("openvpn")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_Vpn_active = False
-		self.my_vpn_run = False
-		if ServiceIsEnabled("openvpn"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_Vpn_active = True
-		if openvpn_process:
-			self.my_vpn_run = True
-		if self.my_vpn_run:
+		self.running = bool(process.ProcessList().named(self.process))
+		self["labactive"].setText(_("Enabled") if serviceIsEnabled(self.initScript) else _("Disabled"))
+		self["labactive"].show()
+		if self.running:
 			self["labstop"].hide()
 			self["labrun"].show()
 			self["key_green"].setText(_("Stop"))
 			status_summary = self["lab2"].text + " " + self["labrun"].text
 		else:
-			self["labstop"].show()
 			self["labrun"].hide()
+			self["labstop"].show()
 			self["key_green"].setText(_("Start"))
 			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("OpenVpn Setup")
 		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
 		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
+			cb(self.summaryTitle, status_summary, autostartstatus_summary)
+
+
+class NetworkAfp(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("AFP"), _("AFP Setup"), "atalk", "afpd", package="packagegroup-base-appletalk netatalk", rebootAtEnd=True)
+
+
+class NetworkFtp(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("FTP"), _("FTP Setup"), "vsftpd", "vsftpd")
+
+
+class NetworkNfs(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("NFS"), _("NFS Setup"), "nfsserver", "nfsd", package="packagegroup-base-nfs", rebootAtEnd=True)
+
+
+class NetworkOpenvpn(NetworkService):
+	def __init__(self, session):
+		NetworkService.__init__(self, session, _("OpenVPN"), _("OpenVpn Setup"), "openvpn", "openvpn", package="openvpn", logScreen=NetworkVpnLog)
 
 
 class NetworkVpnLog(LogBase):
@@ -1954,89 +1768,12 @@ class NetworkVpnLog(LogBase):
 		LogBase.__init__(self, session, "/etc/openvpn/tmp.log")
 
 
-class NetworkSamba(NSCommon, Screen):
+class NetworkSamba(NetworkService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("Samba"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_Samba_active = False
-		self.my_Samba_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"red": self.UninstallCheck,
-			"green": self.SambaStartStop,
-			"yellow": self.activateSamba,
-			"blue": self.Sambashowlog
-		})
-		self.service_name = "packagegroup-base-smbfs-server"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = True
+		NetworkService.__init__(self, session, _("Samba"), _("Samba Setup"), "samba", "smbd", package="packagegroup-base-smbfs-server", rebootAtEnd=True, logScreen=NetworkSambaLog)
 
-	def Sambashowlog(self):
-		self.session.open(NetworkSambaLog)
-
-	def SambaStartStop(self):
-		commands = []
-		if not self.my_Samba_run:
-			commands.append("/etc/init.d/samba start")
-		elif self.my_Samba_run:
-			commands.append("/etc/init.d/samba stop")
-			commands.append("killall nmbd")
-			commands.append("killall smbd")
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def activateSamba(self):
-		commands = []
-		commands.append(setServiceAutostart("samba", not ServiceIsEnabled("samba")))
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		samba_process = str(p.named("smbd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_Samba_active = False
-		if ServiceIsEnabled("samba"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_Samba_active = True
-
-		self.my_Samba_run = False
-		if samba_process:
-			self.my_Samba_run = True
-		if self.my_Samba_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("Samba Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
+	def stopCommands(self):
+		return NetworkService.stopCommands(self) + ["killall nmbd", "killall smbd"]
 
 
 class NetworkSambaLog(LogBase):
@@ -2044,93 +1781,108 @@ class NetworkSambaLog(LogBase):
 		LogBase.__init__(self, session, "/tmp/smb.log")
 
 
-class NetworkTelnet(NSCommon, Screen):
+class NetworkTelnet(NetworkService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("Telnet"))
-		self.skinName = "NetworkServiceSetup"
-		self.onChangedEntry = []
-		self["lab1"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Disabled")))
-		self["lab2"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.my_telnet_active = False
-		self.my_telnet_run = False
-		self["actions"] = ActionMap(["WizardActions", "ColorActions"],
-		{
-			"ok": self.close,
-			"back": self.close,
-			"green": self.TelnetStartStop,
-			"yellow": self.activateTelnet
-		})
-		self.reboot_at_end = False
+		NetworkService.__init__(self, session, _("Telnet"), _("Telnet Setup"), "telnetd.busybox", "telnetd")
 
-	def TelnetStartStop(self):
-		commands = []
+	def startCommands(self):
+		return ["/bin/su -l -c '/etc/init.d/telnetd.busybox start'"] if fileExists("/etc/init.d/telnetd.busybox") else []
+
+	def stopCommands(self):
+		return NetworkService.stopCommands(self) if fileExists("/etc/init.d/telnetd.busybox") else []
+
+	def autostart(self):
 		if fileExists("/etc/init.d/telnetd.busybox"):
-			if self.my_telnet_run:
-				commands.append("/etc/init.d/telnetd.busybox stop")
-			else:
-				commands.append("/bin/su -l -c '/etc/init.d/telnetd.busybox start'")
-			self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def activateTelnet(self):
-		commands = []
-		if fileExists("/etc/init.d/telnetd.busybox"):
-			commands.append(setServiceAutostart("telnetd.busybox", not ServiceIsEnabled("telnetd.busybox")))
-		self.ConsoleB.eBatch(commands, self.StartStopCallback, debug=True)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		telnet_process = str(p.named("telnetd")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].setText(_("Disabled"))
-		self.my_telnet_active = False
-		self.my_telnet_run = False
-		if ServiceIsEnabled("telnetd.busybox"):
-			self["labactive"].setText(_("Enabled"))
-			self["labactive"].show()
-			self.my_telnet_active = True
-
-		if telnet_process:
-			self.my_telnet_run = True
-		if self.my_telnet_run:
-			self["labstop"].hide()
-			self["labactive"].show()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["lab2"].text + " " + self["labrun"].text
-		else:
-			self["labrun"].hide()
-			self["labstop"].show()
-			self["labactive"].show()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["lab2"].text + " " + self["labstop"].text
-		title = _("Telnet Setup")
-		autostartstatus_summary = self["lab1"].text + " " + self["labactive"].text
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
+			NetworkService.autostart(self)
 
 
-class NetworkInadyn(NSCommon, Screen):
-	def __init__(self, session):
+class NetworkSetupService(NSCommon, Screen):
+	"""A service with its own setup screen, whose settings the subclass shows in updateSettings."""
+
+	def __init__(self, session, title, summaryTitle, initScript, process, setupScreen, logScreen):
 		Screen.__init__(self, session)
-		self.setTitle(_("Inadyn"))
+		self.setTitle(title)
+		self.summaryTitle = summaryTitle
+		self.initScript = initScript
+		self.process = process
+		self.setupScreen = setupScreen
+		self.logScreen = logScreen
 		self.onChangedEntry = []
 		self["autostart"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Active")))
-		self["labdisabled"] = Label(_(_("Disabled")))
+		self["labactive"] = Label(_("Active"))
+		self["labdisabled"] = Label(_("Disabled"))
 		self["status"] = Label(_("Current Status:"))
 		self["labstop"] = Label(_("Stopped"))
 		self["labrun"] = Label(_("Running"))
+		self["key_red"] = Label(_("Remove Service"))
+		self["key_green"] = Label(_("Start"))
+		self["key_yellow"] = Label(_("Autostart"))
+		self["key_blue"] = Label(_("Show Log"))
+		self["key_menu"] = StaticText(_("MENU"))
+		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
+		{
+			"ok": self.setup,
+			"back": self.close,
+			"menu": self.setup,
+			"red": self.UninstallCheck,
+			"green": self.startStop,
+			"yellow": self.autostart,
+			"blue": self.showLog
+		})
+		self.Console = serviceConsole
+		self.ConsoleB = serviceConsoleB
+		self.service_name = initScript
+		self.running = False  # until updateService has read the state
+		self.onLayoutFinish.append(self.InstallCheck)
+		self.reboot_at_end = False
+
+	def startStopCommand(self, action):
+		return "/etc/init.d/%s %s" % (self.initScript, action)
+
+	def startStop(self):
+		self.ConsoleB.ePopen(self.startStopCommand("stop" if self.running else "start"), self.whileOpen(self.StartStopCallback))
+
+	def autostart(self):
+		self.ConsoleB.ePopen(setServiceAutostart(self.initScript, not serviceIsEnabled(self.initScript)), self.whileOpen(self.StartStopCallback))
+
+	def setup(self):
+		self.session.openWithCallback(self.setupClosed, self.setupScreen)
+
+	def showLog(self):
+		self.session.open(self.logScreen)
+
+	def updateService(self, *args):
+		import process
+		self.running = bool(process.ProcessList().named(self.process))
+		if serviceIsEnabled(self.initScript):
+			self["labdisabled"].hide()
+			self["labactive"].show()
+			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
+		else:
+			self["labactive"].hide()
+			self["labdisabled"].show()
+			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
+		if self.running:
+			self["labstop"].hide()
+			self["labrun"].show()
+			self["key_green"].setText(_("Stop"))
+			status_summary = self["status"].text + " " + self["labrun"].text
+		else:
+			self["labrun"].hide()
+			self["labstop"].show()
+			self["key_green"].setText(_("Start"))
+			status_summary = self["status"].text + " " + self["labstop"].text
+		self.updateSettings()
+		for cb in self.onChangedEntry:
+			cb(self.summaryTitle, status_summary, autostartstatus_summary)
+
+	def updateSettings(self):
+		pass
+
+
+class NetworkInadyn(NetworkSetupService):
+	def __init__(self, session):
+		NetworkSetupService.__init__(self, session, _("Inadyn"), _("Inadyn Setup"), "inadyn-mt", "inadyn-mt", NetworkInadynSetup, NetworkInadynLog)
 		self["time"] = Label(_("Time Update in Minutes:"))
 		self["labtime"] = Label()
 		self["username"] = Label(_("Username") + ":")
@@ -2143,70 +1895,9 @@ class NetworkInadyn(NSCommon, Screen):
 		self["sinactive"] = Pixmap()
 		self["system"] = Label(_("System") + ":")
 		self["labsys"] = Label()
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self["key_menu"] = StaticText(_("MENU"))
-		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
-		{
-			"ok": self.setupinadyn,
-			"back": self.close,
-			"menu": self.setupinadyn,
-			"red": self.UninstallCheck,
-			"green": self.InadynStartStop,
-			"yellow": self.autostart,
-			"blue": self.inaLog
-		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.service_name = "inadyn-mt"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
 
-	def InadynStartStop(self):
-		if not self.my_inadyn_run:
-			self.ConsoleB.ePopen("/etc/init.d/inadyn-mt start", self.StartStopCallback)
-		elif self.my_inadyn_run:
-			self.ConsoleB.ePopen("/etc/init.d/inadyn-mt stop", self.StartStopCallback)
-
-	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart("inadyn-mt", not ServiceIsEnabled("inadyn-mt")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		inadyn_process = str(p.named("inadyn-mt")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].hide()
-		self["labdisabled"].hide()
+	def updateSettings(self):
 		self["sactive"].hide()
-		self.my_inadyn_active = False
-		self.my_inadyn_run = False
-		if ServiceIsEnabled("inadyn-mt"):
-			self["labdisabled"].hide()
-			self["labactive"].show()
-			self.my_inadyn_active = True
-			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
-		else:
-			self["labactive"].hide()
-			self["labdisabled"].show()
-			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
-		if inadyn_process:
-			self.my_inadyn_run = True
-		if self.my_inadyn_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["status"].text + " " + self["labrun"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-
-		# self.my_nabina_state = False
 		if fileExists("/etc/inadyn.conf"):
 			f = open("/etc/inadyn.conf", "r")
 			for line in f.readlines():
@@ -2233,103 +1924,143 @@ class NetworkInadyn(NSCommon, Screen):
 						self["sactive"].show()
 					self["labsys"].setText(line)
 			f.close()
-		title = _("Inadyn Setup")
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-	def setupinadyn(self):
-		self.session.openWithCallback(self.updateService, NetworkInadynSetup)
-
-	def inaLog(self):
-		self.session.open(NetworkInadynLog)
 
 
-class NetworkInadynSetup(ConfigListScreen, HelpableScreen, Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		self.setTitle(_("NetworkInadynSetup"))
-		self.skinName = ["NetworkInadynSetup", "Setup"]
-		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True)
-		self.updateList()
+class ConfFileSetup(Setup):
+	"""A setup screen for the "key value" lines of a service's conf file. The subclass gives the file and its fields."""
+	confFile = None
+	selectionScreen = None  # the share selection screen, if the service has shares
 
-	def updateList(self):
-		self.list = []
-		# standard defaults just in case the config file does not exist
-		self.ina_user = NoSave(ConfigText(fixed_size=False))
-		self.ina_pass = NoSave(ConfigText(fixed_size=False))
-		self.ina_alias = NoSave(ConfigText(fixed_size=False))
-		self.ina_period = NoSave(ConfigNumber())
-		self.ina_sysactive = NoSave(ConfigYesNo(default=False))
-		self.ina_system = NoSave(ConfigSelection(default="dyndns@dyndns.org", choices=[("dyndns@dyndns.org", "dyndns@dyndns.org"), ("statdns@dyndns.org", "statdns@dyndns.org"), ("custom@dyndns.org", "custom@dyndns.org"), ("default@no-ip.com", "default@no-ip.com")]))
+	def __init__(self, session, title):
+		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")} if self.selectionScreen else None
+		if self.selectionScreen:
+			self.mediafolders = self.readMediaFolders()  # written back by keySave, so read them even when the shares are not changed
+		self.readConfFile()
+		Setup.__init__(self, session, yellow_button=yellow_button)  # skinName: the class name, then "Setup"
+		self.setTitle(title)
 
-		if fileExists("/etc/inadyn.conf"):
-			f = open("/etc/inadyn.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("username "):
-					line = line[9:]
-					self.ina_user = NoSave(ConfigText(fixed_size=False, default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Username") + ":", self.ina_user))
-				elif line.startswith("password "):
-					line = line[9:]
-					self.ina_pass = NoSave(ConfigText(fixed_size=False, default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Password") + ":", self.ina_pass))
-				elif line.startswith("alias "):
-					line = line[6:]
-					self.ina_alias = NoSave(ConfigText(fixed_size=False, default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Alias") + ":", self.ina_alias))
-				elif line.startswith("update_period_sec "):
-					line = (int(line[18:]) // 60)
-					self.ina_period = NoSave(ConfigNumber(default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Time update in minutes") + ":", self.ina_period))
-				elif line.startswith(("dyndns_system ", "#dyndns_system ")):
-					if not line.startswith("#"):
-						default = True
-						line = line[14:]
-					else:
-						default = False
-						line = line[15:]
-					self.ina_sysactive = NoSave(ConfigYesNo(default=default))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Set system") + ":", self.ina_sysactive))
-					# self.ina_value = line # looks like dead code
-					ina_system1 = getConfigListEntry(_("System") + ":", self.ina_system)
-					self.list.append(ina_system1)
+	def fields(self):  # (attribute, key with its separator, label, kind): kind is "text", "number", "minutes" (seconds in the file) or "yesno"
+		return []
 
-			f.close()
+	def makeConfig(self, kind, value):
+		if kind == "text":
+			return ConfigText(default=value, fixed_size=False)
+		if kind == "number":
+			return ConfigNumber(default=int(value))
+		if kind == "minutes":
+			return ConfigNumber(default=int(value) // 60)
+		return ConfigYesNo(default=value != "no")
+
+	def valueText(self, kind, config):
+		if kind == "text":
+			return config.value.strip()
+		if kind == "number":
+			return str(config.value)
+		if kind == "minutes":
+			return str(config.value * 60)
+		return "yes" if config.value else "no"
+
+	def readSpecial(self, line):  # override for a line that is not a plain field, return True when handled
+		return False
+
+	def writeSpecial(self, line):  # override for a line that is not a plain field: the text to write instead, "" to drop it, None when not handled
+		return None
+
+	def readConfFile(self):
+		self.confList = []
+		if fileExists(self.confFile):
+			fields = self.fields()
+			with open(self.confFile) as f:
+				for line in f.readlines():
+					line = line.strip()
+					if self.readSpecial(line):
+						continue
+					for attribute, key, label, kind in fields:
+						if line.startswith(key):
+							config = NoSave(self.makeConfig(kind, line[len(key):]))
+							setattr(self, attribute, config)
+							self.confList.append(getConfigListEntry(label + ":", config))
+							break
+
+	def createSetup(self):  # Setup calls this again when a yes/no entry changes, so the file is only read once
+		self.list = self.confList
 		self["config"].list = self.list
 
-	def keySave(self):  # saveIna
-		if fileExists("/etc/inadyn.conf"):
-			inme = open("/etc/inadyn.conf", "r")
-			out = open("/etc/inadyn.conf.tmp", "w")
+	def keySave(self):
+		if not fileExists(self.confFile):
+			self.confMissing()
+			return
+		fields = self.fields()
+		with open(self.confFile) as inme, open(self.confFile + ".tmp", "w") as out:
+			self.startWrite()
 			for line in inme.readlines():
 				line = line.replace("\n", "")
-				if line.startswith("username "):
-					line = ("username " + self.ina_user.value.strip())
-				elif line.startswith("password "):
-					line = ("password " + self.ina_pass.value.strip())
-				elif line.startswith("alias "):
-					line = ("alias " + self.ina_alias.value.strip())
-				elif line.startswith("update_period_sec "):
-					strview = (self.ina_period.value * 60)
-					strview = str(strview)
-					line = ("update_period_sec " + strview)
-				elif line.startswith(("dyndns_system ", "#dyndns_system ")):
-					if self.ina_sysactive.value:
-						line = ("dyndns_system " + self.ina_system.value.strip())
-					else:
-						line = ("#dyndns_system " + self.ina_system.value.strip())
-				out.write((line + "\n"))
-			out.close()
-			inme.close()
-		else:
-			self.session.open(MessageBox, _("Sorry your Inadyn config is missing"), MessageBox.TYPE_INFO)
-			self.close()
-		if fileExists("/etc/inadyn.conf.tmp"):
-			rename("/etc/inadyn.conf.tmp", "/etc/inadyn.conf")
+				special = self.writeSpecial(line)
+				if special is not None:
+					if special:
+						out.write(special + "\n")
+					continue
+				for attribute, key, label, kind in fields:
+					if line.startswith(key):
+						line = key + self.valueText(kind, getattr(self, attribute))
+						break
+				out.write(line + "\n")
+			self.endWrite(out)
+		rename(self.confFile + ".tmp", self.confFile)
 		self.close()
+
+	def startWrite(self):
+		pass
+
+	def endWrite(self, out):
+		pass
+
+	def confMissing(self):
+		self.session.openWithCallback(lambda *args: self.close(), MessageBox, self.missingText(), MessageBox.TYPE_INFO)
+
+	def selectfolders(self):
+		self.session.openWithCallback(self.foldersSelected, self.selectionScreen, self.mediafolders)
+
+	def foldersSelected(self, folders=None):
+		if folders is not None:
+			self.mediafolders = folders
+
+
+class NetworkInadynSetup(ConfFileSetup):
+	confFile = "/etc/inadyn.conf"
+
+	def __init__(self, session):
+		ConfFileSetup.__init__(self, session, _("Inadyn Setup"))
+
+	def fields(self):
+		return [
+			("ina_user", "username ", _("Username"), "text"),
+			("ina_pass", "password ", _("Password"), "text"),
+			("ina_alias", "alias ", _("Alias"), "text"),
+			("ina_period", "update_period_sec ", _("Time update in minutes"), "minutes")
+		]
+
+	def missingText(self):
+		return _("Sorry your Inadyn config is missing")
+
+	def readSpecial(self, line):
+		if not line.startswith(("dyndns_system ", "#dyndns_system ")):
+			return False
+		active = not line.startswith("#")
+		system = line[14:] if active else line[15:]
+		systems = [(x, x) for x in ("dyndns@dyndns.org", "statdns@dyndns.org", "custom@dyndns.org", "default@no-ip.com")]
+		if system and (system, system) not in systems:  # keep a system that is not in the list
+			systems.append((system, system))
+		self.ina_sysactive = NoSave(ConfigYesNo(default=active))
+		self.confList.append(getConfigListEntry(_("Set system") + ":", self.ina_sysactive))
+		self.ina_system = NoSave(ConfigSelection(default=system or "dyndns@dyndns.org", choices=systems))
+		self.confList.append(getConfigListEntry(_("System") + ":", self.ina_system))
+		return True
+
+	def writeSpecial(self, line):
+		if not line.startswith(("dyndns_system ", "#dyndns_system ")):
+			return None
+		return ("" if self.ina_sysactive.value else "#") + "dyndns_system " + self.ina_system.value.strip()
 
 
 class NetworkInadynLog(LogBase):
@@ -2337,21 +2068,9 @@ class NetworkInadynLog(LogBase):
 		LogBase.__init__(self, session, "/var/log/inadyn.log")
 
 
-config.networkushare = ConfigSubsection()
-config.networkushare.mediafolders = NoSave(ConfigLocations(default=""))
-
-
-class NetworkuShare(NSCommon, Screen):
+class NetworkuShare(NetworkSetupService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("uShare"))
-		self.onChangedEntry = []
-		self["autostart"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Active")))
-		self["labdisabled"] = Label(_(_("Disabled")))
-		self["status"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
+		NetworkSetupService.__init__(self, session, _("uShare"), _("uShare Setup"), "ushare", "ushare", NetworkuShareSetup, NetworkuShareLog)
 		self["username"] = Label(_("uShare Name") + ":")
 		self["labuser"] = Label()
 		self["iface"] = Label(_("Interface") + ":")
@@ -2375,72 +2094,12 @@ class NetworkuShare(NSCommon, Screen):
 		self["dlnaactive"] = Pixmap()
 		self["dlnainactive"] = Pixmap()
 
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self["key_menu"] = StaticText(_("MENU"))
-		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
-		{
-			"ok": self.setupushare,
-			"back": self.close,
-			"menu": self.setupushare,
-			"red": self.UninstallCheck,
-			"green": self.uShareStartStop,
-			"yellow": self.autostart,
-			"blue": self.ushareLog
-		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.service_name = "ushare"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
+	def startStopCommand(self, action):
+		return NetworkSetupService.startStopCommand(self, action) + " >> /tmp/uShare.log"
 
-	def uShareStartStop(self):
-		if not self.my_ushare_run:
-			self.ConsoleB.ePopen("/etc/init.d/ushare start >> /tmp/uShare.log", self.StartStopCallback)
-		elif self.my_ushare_run:
-			self.ConsoleB.ePopen("/etc/init.d/ushare stop >> /tmp/uShare.log", self.StartStopCallback)
-
-	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart("ushare", not ServiceIsEnabled("ushare")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		ushare_process = str(p.named("ushare")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].hide()
-		self["labdisabled"].hide()
-		self.my_ushare_active = False
-		self.my_ushare_run = False
+	def updateSettings(self):
 		if not fileExists("/tmp/uShare.log"):
-			f = open("/tmp/uShare.log", "w")
-			f.write("")
-			f.close()
-		if ServiceIsEnabled("ushare"):
-			self["labdisabled"].hide()
-			self["labactive"].show()
-			self.my_ushare_active = True
-			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
-		else:
-			self["labactive"].hide()
-			self["labdisabled"].show()
-			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
-		if ushare_process:
-			self.my_ushare_run = True
-		if self.my_ushare_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-
+			open("/tmp/uShare.log", "w").close()
 		if fileExists("/etc/ushare.conf"):
 			f = open("/etc/ushare.conf", "r")
 			for line in f.readlines():
@@ -2490,159 +2149,55 @@ class NetworkuShare(NSCommon, Screen):
 						self["dlnaactive"].show()
 						self["dlnainactive"].hide()
 			f.close()
-		title = _("uShare Setup")
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-	def setupushare(self):
-		self.session.openWithCallback(self.updateService, NetworkuShareSetup)
-
-	def ushareLog(self):
-		self.session.open(NetworkuShareLog)
 
 
-class NetworkuShareSetup(ConfigListScreen, HelpableScreen, Screen):
+class NetworkuShareSetup(ConfFileSetup):
+	confFile = "/etc/ushare.conf"
+
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		self.skinName = ["NetworkuShareSetup", "Setup"]
-		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Select shares")}
-		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
-		self.setTitle(_("uShare Setup"))
-		self.updateList()
+		self.selectionScreen = uShareSelection
+		ConfFileSetup.__init__(self, session, _("uShare Setup"))
 
-	def updateList(self, ret=None):
-		self.list = []
-		self.ushare_user = NoSave(ConfigText(default=BOXTYPE, fixed_size=False))
-		self.ushare_iface = NoSave(ConfigText(fixed_size=False))
-		self.ushare_port = NoSave(ConfigNumber())
-		self.ushare_telnetport = NoSave(ConfigNumber())
-		self.ushare_web = NoSave(ConfigYesNo(default=True))
-		self.ushare_telnet = NoSave(ConfigYesNo(default=True))
-		self.ushare_xbox = NoSave(ConfigYesNo(default=True))
-		self.ushare_ps3 = NoSave(ConfigYesNo(default=True))
-		# looks like dead code
-		# self.ushare_system = NoSave(ConfigSelection(default = "dyndns@dyndns.org", choices = [("dyndns@dyndns.org", "dyndns@dyndns.org"), ("statdns@dyndns.org", "statdns@dyndns.org"), ("custom@dyndns.org", "custom@dyndns.org")]))
+	def fields(self):
+		return [
+			("ushare_user", "USHARE_NAME=", _("uShare name"), "text"),
+			("ushare_iface", "USHARE_IFACE=", _("Interface"), "text"),
+			("ushare_port", "USHARE_PORT=", _("uShare port"), "number"),
+			("ushare_telnetport", "USHARE_TELNET_PORT=", _("Telnet port"), "number"),
+			("ushare_web", "ENABLE_WEB=", _("Web interface"), "yesno"),
+			("ushare_telnet", "ENABLE_TELNET=", _("Telnet interface"), "yesno"),
+			("ushare_xbox", "ENABLE_XBOX=", _("XBox 360 support"), "yesno"),
+			("ushare_ps3", "ENABLE_DLNA=", _("DLNA support"), "yesno")
+		]
 
+	def missingText(self):
+		return _("Sorry your uShare config is missing")
+
+	def confMissing(self):
+		open("/tmp/uShare.log", "a").write(self.missingText() + "\n")
+		ConfFileSetup.confMissing(self)
+
+	def readMediaFolders(self):
 		if fileExists("/etc/ushare.conf"):
-			f = open("/etc/ushare.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("USHARE_NAME="):
-					line = line[12:]
-					self.ushare_user = NoSave(ConfigText(default=line, fixed_size=False))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("uShare name") + ":", self.ushare_user))
-				elif line.startswith("USHARE_IFACE="):
-					line = line[13:]
-					self.ushare_iface = NoSave(ConfigText(default=line, fixed_size=False))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Interface") + ":", self.ushare_iface))
-				elif line.startswith("USHARE_PORT="):
-					line = int(line[12:])
-					self.ushare_port = NoSave(ConfigNumber(default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("uShare port") + ":", self.ushare_port))
-				elif line.startswith("USHARE_TELNET_PORT="):
-					line = int(line[19:])
-					self.ushare_telnetport = NoSave(ConfigNumber(default=line))  # overwrite so we start with the correct defaults
-					self.list.append(getConfigListEntry(_("Telnet port") + ":", self.ushare_telnetport))
-				elif line.startswith("ENABLE_WEB="):
-					if line[11:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_web = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Web interface") + ":", self.ushare_web))
-				elif line.startswith("ENABLE_TELNET="):
-					if line[14:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_telnet = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Telnet interface") + ":", self.ushare_telnet))
-				elif line.startswith("ENABLE_XBOX="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_xbox = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("XBox 360 support") + ":", self.ushare_xbox))
-				elif line.startswith("ENABLE_DLNA="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.ushare_ps3 = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("DLNA support") + ":", self.ushare_ps3))
-			f.close()
-		self["config"].list = self.list
+			with open("/etc/ushare.conf") as f:
+				for line in f:
+					if line.startswith("USHARE_DIR="):
+						return [x for x in line.strip()[11:].split(", ") if x]
+		return []
 
-	def keySave(self):
-		if fileExists("/etc/ushare.conf"):
-			inme = open("/etc/ushare.conf", "r")
-			out = open("/etc/ushare.conf.tmp", "w")
-			for line in inme.readlines():
-				line = line.replace("\n", "")
-				if line.startswith("USHARE_NAME="):
-					line = ("USHARE_NAME=" + self.ushare_user.value.strip())
-				elif line.startswith("USHARE_IFACE="):
-					line = ("USHARE_IFACE=" + self.ushare_iface.value.strip())
-				elif line.startswith("USHARE_PORT="):
-					line = ("USHARE_PORT=" + str(self.ushare_port.value))
-				elif line.startswith("USHARE_TELNET_PORT="):
-					line = ("USHARE_TELNET_PORT=" + str(self.ushare_telnetport.value))
-				elif line.startswith("USHARE_DIR="):
-					line = ("USHARE_DIR=" + ", ".join(config.networkushare.mediafolders.value))
-				elif line.startswith("ENABLE_WEB="):
-					if not self.ushare_web.value:
-						line = "ENABLE_WEB=no"
-					else:
-						line = "ENABLE_WEB=yes"
-				elif line.startswith("ENABLE_TELNET="):
-					if not self.ushare_telnet.value:
-						line = "ENABLE_TELNET=no"
-					else:
-						line = "ENABLE_TELNET=yes"
-				elif line.startswith("ENABLE_XBOX="):
-					if not self.ushare_xbox.value:
-						line = "ENABLE_XBOX=no"
-					else:
-						line = "ENABLE_XBOX=yes"
-				elif line.startswith("ENABLE_DLNA="):
-					if not self.ushare_ps3.value:
-						line = "ENABLE_DLNA=no"
-					else:
-						line = "ENABLE_DLNA=yes"
-				out.write((line + "\n"))
-			out.close()
-			inme.close()
-		else:
-			open("/tmp/uShare.log", "a").write(_("Sorry your uShare config is missing") + "\n")
-			self.session.open(MessageBox, _("Sorry your uShare config is missing"), MessageBox.TYPE_INFO)
-			self.close()
-		if fileExists("/etc/ushare.conf.tmp"):
-			rename("/etc/ushare.conf.tmp", "/etc/ushare.conf")
-		self.close()
-
-	def selectfolders(self):
-		self.session.openWithCallback(self.updateList, uShareSelection)
+	def writeSpecial(self, line):
+		return "USHARE_DIR=" + ", ".join(self.mediafolders) if line.startswith("USHARE_DIR=") else None
 
 
 class uShareSelection(Screen):
-	def __init__(self, session):
+	def __init__(self, session, mediafolders):
 		Screen.__init__(self, session)
 		self.setTitle(_("Select Folders"))
 		self["key_red"] = StaticText(_("Cancel"))
 		self["key_green"] = StaticText(_("Save"))
 		self["key_yellow"] = StaticText()
 
-		if fileExists("/etc/ushare.conf"):
-			f = open("/etc/ushare.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("USHARE_DIR="):
-					line = line[11:]
-					self.mediafolders = line
-		self.selectedFiles = [str(n) for n in self.mediafolders.split(", ")]
+		self.selectedFiles = mediafolders[:]
 		defaultDir = "/media/"
 		self.filelist = MultiFileSelectList(self.selectedFiles, defaultDir, showFiles=False)
 		self["checkList"] = self.filelist
@@ -2692,9 +2247,7 @@ class uShareSelection(Screen):
 		self.selectedFiles = self["checkList"].getSelectedList()
 
 	def saveSelection(self):
-		self.selectedFiles = self["checkList"].getSelectedList()
-		config.networkushare.mediafolders.value = self.selectedFiles
-		self.close(None)
+		self.close(self["checkList"].getSelectedList())
 
 	def exit(self):
 		self.close(None)
@@ -2709,21 +2262,9 @@ class NetworkuShareLog(LogBase):
 		LogBase.__init__(self, session, "/tmp/uShare.log")
 
 
-config.networkminidlna = ConfigSubsection()
-config.networkminidlna.mediafolders = NoSave(ConfigLocations(default=""))
-
-
-class NetworkMiniDLNA(NSCommon, Screen):
+class NetworkMiniDLNA(NetworkSetupService):
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("MiniDLNA"))
-		self.onChangedEntry = []
-		self["autostart"] = Label(_("Autostart:"))
-		self["labactive"] = Label(_(_("Active")))
-		self["labdisabled"] = Label(_(_("Disabled")))
-		self["status"] = Label(_("Current Status:"))
-		self["labstop"] = Label(_("Stopped"))
-		self["labrun"] = Label(_("Running"))
+		NetworkSetupService.__init__(self, session, _("MiniDLNA"), _("MiniDLNA Setup"), "minidlna", "minidlnad", NetworkMiniDLNASetup, NetworkMiniDLNALog)
 		self["username"] = Label(_("Name") + ":")
 		self["labuser"] = Label()
 		self["iface"] = Label(_("Interface") + ":")
@@ -2744,68 +2285,7 @@ class NetworkMiniDLNA(NSCommon, Screen):
 		self["dlnaactive"] = Pixmap()
 		self["dlnainactive"] = Pixmap()
 
-		self["key_red"] = Label(_("Remove Service"))
-		self["key_green"] = Label(_("Start"))
-		self["key_yellow"] = Label(_("Autostart"))
-		self["key_blue"] = Label(_("Show Log"))
-		self["key_menu"] = StaticText(_("MENU"))
-		self["actions"] = ActionMap(["WizardActions", "ColorActions", "SetupActions"],
-		{
-			"ok": self.setupminidlna,
-			"back": self.close,
-			"menu": self.setupminidlna,
-			"red": self.UninstallCheck,
-			"green": self.MiniDLNAStartStop,
-			"yellow": self.autostart,
-			"blue": self.minidlnaLog
-		})
-		self.Console = Console()
-		self.ConsoleB = Console(binary=True)
-		self.service_name = "minidlna"
-		self.onLayoutFinish.append(self.InstallCheck)
-		self.reboot_at_end = False
-
-	def MiniDLNAStartStop(self):
-		if not self.my_minidlna_run:
-			self.ConsoleB.ePopen("/etc/init.d/minidlna start", self.StartStopCallback)
-		elif self.my_minidlna_run:
-			self.ConsoleB.ePopen("/etc/init.d/minidlna stop", self.StartStopCallback)
-
-	def autostart(self):
-		self.ConsoleB.ePopen(setServiceAutostart("minidlna", not ServiceIsEnabled("minidlna")), self.StartStopCallback)
-
-	def updateService(self):
-		import process
-		p = process.ProcessList()
-		minidlna_process = str(p.named("minidlnad")).strip("[]")
-		self["labrun"].hide()
-		self["labstop"].hide()
-		self["labactive"].hide()
-		self["labdisabled"].hide()
-		self.my_minidlna_active = False
-		self.my_minidlna_run = False
-		if ServiceIsEnabled("minidlna"):
-			self["labdisabled"].hide()
-			self["labactive"].show()
-			self.my_minidlna_active = True
-			autostartstatus_summary = self["autostart"].text + " " + self["labactive"].text
-		else:
-			self["labactive"].hide()
-			self["labdisabled"].show()
-			autostartstatus_summary = self["autostart"].text + " " + self["labdisabled"].text
-		if minidlna_process:
-			self.my_minidlna_run = True
-		if self.my_minidlna_run:
-			self["labstop"].hide()
-			self["labrun"].show()
-			self["key_green"].setText(_("Stop"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-		else:
-			self["labstop"].show()
-			self["labrun"].hide()
-			self["key_green"].setText(_("Start"))
-			status_summary = self["status"].text + " " + self["labstop"].text
-
+	def updateSettings(self):
 		if fileExists("/etc/minidlna.conf"):
 			f = open("/etc/minidlna.conf", "r")
 			for line in f.readlines():
@@ -2848,204 +2328,59 @@ class NetworkMiniDLNA(NSCommon, Screen):
 						self["dlnaactive"].show()
 						self["dlnainactive"].hide()
 			f.close()
-		title = _("MiniDLNA Setup")
-
-		for cb in self.onChangedEntry:
-			cb(title, status_summary, autostartstatus_summary)
-
-	def setupminidlna(self):
-		self.session.openWithCallback(self.updateService, NetworkMiniDLNASetup)
-
-	def minidlnaLog(self):
-		self.session.open(NetworkMiniDLNALog)
 
 
-class NetworkMiniDLNASetup(ConfigListScreen, HelpableScreen, Screen):
+class NetworkMiniDLNASetup(ConfFileSetup):
+	confFile = "/etc/minidlna.conf"
+
 	def __init__(self, session):
-		Screen.__init__(self, session)
-		HelpableScreen.__init__(self)
-		yellow_button = {"text": _("Shares"), "function": self.selectfolders, "helptext": _("Selct shares")}
-		ConfigListScreen.__init__(self, [], session=self.session, on_change=self.changedEntry, fullUI=True, yellow_button=yellow_button)
-		self.setTitle(_("MiniDLNA Setup"))
-		self.skinName = "NetworkuShareSetup"
-		self.updateList()
+		self.selectionScreen = MiniDLNASelection
+		ConfFileSetup.__init__(self, session, _("MiniDLNA Setup"))
 
-	def updateList(self, ret=None):
-		self.list = []
-		self.minidlna_name = NoSave(ConfigText(default=BOXTYPE, fixed_size=False))
-		self.minidlna_iface = NoSave(ConfigText(fixed_size=False))
-		self.minidlna_port = NoSave(ConfigNumber())
-		self.minidlna_serialno = NoSave(ConfigNumber())
-		self.minidlna_web = NoSave(ConfigYesNo(default=True))
-		self.minidlna_inotify = NoSave(ConfigYesNo(default=True))
-		self.minidlna_tivo = NoSave(ConfigYesNo(default=True))
-		self.minidlna_strictdlna = NoSave(ConfigYesNo(default=True))
+	def fields(self):
+		return [
+			("minidlna_name", "friendly_name=", _("Name"), "text"),
+			("minidlna_iface", "network_interface=", _("Interface"), "text"),
+			("minidlna_port", "port=", _("Port"), "number"),
+			("minidlna_serialno", "serial=", _("Serial no"), "number"),
+			("minidlna_inotify", "inotify=", _("Inotify monitoring"), "yesno"),
+			("minidlna_tivo", "enable_tivo=", _("TiVo support"), "yesno"),
+			("minidlna_strictdlna", "strict_dlna=", _("Strict DLNA"), "yesno")
+		]
 
+	def missingText(self):
+		return _("Sorry your MiniDLNA config is missing")
+
+	def readMediaFolders(self):
+		folders = []
 		if fileExists("/etc/minidlna.conf"):
-			f = open("/etc/minidlna.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("friendly_name="):
-					line = line[14:]
-					self.minidlna_name = NoSave(ConfigText(default=line, fixed_size=False))
-					self.list.append(getConfigListEntry(_("Name") + ":", self.minidlna_name))
-				elif line.startswith("network_interface="):
-					line = line[18:]
-					self.minidlna_iface = NoSave(ConfigText(default=line, fixed_size=False))
-					self.list.append(getConfigListEntry(_("Interface") + ":", self.minidlna_iface))
-				elif line.startswith("port="):
-					line = int(line[5:])
-					self.minidlna_port = NoSave(ConfigNumber(default=line))
-					self.list.append(getConfigListEntry(_("Port") + ":", self.minidlna_port))
-				elif line.startswith("serial="):
-					line = int(line[7:])
-					self.minidlna_serialno = NoSave(ConfigNumber(default=line))
-					self.list.append(getConfigListEntry(_("Serial no") + ":", self.minidlna_serialno))
-				elif line.startswith("inotify="):
-					if line[8:] == "no":
-						default = False
-					else:
-						default = True
-					self.minidlna_inotify = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Inotify monitoring") + ":", self.minidlna_inotify))
-				elif line.startswith("enable_tivo="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.minidlna_tivo = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("TiVo support") + ":", self.minidlna_tivo))
-				elif line.startswith("strict_dlna="):
-					if line[12:] == "no":
-						default = False
-					else:
-						default = True
-					self.minidlna_strictdlna = NoSave(ConfigYesNo(default=default))
-					self.list.append(getConfigListEntry(_("Strict DLNA") + ":", self.minidlna_strictdlna))
-			f.close()
-		self["config"].list = self.list
+			with open("/etc/minidlna.conf") as f:
+				for line in f:
+					if line.startswith("media_dir="):
+						folders += [x for x in line.strip()[10:].split(", ") if x]
+		return folders
 
-	def keySave(self):
-		if fileExists("/etc/minidlna.conf"):
-			inme = open("/etc/minidlna.conf", "r")
-			out = open("/etc/minidlna.conf.tmp", "w")
-			for line in inme.readlines():
-				line = line.replace("\n", "")
-				if line.startswith("friendly_name="):
-					line = ("friendly_name=" + self.minidlna_name.value.strip())
-				elif line.startswith("network_interface="):
-					line = ("network_interface=" + self.minidlna_iface.value.strip())
-				elif line.startswith("port="):
-					line = ("port=" + str(self.minidlna_port.value))
-				elif line.startswith("serial="):
-					line = ("serial=" + str(self.minidlna_serialno.value))
-				elif line.startswith("media_dir="):
-					line = ("media_dir=" + ", ".join(config.networkminidlna.mediafolders.value))
-				elif line.startswith("inotify="):
-					if not self.minidlna_inotify.value:
-						line = "inotify=no"
-					else:
-						line = "inotify=yes"
-				elif line.startswith("enable_tivo="):
-					if not self.minidlna_tivo.value:
-						line = "enable_tivo=no"
-					else:
-						line = "enable_tivo=yes"
-				elif line.startswith("strict_dlna="):
-					if not self.minidlna_strictdlna.value:
-						line = "strict_dlna=no"
-					else:
-						line = "strict_dlna=yes"
-				out.write((line + "\n"))
-			out.close()
-			inme.close()
-		else:
-			self.session.open(MessageBox, _("Sorry your MiniDLNA config is missing"), MessageBox.TYPE_INFO)
-			self.close()
-		if fileExists("/etc/minidlna.conf.tmp"):
-			rename("/etc/minidlna.conf.tmp", "/etc/minidlna.conf")
-		self.close()
+	def startWrite(self):
+		self.mediaWritten = False
 
-	def selectfolders(self):
-		self.session.openWithCallback(self.updateList, MiniDLNASelection)
+	def writeSpecial(self, line):
+		if not line.startswith("media_dir="):
+			return None
+		if self.mediaWritten:  # minidlna takes one folder per media_dir line, all are written in place of the first one
+			return ""
+		self.mediaWritten = True
+		return "\n".join("media_dir=" + x for x in self.mediafolders)
+
+	def endWrite(self, out):
+		if not self.mediaWritten:
+			for folder in self.mediafolders:
+				out.write("media_dir=" + folder + "\n")
 
 
-class MiniDLNASelection(Screen):
-	def __init__(self, session):
-		Screen.__init__(self, session)
-		self.setTitle(_("Select Folders"))
+class MiniDLNASelection(uShareSelection):
+	def __init__(self, session, mediafolders):
+		uShareSelection.__init__(self, session, mediafolders)
 		self.skinName = "uShareSelection"
-		self["key_red"] = StaticText(_("Cancel"))
-		self["key_green"] = StaticText(_("Save"))
-		self["key_yellow"] = StaticText()
-
-		if fileExists("/etc/minidlna.conf"):
-			f = open("/etc/minidlna.conf", "r")
-			for line in f.readlines():
-				line = line.strip()
-				if line.startswith("media_dir="):
-					line = line[11:]
-					self.mediafolders = line
-		self.selectedFiles = [str(n) for n in self.mediafolders.split(", ")]
-		defaultDir = "/media/"
-		self.filelist = MultiFileSelectList(self.selectedFiles, defaultDir, showFiles=False)
-		self["checkList"] = self.filelist
-
-		self["actions"] = ActionMap(["DirectionActions", "OkCancelActions", "ShortcutActions"],
-		{
-			"cancel": self.exit,
-			"red": self.exit,
-			"yellow": self.changeSelectionState,
-			"green": self.saveSelection,
-			"ok": self.okClicked,
-			"left": self.left,
-			"right": self.right,
-			"down": self.down,
-			"up": self.up
-		}, -1)
-		if self.selectionChanged not in self["checkList"].onSelectionChanged:
-			self["checkList"].onSelectionChanged.append(self.selectionChanged)
-		self.onLayoutFinish.append(self.layoutFinished)
-
-	def layoutFinished(self):
-		idx = 0
-		self["checkList"].moveToIndex(idx)
-		self.selectionChanged()
-
-	def selectionChanged(self):
-		current = self["checkList"].getCurrent()[0]
-		if current[2] is True:
-			self["key_yellow"].setText(_("De-select"))
-		else:
-			self["key_yellow"].setText(_("Select"))
-
-	def up(self):
-		self["checkList"].up()
-
-	def down(self):
-		self["checkList"].down()
-
-	def left(self):
-		self["checkList"].pageUp()
-
-	def right(self):
-		self["checkList"].pageDown()
-
-	def changeSelectionState(self):
-		self["checkList"].changeSelectionState()
-		self.selectedFiles = self["checkList"].getSelectedList()
-
-	def saveSelection(self):
-		self.selectedFiles = self["checkList"].getSelectedList()
-		config.networkminidlna.mediafolders.value = self.selectedFiles
-		self.close(None)
-
-	def exit(self):
-		self.close(None)
-
-	def okClicked(self):
-		if self.filelist.canDescent():
-			self.filelist.descent()
 
 
 class NetworkMiniDLNALog(LogBase):
@@ -3107,14 +2442,8 @@ class NetworkPassword(Setup):
 		self.container = eConsoleAppContainer()
 		self.container.appClosed.append(self.runFinished)
 		self.container.dataAvail.append(self.dataAvail)
-		retval = self.container.execute(*("/usr/bin/passwd", "/usr/bin/passwd", self.user))
-		if retval:
-			message = _("Unable to change password")
-			self.session.open(MessageBox, message, MessageBox.TYPE_ERROR)
-		else:
-			message = _("Password changed")
-			self.session.open(MessageBox, message, MessageBox.TYPE_INFO, timeout=5)
-			self.close()
+		if self.container.execute(*("/usr/bin/passwd", "/usr/bin/passwd", self.user)):  # passwd could not be started
+			self.runFinished(1)
 
 	def dataAvail(self, data):
 		# print("[NetworkPassword][dataAvail] data is:", data)
@@ -3125,4 +2454,7 @@ class NetworkPassword(Setup):
 		del self.container.dataAvail[:]
 		del self.container.appClosed[:]
 		del self.container
-		self.close()
+		if retval:
+			self.session.open(MessageBox, _("Unable to change password"), MessageBox.TYPE_ERROR)
+		else:
+			self.session.openWithCallback(lambda *args: self.close(), MessageBox, _("Password changed"), MessageBox.TYPE_INFO, timeout=5)

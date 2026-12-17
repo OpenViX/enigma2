@@ -80,6 +80,8 @@ class TimerEntry(TimerEntryBase):
 			if self.timerentry_type.value == "repeated":
 				self.timer.resetRepeated()
 				self.timerentry_type.value = "once"  # Stop it being set again
+		else:
+			self.timer.autosleeprepeat = "once"  # it only applies to the auto types
 
 		TimerEntryBase.keySave(self)
 

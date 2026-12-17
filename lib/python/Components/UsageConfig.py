@@ -12,7 +12,7 @@ from Tools.camcontrol import CamControl
 from Tools.Directories import fileWriteLine, resolveFilename, SCOPE_HDD, SCOPE_TIMESHIFT, defaultRecordingLocation
 from Components.NimManager import nimmanager
 from Components.ServiceList import refreshServiceList
-from Components.SystemInfo import SystemInfo, MODEL
+from Components.SystemInfo import SystemInfo
 
 
 # A raw writer for config changes to be read by the logger without
@@ -1266,27 +1266,27 @@ def InitUsageConfig():
 	config.oscaminfo.password = ConfigPassword(default="password", fixed_size=False)
 	config.oscaminfo.ip = ConfigIP(default=[127, 0, 0, 1], auto_jump=True)
 	config.oscaminfo.port = ConfigInteger(default=16002, limits=(1, 65535))
+	config.oscaminfo.https = ConfigYesNo(default=False)
 	config.oscaminfo.intervall = ConfigSelectionNumber(min=1, max=600, stepwidth=1, default=10, wraparound=True)
 	config.misc.softcams = ConfigSelection(default="None", choices=[(x, _(x)) for x in CamControl("softcam").getList()])
 	config.misc.softcamrestarts = ConfigSelection(default="", choices=[
 		("", _("Don't restart")),
 		("s", _("Restart softcam"))])
-	defaultValue = 1 if MODEL in ("gb7252", ) else 0
+
+	def setSoftCSAEnabled(configElement):
+		if SystemInfo["HasSoftCSA"]:
+			fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "1" if configElement.value else "0")
+
+	def setSoftCSAPlaybackDelay(configElement):
+		if SystemInfo["HasSoftCSA"]:
+			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value))
+
+	def setSoftCSABufferTime(configElement):
+		if os.path.exists("/sys/module/dmxcsa/parameters/prebuffer"):
+			fileWriteLine("/sys/module/dmxcsa/parameters/prebuffer", str(configElement.value))
+
 	config.misc.softcsa = ConfigSubsection()
 	config.misc.softcsa.enabled = ConfigYesNo(default=True)
-	config.misc.softcsa.decoderRelease = ConfigSelection(default=0, choices=[
-			(0, _("Quick")),
-			(1, _("Normal")),
-			(2, _("Aggressive"))
-	])
-	config.misc.softcsa.syncMode = ConfigSelection(default=defaultValue, choices=[
-			(0, _("Automatic")),
-			(1, _("Synchronous"))
-	])
-	config.misc.softcsa.waitForDataTimeout = ConfigSelection(
-		default=0,
-		choices=[(0, _("Disabled"))] + [(x, _("%d ms") % x) for x in range(100, 2001, 100)]
-	)
 	config.misc.softcsa.playbackDelay = ConfigSelection(
 		default=-1,
 		choices=[(0, _("Disabled")), (-1, _("Automatic"))] + [(x, _("%d ms") % x) for x in list(range(250, 2001, 250)) + list(range(2500, 5001, 500))]
@@ -1295,41 +1295,10 @@ def InitUsageConfig():
 		default=0,
 		choices=[(0, _("Disabled"))] + [(x, _("%d ms") % x) for x in range(100, 2001, 100)]
 	)
-
-	# SoftCSA (libdvbcsa in enigma2) and DmxCSA (the dmxcsa kernel module) both
-	# descramble CSA-ALT services. Only one of them may be active; both may be off.
-	# Either takes effect after an enigma2 restart.
-	config.misc.dmxcsa = ConfigSubsection()
-	config.misc.dmxcsa.enabled = ConfigYesNo(default=False)
-
-	def softCSAChanged(configElement):
-		if configElement.value and config.misc.dmxcsa.enabled.value:
-			config.misc.dmxcsa.enabled.value = False
-
-	def dmxCSAChanged(configElement):
-		if configElement.value and config.misc.softcsa.enabled.value:
-			config.misc.softcsa.enabled.value = False
-
-	config.misc.softcsa.enabled.addNotifier(softCSAChanged, initial_call=False)
-	config.misc.dmxcsa.enabled.addNotifier(dmxCSAChanged, initial_call=False)
-	if SystemInfo["HasDmxCSA"] and not config.misc.dmxcsa.enabled.value and not config.misc.softcsa.enabled.value:
-		# Both off: the softcam then writes the control words to the CA device, so the
-		# module would still take them; turn it off. The module does not recover when it
-		# is turned on again while loaded, so leave it alone otherwise: with SoftCSA the
-		# softcam sends the control words over Protocol 3 and the module gets none.
-		fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "0")
-
-	# DmxCSA uses the CW delay compensation of SoftCSA; the module applies it from the next channel switch.
-	def setDmxCSAPlaybackDelay(configElement):
-		if SystemInfo["HasDmxCSA"]:
-			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value))
-
-	config.misc.softcsa.playbackDelay.addNotifier(setDmxCSAPlaybackDelay)
-	config.misc.dmxcsa.notifications = ConfigYesNo(default=True)
-	# The dmxcsa module keeps state from a SoftCSA session (or from being turned off)
-	# that only a reload clears: turning DmxCSA on needs a full reboot. Turning it off
-	# (back to SoftCSA) works with a GUI restart.
-	config.misc.dmxcsa.enabled.needsReboot = lambda configElement: bool(configElement.value)
+	config.misc.softcsa.notifications = ConfigYesNo(default=True)
+	config.misc.softcsa.enabled.addNotifier(setSoftCSAEnabled)
+	config.misc.softcsa.playbackDelay.addNotifier(setSoftCSAPlaybackDelay)
+	config.misc.softcsa.bufferTime.addNotifier(setSoftCSABufferTime)
 
 	config.misc.softcam_streamrelay_url = ConfigIP(default=[127, 0, 0, 1], auto_jump=True)
 	config.misc.softcam_streamrelay_port = ConfigInteger(default=17999, limits=(1, 65535))

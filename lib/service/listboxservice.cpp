@@ -87,7 +87,7 @@ std::string toLower(std::string& data) {
 // visible rows, rebuilt lazily after the list (or the marked / hide settings it depends on) changed.
 bool eListboxServiceContent::isHiddenEntry(const eServiceReference &ref) const
 {
-	return (m_marked.empty() && m_hide_number_marker && (ref.flags & eServiceReference::isNumberedMarker)) || (ref.flags & eServiceReference::isInvisible);
+	return (m_marked.empty() && m_hide_number_marker && (ref.flags & eServiceReference::isNumberedMarker)) || (!m_show_invisible && (ref.flags & eServiceReference::isInvisible));
 }
 
 void eListboxServiceContent::buildVisiblePrefix()
@@ -508,7 +508,7 @@ void eListboxServiceContent::cursorHome()
 		m_cursor_number = 0;
 		while (m_cursor != m_list.end())
 		{
-			if (!((m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) || (m_cursor->flags & eServiceReference::isInvisible)))
+			if (!isHiddenEntry(*m_cursor))
 				break;
 			m_cursor++;
 			m_cursor_number++;
@@ -564,9 +564,13 @@ int eListboxServiceContent::setCurrentMarked(bool state)
 						eDebug("[eListboxServiceContent] no valid service selected");
 					else
 					{
-						int pos = cursorGet();
-						eDebugNoNewLineStart("[eListboxServiceContent] move %s to %d ", ref.toString().c_str(), pos);
-						if (list->moveService(ref, cursorGet()))
+						// put it in front of the entry that now follows it: the bouquet also holds the services hidden in the database,
+						// and the entries hidden here are not counted, so a position here is no position in the bouquet
+						eServiceReference before;
+						if (std::next(m_cursor) != m_list.end())
+							before = *std::next(m_cursor);
+						eDebugNoNewLineStart("[eListboxServiceContent] move %s before %s ", ref.toString().c_str(), before ? before.toString().c_str() : "the end");
+						if (list->removeService(ref, false) || list->addService(ref, before))
 							eDebugNoNewLine("failed\n");
 						else
 							eDebugNoNewLine("ok\n");
@@ -596,7 +600,7 @@ int eListboxServiceContent::cursorMove(int count)
 					m_listbox->entryChanged(cursorResolve(m_cursor_number));
 			}
 			++m_cursor_number;
-			if (!(m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) && !(m_cursor->flags & eServiceReference::isInvisible))
+			if (!isHiddenEntry(*m_cursor))
 				--count;
 		}
 	}
@@ -612,12 +616,12 @@ int eListboxServiceContent::cursorMove(int count)
 					m_listbox->entryChanged(cursorResolve(m_cursor_number));
 			}
 			--m_cursor_number;
-			if (!(m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) && !(m_cursor->flags & eServiceReference::isInvisible))
+			if (!isHiddenEntry(*m_cursor))
 				++count;
 		}
 		while (m_cursor != m_list.end())
 		{
-			if (!((m_marked.empty() && m_hide_number_marker && (m_cursor->flags & eServiceReference::isNumberedMarker)) || (m_cursor->flags & eServiceReference::isInvisible)))
+			if (!isHiddenEntry(*m_cursor))
 				break;
 			m_cursor++;
 			m_cursor_number++;

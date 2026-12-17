@@ -78,7 +78,7 @@ class DVDProject:
 					audiotracks.append('\t\t\t<audiotracks>\n')
 					for audiotrack in val:
 						audiotracks.append('\t\t\t\t<audiotrack ')
-						for subkey, subval in audiotrack.dict().iteritems():
+						for subkey, subval in audiotrack.dict().items():
 							audiotracks.append(subkey + '="' + str(subval.value) + '" ')
 						audiotracks.append(' />\n')
 					audiotracks.append('\t\t\t</audiotracks>\n')
@@ -117,9 +117,8 @@ class DVDProject:
 		if not fileExists(filename):
 			self.error = "xml file not found!"
 			# raise AttributeError
-		file = open(filename, "r")
-		data = file.read().decode("utf-8").replace('&', "&amp;").encode("ascii", 'xmlcharrefreplace')
-		file.close()
+		with open(filename, "r", encoding="utf-8") as file:
+			data = file.read().replace('&', "&amp;").encode("ascii", 'xmlcharrefreplace')
 		projectfiledom = xml.dom.minidom.parseString(data)
 		for node in projectfiledom.childNodes[0].childNodes:
 			print("node:", node)

@@ -1,9 +1,9 @@
-from os import listdir, path as ospath, popen, statvfs
+from os import listdir, path as ospath, statvfs
 from platform import libc_ver
 from re import search, sub
 from requests import get
 from sys import version_info, version as pyversion
-from enigma import eTimer, getDesktop, getEnigmaLastCommitDate, getEnigmaLastCommitHash, getEGLVersionString, getGLESVersionString, eDVBCSAEngine
+from enigma import eTimer, getDesktop, getEnigmaLastCommitDate, getEnigmaLastCommitHash, getEGLVersionString, getGLESVersionString
 from Components.About import getBoxUptime, getCPUArch, getEnigmaUptime, getIfConfig, getIfTransferredData
 from Components.ActionMap import ActionMap
 from Components.Button import Button
@@ -30,7 +30,7 @@ from twisted.internet import threads
 def getFlashDateString():
 	if ospath.isfile('/etc/install'):
 		with open("/etc/install", "r") as f:
-			return _formatDate(f.read())
+			return _formatDate(f.read().strip())
 	else:
 		return _("unknown")
 
@@ -156,16 +156,24 @@ def df_h(find=None, binary=False):
 	# f_namemax;  /* Maximum filename length */
 
 	out = []
-	for mount in open("/proc/mounts").readlines():
-		fs_spec, fs_file, fs_vfstype, fs_mntops, fs_freq, fs_passno = mount.split()
-		if True:  # fs_spec.startswith('/'):  # possible filtering here if necessary
-			r = statvfs(fs_file)
-			if find is None or find == fs_file:
-				total = r.f_bsize * r.f_blocks
-				free = r.f_bsize * r.f_bfree
-				used = total - free
-				usedpercent = "%d%%" % (100 * used // total if total else 100)  # sanity against ZeroDivisionError if total is 0
-				out.append((fs_spec, bytesToHumanReadable(int(total), binary=binary), bytesToHumanReadable(int(used), binary=binary), bytesToHumanReadable(int(free), binary=binary), usedpercent, fs_file))
+	with open("/proc/mounts") as f:
+		for mount in f:
+			fields = mount.split()
+			if len(fields) < 2:
+				continue
+			fs_spec, fs_file = fields[0], fields[1]
+			if find is not None and find != fs_file:
+				continue
+			try:
+				r = statvfs(fs_file)
+			except OSError as err:  # e.g. unreachable network share
+				print(f"[About] df_h statvfs {fs_file} failed: {err}")
+				continue
+			total = r.f_frsize * r.f_blocks
+			free = r.f_frsize * r.f_bfree
+			used = total - free
+			usedpercent = "%d%%" % (100 * used // total if total else 100)  # sanity against ZeroDivisionError if total is 0
+			out.append((fs_spec, bytesToHumanReadable(int(total), binary=binary), bytesToHumanReadable(int(used), binary=binary), bytesToHumanReadable(int(free), binary=binary), usedpercent, fs_file))
 	return out
 
 
@@ -200,6 +208,10 @@ class About(AboutBase):
 			"blue": self.showAboutReleaseNotes,
 			"menu": self.setup,
 		})
+		self["okActions"] = ActionMap(["OkCancelActions"],
+		{
+			"ok": self.showSoftwareVersions,  # TextBox maps OK to close; this map has higher priority
+		}, prio=0)
 
 	def populate(self):
 		Brands = {"meson": "MESON", "bcm": "Broadcom", "hisi": "Hisilicon"}
@@ -231,19 +243,8 @@ class About(AboutBase):
 			imageSubBuild = ".%s" % SystemInfo["imagedevbuild"]
 		AboutText += _("Image:\t%s.%s%s (%s)\n") % (SystemInfo["imageversion"], SystemInfo["imagebuild"], imageSubBuild, SystemInfo["imagetype"].title())
 
-		egl = " / ".join([x for x in (eglStr(), glesStr()) if x])
-		if egl:
-			AboutText += _("EGL/GLES:\t%s\n") % egl
-
 		AboutText += _("Installed:\t%s\n") % getFlashDateString()
 
-		VuPlustxt = _("Vu+ Multiboot") + " - " if SystemInfo["HasKexecMultiboot"] else ""
-		if fileHas("/proc/cmdline", "rootsubdir=linuxrootfs0"):
-			AboutText += _("Boot Device: \tRecovery Slot\n")
-		else:
-			bootDevice = BoxInfo.getItem("mtdbootfs") if not SystemInfo["canMultiBoot"] else SystemInfo["BootDevice"]
-			if bootDevice:
-				AboutText += _("Boot Device:\t%s%s\n") % (VuPlustxt, bootDevice)
 		if SystemInfo["canMultiBoot"]:
 			slot = image = SystemInfo["MultiBootSlot"]
 			if SystemInfo["HasHiSi"] and "sda" in SystemInfo["canMultiBoot"][slot]["root"]:
@@ -261,8 +262,13 @@ class About(AboutBase):
 			if self.dualboot:
 				AboutText += _("ET8500 Multiboot: Installed\n")
 
-		skinWidth = getDesktop(0).size().width()
-		skinHeight = getDesktop(0).size().height()
+		VuPlustxt = _("Vu+ Multiboot") + " - " if SystemInfo["HasKexecMultiboot"] else ""
+		if fileHas("/proc/cmdline", "rootsubdir=linuxrootfs0"):
+			AboutText += _("Boot Device: \tRecovery Slot\n")
+		else:
+			bootDevice = BoxInfo.getItem("mtdbootfs") if not SystemInfo["canMultiBoot"] else SystemInfo["BootDevice"]
+			if bootDevice:
+				AboutText += _("Boot Device:\t%s%s\n") % (VuPlustxt, bootDevice)
 
 		AboutText += _("Drivers:\t%s\n") % driversDate()
 		AboutText += _("Kernel:\t%s\n") % KERNEL
@@ -273,16 +279,34 @@ class About(AboutBase):
 				if match:
 					hwVersion = match.group(0)
 				AboutText += _("Hardware Version:\t%s\n") % hwVersion
+
+		if fileReadLine("/sys/module/dmxcsa/initstate") == "live":
+			dmxcsaVersion = fileReadLine("/sys/module/dmxcsa/version").title().replace("-", " ")
+			AboutText += _("Software Descrambling:\t%s\n") % (f"DmxCSA {dmxcsaVersion}" if dmxcsaVersion else _("No -check dmxcsa installation and Oscam status"))
+
+		egl = " / ".join([x for x in (eglStr(), glesStr()) if x])
+		if egl:
+			AboutText += _("EGL/GLES:\t%s\n") % egl
+
+		AboutText += _("Last E2 update:\t%s (%s)\n") % (getLastCommitHash(), getLastCommitDate())
+		AboutText += _("E2 (re)starts:\t%s\n") % config.misc.startCounter.value
+		uptime = getBoxUptime()
+		if uptime:
+			AboutText += _("Uptime:\t%s\n") % uptime
+		e2uptime = getEnigmaUptime()
+		if e2uptime:
+			AboutText += _("Enigma2 uptime:\t%s\n") % e2uptime
+
+		AboutText += "\n" + self.addColor(_("Software versions")) + "     " + _("press OK") + "\n"
+		self["AboutScrollLabel"].setText(AboutText)
+
+	def getSoftwareVersionsText(self):
+		AboutText = ""
 		AboutText += _("Samba:\t%s\n") % getVersionFromOpkg("samba")
 		AboutText += _("GStreamer:\t%s\n") % getGStreamerVersionString().replace("GStreamer ", "")
 		AboutText += _("GCC version:\t%s\n") % getGccVersion()
 		AboutText += _("Glibc version:\t%s\n") % getGlibcVersion()
 		AboutText += _("FFmpeg version:\t%s\n") % getVersionFromOpkg("ffmpeg")
-		if eDVBCSAEngine.isAvailable():
-			AboutText += _("Libdvbcsa version:\t%s\n") % (eDVBCSAEngine.getLibraryVersion())
-		if fileReadLine("/sys/module/dmxcsa/initstate") == "live":
-			dmxcsaVersion = fileReadLine("/sys/module/dmxcsa/version").title().replace("-", " ")
-			AboutText += _("Software descrambling:\t%s\n") % (f"DmxCSA {dmxcsaVersion}" if dmxcsaVersion else _("No -check dmxcsa installation and Oscam status"))
 		AboutText += _("OpenSSL version:\t%s\n") % getVersionFromOpkg("openssl")
 		if BoxInfo.getItem("rust"):
 			AboutText += _("Rust version:\t%s\n") % str(BoxInfo.getItem("rust"))
@@ -293,14 +317,8 @@ class About(AboutBase):
 		else:
 			AboutText += _("4097 iptv player:\tDefault player\n")
 		AboutText += _("Python:\t%s.%s.%s\n") % (version_info.major, version_info.minor, version_info.micro)
-		AboutText += _("Last E2 update:\t%s (%s)\n") % (getLastCommitHash(), getLastCommitDate())
-		AboutText += _("E2 (re)starts:\t%s\n") % config.misc.startCounter.value
-		uptime = getBoxUptime()
-		if uptime:
-			AboutText += _("Uptime:\t%s\n") % uptime
-		e2uptime = getEnigmaUptime()
-		if e2uptime:
-			AboutText += _("Enigma2 uptime:\t%s\n") % e2uptime
+		skinWidth = getDesktop(0).size().width()
+		skinHeight = getDesktop(0).size().height()
 		AboutText += _("Skin:\t%s") % config.skin.primary_skin.value[0:-9] + _("  (%s x %s)") % (skinWidth, skinHeight) + "\n"
 
 		fp_version = getFPVersion()
@@ -309,8 +327,10 @@ class About(AboutBase):
 		elif fp_version != 0:
 			fp_version = _("FP version:\t%s") % fp_version
 			AboutText += fp_version + "\n"
+		return AboutText
 
-		self["AboutScrollLabel"].setText(AboutText)
+	def showSoftwareVersions(self):
+		self.session.open(AboutSoftwareVersions, self.getSoftwareVersionsText())
 
 	def dualBoot(self):
 		rootfs2 = False
@@ -341,6 +361,13 @@ class About(AboutBase):
 		self.session.openWithCallback(self.populate, Setup, "about")
 
 
+class AboutSoftwareVersions(AboutBase):
+	def __init__(self, session, text):
+		AboutBase.__init__(self, session, labels=True)
+		self.setTitle(_("Software versions"))
+		self["AboutScrollLabel"].setText(text + "\n" + self.addColor(_("press OK to return")) + "\n")  # TextBox maps OK to close
+
+
 class AboutBoxInfo(AboutBase):
 	def __init__(self, session):
 		AboutBase.__init__(self, session, labels=True)
@@ -365,7 +392,12 @@ class AboutUserInstalledPlugins(AboutBase):
 		self.onLayoutFinish.append(self.startfetch)
 
 	def startfetch(self):
-		threads.deferToThread(self.reader.run, self.callback)
+		threads.deferToThread(self.fetch).addCallback(self.callback)  # callback runs in the main thread
+
+	def fetch(self):
+		plugins = []
+		self.reader.run(plugins.extend)
+		return plugins
 
 	def callback(self, plugins):
 		if plugins:
@@ -444,7 +476,7 @@ class Devices(AboutBase):
 
 		networkmountinfo = []
 		for device in mountdict:
-			if device.startswith(("192", "//192")):  # LAN IP starting 192.xxx.xxx.xxx (Is this a good check? Will all LAN IPs start 192? No!)
+			if device.startswith("//") or ":/" in device:  # cifs "//host/share" or nfs "host:/path"
 				ipaddress = mountdict[device][0]
 				mounttotal = mountdict[device][1]
 				mountfree = mountdict[device][3]
@@ -465,73 +497,62 @@ class SystemMemoryInfo(AboutBase):
 	def __init__(self, session):
 		AboutBase.__init__(self, session, labels=True)
 		self.setTitle(_("Memory"))
-		out_lines = open("/proc/meminfo").readlines()  # output is in kiB so multiply by 1024
+		meminfo = {}
+		with open("/proc/meminfo") as f:
+			for line in f:
+				fields = line.split()
+				if len(fields) > 1 and fields[1].isdigit():
+					meminfo[fields[0]] = int(fields[1]) * 1024  # output is in kiB
 		self.AboutText = self.addColor(_("RAM")) + "\n"
-		for lidx in range(len(out_lines) - 1):
-			tstLine = out_lines[lidx].split()
-			if "MemTotal:" in tstLine:
-				MemTotal = out_lines[lidx].split()
-				self.AboutText += _("Total memory:") + "\t" + bytesToHumanReadable(int(MemTotal[1]) * 1024, binary=True) + "\n"
-			if "MemFree:" in tstLine:
-				MemFree = out_lines[lidx].split()
-				self.AboutText += _("Free memory:") + "\t" + bytesToHumanReadable(int(MemFree[1]) * 1024, binary=True) + "\n"
-			if "Buffers:" in tstLine:
-				Buffers = out_lines[lidx].split()
-				self.AboutText += _("Buffers:") + "\t" + bytesToHumanReadable(int(Buffers[1]) * 1024, binary=True) + "\n"
-			if "Cached:" in tstLine:
-				Cached = out_lines[lidx].split()
-				self.AboutText += _("Cached:") + "\t" + bytesToHumanReadable(int(Cached[1]) * 1024, binary=True) + "\n"
-			if "SwapTotal:" in tstLine:
-				SwapTotal = out_lines[lidx].split()
-				self.AboutText += _("Total swap:") + "\t" + bytesToHumanReadable(int(SwapTotal[1]) * 1024, binary=True) + "\n"
-			if "SwapFree:" in tstLine:
-				SwapFree = out_lines[lidx].split()
-				self.AboutText += _("Free swap:") + "\t" + bytesToHumanReadable(int(SwapFree[1]) * 1024, binary=True) + "\n\n"
+		for key, text in (("MemTotal:", _("Total memory:")), ("MemFree:", _("Free memory:")), ("Buffers:", _("Buffers:")), ("Cached:", _("Cached:")), ("SwapTotal:", _("Total swap:")), ("SwapFree:", _("Free swap:"))):
+			if key in meminfo:
+				self.AboutText += text + "\t" + bytesToHumanReadable(meminfo[key], binary=True) + "\n"
+		self.AboutText += "\n"
 
-		flash = df_h(find="/")[0]
-
-		self.AboutText += self.addColor(_("FLASH")) + "\n"
-		self.AboutText += _("Total:") + "\t" + flash[1] + "\n"
-		self.AboutText += _("Free:") + "\t" + flash[3] + "\n\n"
+		flash = df_h(find="/")
+		if flash:
+			self.AboutText += self.addColor(_("FLASH")) + "\n"
+			self.AboutText += _("Total:") + "\t" + flash[0][1] + "\n"
+			self.AboutText += _("Free:") + "\t" + flash[0][3] + "\n\n"
 
 		self["AboutScrollLabel"].setText(self.AboutText)
 
 
 class SystemSwapsInfo(AboutBase):
-  def __init__(self, session):
-    AboutBase.__init__(self, session, labels=True)
-    self.setTitle(_("System defined swaps"))
-    self.AboutText = ""
-    self.onLayoutFinish.append(self.updateSwap)
+	def __init__(self, session):
+		AboutBase.__init__(self, session, labels=True)
+		self.setTitle(_("System defined swaps"))
+		self.AboutText = ""
+		self.onLayoutFinish.append(self.updateSwap)
 
-  def updateSwap(self):
-    self.AboutText = ""
+	def updateSwap(self):
+		self.AboutText = ""
 
-    try:
-      with open("/proc/swaps", "r") as f:
-        next(f, None)  # Skip header
+		try:
+			with open("/proc/swaps", "r") as f:
+				next(f, None)  # Skip header
 
-        for line in f:
-          parts = line.split()
-          if len(parts) < 3:
-            continue
+				for line in f:
+					parts = line.split()
+					if len(parts) < 3:
+						continue
 
-          try:  # don't crash on rogue output
-            device = parts[0]
-            size_bytes = int(parts[2]) * 1024
-          except ValueError:
-            continue
+					try:  # don't crash on rogue output
+						device = parts[0]
+						size_bytes = int(parts[2]) * 1024
+					except ValueError:
+						continue
 
-          size = bytesToHumanReadable(size_bytes, binary=False)
-          self.AboutText += _("%s: %s") % (device, size) + "\n"
+					size = bytesToHumanReadable(size_bytes, binary=False)
+					self.AboutText += _("%s: %s") % (device, size) + "\n"
 
-      if not self.AboutText:
-        self.AboutText = _("No active swaps found") + "\n"
+			if not self.AboutText:
+				self.AboutText = _("No active swaps found") + "\n"
 
-    except (IOError, ValueError):
-      self.AboutText = _("Unable to read swap information") + "\n"
+		except (IOError, ValueError):
+			self.AboutText = _("Unable to read swap information") + "\n"
 
-    self["AboutScrollLabel"].setText(self.AboutText)
+		self["AboutScrollLabel"].setText(self.AboutText)
 
 
 class SystemNetworkInfo(AboutBase):
@@ -569,79 +590,37 @@ class SystemNetworkInfo(AboutBase):
 				from Plugins.SystemPlugins.WirelessLan.Wlan import iStatus
 
 				self.iStatus = iStatus
-			except:
+			except ImportError:
 				pass
-			self.resetList()
 			self.onClose.append(self.cleanup)
 		self.onLayoutFinish.append(self.updateStatusbar)
 
 	def createscreen(self):
 		self.AboutText = ""
 		self.iface = "eth0"
-		eth0 = getIfConfig("eth0")
-		if "addr" in eth0:
-			self.AboutText += _("IP:") + "\t" + eth0["addr"] + "\n"
-			if "netmask" in eth0:
-				self.AboutText += _("Netmask:") + "\t" + eth0["netmask"] + "\n"
-			if "hwaddr" in eth0:
-				self.AboutText += _("MAC:") + "\t" + eth0["hwaddr"] + "\n"
-			self.iface = "eth0"
-
-		eth1 = getIfConfig("eth1")
-		if "addr" in eth1:
-			self.AboutText += _("IP:") + "\t" + eth1["addr"] + "\n"
-			if "netmask" in eth1:
-				self.AboutText += _("Netmask:") + "\t" + eth1["netmask"] + "\n"
-			if "hwaddr" in eth1:
-				self.AboutText += _("MAC:") + "\t" + eth1["hwaddr"] + "\n"
-			self.iface = "eth1"
-
-		ra0 = getIfConfig("ra0")
-		if "addr" in ra0:
-			self.AboutText += _("IP:") + "\t" + ra0["addr"] + "\n"
-			if "netmask" in ra0:
-				self.AboutText += _("Netmask:") + "\t" + ra0["netmask"] + "\n"
-			if "hwaddr" in ra0:
-				self.AboutText += _("MAC:") + "\t" + ra0["hwaddr"] + "\n"
-			self.iface = "ra0"
-
-		wlan0 = getIfConfig("wlan0")
-		if "addr" in wlan0:
-			self.AboutText += _("IP:") + "\t" + wlan0["addr"] + "\n"
-			if "netmask" in wlan0:
-				self.AboutText += _("Netmask:") + "\t" + wlan0["netmask"] + "\n"
-			if "hwaddr" in wlan0:
-				self.AboutText += _("MAC:") + "\t" + wlan0["hwaddr"] + "\n"
-			self.iface = "wlan0"
-
-		wlan3 = getIfConfig("wlan3")
-		if "addr" in wlan3:
-			self.AboutText += _("IP:") + "\t" + wlan3["addr"] + "\n"
-			if "netmask" in wlan3:
-				self.AboutText += _("Netmask:") + "\t" + wlan3["netmask"] + "\n"
-			if "hwaddr" in wlan3:
-				self.AboutText += _("MAC:") + "\t" + wlan3["hwaddr"] + "\n"
-			self.iface = "wlan3"
+		for iface in ("eth0", "eth1", "ra0", "wlan0", "wlan3"):
+			ifconfig = getIfConfig(iface)
+			if "addr" in ifconfig:
+				self.AboutText += _("IP:") + "\t" + ifconfig["addr"] + "\n"
+				if "netmask" in ifconfig:
+					self.AboutText += _("Netmask:") + "\t" + ifconfig["netmask"] + "\n"
+				if "hwaddr" in ifconfig:
+					self.AboutText += _("MAC:") + "\t" + ifconfig["hwaddr"] + "\n"
+				self.iface = iface
 
 		rx_bytes, tx_bytes = getIfTransferredData(self.iface)
 		self.AboutText += "\n" + _("Bytes received:") + "\t" + bytesToHumanReadable(int(rx_bytes)) + "\n"
 		self.AboutText += _("Bytes sent:") + "\t" + bytesToHumanReadable(int(tx_bytes)) + "\n"
-		for line in popen("ethtool %s |grep Speed" % self.iface, "r"):
-			line = line.strip().split(":")
-			line = line[1].replace(" ", "")
-			if "Speed:" in line:
-				self.AboutText += _("Speed:") + "\t" + line + _("Mb/s")
-		hostname = open("/proc/sys/kernel/hostname").read()
+		speed = fileReadLine(f"/sys/class/net/{self.iface}/speed", default="")  # -1 or unreadable when there is no link
+		if speed.isdigit() and int(speed) > 0:
+			self.AboutText += _("Speed:") + "\t" + speed + " " + _("Mb/s") + "\n"
+		hostname = fileReadLine("/proc/sys/kernel/hostname", default="")
 		self.AboutText += "\n" + _("Hostname:") + "\t" + hostname + "\n"
 		self["AboutScrollLabel"].setText(self.AboutText)
 
 	def cleanup(self):
 		if self.iStatus:
 			self.iStatus.stopWlanConsole()
-
-	def resetList(self):
-		if self.iStatus:
-			self.iStatus.getDataForInterface(self.iface, self.getInfoCB)
 
 	def getInfoCB(self, data, status):
 		self.LinkState = None
@@ -737,16 +716,21 @@ class SystemNetworkInfo(AboutBase):
 			iNetwork.getLinkState(self.iface, self.dataAvail)
 			self["devicepic"].setPixmapNum(0)
 		self["devicepic"].show()
-		threads.deferToThread(self.getWanIP)
+		threads.deferToThread(self.getWanIP).addCallback(self.showWanIP)  # showWanIP runs in the main thread
 
 	def getWanIP(self):
 		try:
 			r = get("http://ipecho.net/plain", timeout=1)
 			r.raise_for_status()
-			self.AboutText += _("Wan IP:") + "\t" + r.content.decode() + "\n"
-			self["AboutScrollLabel"].setText(self.AboutText)
+			return r.content.decode().strip()
 		except Exception as err:
 			print("[SystemNetworkInfo][getWanIP] error fetching Wan IP:\n", err, "\n")
+		return ""
+
+	def showWanIP(self, wanIP):
+		if wanIP:
+			self.AboutText += _("Wan IP:") + "\t" + wanIP + "\n"
+			self["AboutScrollLabel"].setText(self.AboutText)
 
 	def dataAvail(self, data):
 		self.LinkState = None

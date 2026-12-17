@@ -58,10 +58,11 @@ class PiconLocator:
 			try:
 				path = join(normpath(mountpoint), piconDirectory)
 				if isdir(path) and path not in self.searchPaths:
-					if any(entry.name.endswith((".png", ".svg")) for entry in scandir(path)):
-						print("[PiconLocator] adding path:", path)
-						self.searchPaths.append(path)
-						invalidateListPicons()
+					with scandir(path) as entries:
+						if any(entry.name.endswith((".png", ".svg")) for entry in entries):
+							print("[PiconLocator] adding path:", path)
+							self.searchPaths.append(path)
+							invalidateListPicons()
 			except Exception as err:
 				print("[PiconLocator] Error adding mount point", err)
 
@@ -171,6 +172,22 @@ initPiconPaths()
 
 def getPiconName(serviceRef):
 	return piconLocator.getPiconName(serviceRef)
+
+
+def getDefaultPiconPath():
+	if piconLocator.activePiconPath:
+		return piconLocator.activePiconPath
+	if len(piconLocator.searchPaths) == 1:
+		return piconLocator.searchPaths[0]
+
+	def piconCount(path):
+		try:
+			with scandir(path) as entries:
+				return sum(1 for entry in entries if entry.name.endswith((".png", ".svg")))
+		except OSError:  # e.g. the folder was deleted or renamed after it was added
+			return 0
+
+	return max(piconLocator.searchPaths, key=piconCount, default=None)
 
 
 class Picon(Renderer):

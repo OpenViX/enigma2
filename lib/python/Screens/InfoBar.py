@@ -412,6 +412,9 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 		if answer:
 			self.leavePlayerConfirmed((True, "deleteandmovielistconfirmed"))
 
+	def deleteFailedMovielist(self, *args):
+		self.movielistAgain()
+
 	def movielistAgain(self):
 		from Screens.MovieSelection import playlist
 		del playlist[:]
@@ -452,9 +455,7 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 			elif answer in ("quitanddeleteconfirmed", "deleteandmovielistconfirmed"):
 				offline = serviceHandler.offlineOperations(ref)
 				if offline.deleteFromDisk(0):
-					self.session.openWithCallback(self.close, MessageBox, _("You cannot delete this!"), MessageBox.TYPE_ERROR)
-					if answer == "deleteandmovielistconfirmed":
-						self.movielistAgain()
+					self.session.openWithCallback(self.close if answer == "quitanddeleteconfirmed" else self.deleteFailedMovielist, MessageBox, _("You cannot delete this!"), MessageBox.TYPE_ERROR)
 					return
 
 		if answer in ("quit", "quitanddeleteconfirmed"):
@@ -483,9 +484,9 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 					self.leavePlayerConfirmed([True, "loop"])
 				else:
 					self.leavePlayerConfirmed([True, "quit"])
-		elif answer in "repeatcurrent":
-			if config.usage.next_movie_msg.value:
-				(item, length) = self.getPlaylistServiceInfo(self.cur_service)
+		elif answer == "repeatcurrent":
+			(next_service, item, length) = self.getPlaylistServiceInfo(self.cur_service)
+			if config.usage.next_movie_msg.value and length:  # only when playing a playlist
 				self.displayPlayedName(self.cur_service, item, length)
 			self.session.nav.stopService()
 			self.session.nav.playService(self.cur_service)
@@ -618,7 +619,7 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 		for i, item in enumerate(playlist):
 			if item == service:
 				if config.usage.on_movie_eof.value == "repeatcurrent":
-					return i + 1, len(playlist)
+					return service, i + 1, len(playlist)
 				i += 1
 				if i < len(playlist):
 					return playlist[i], i + 1, len(playlist)
@@ -674,7 +675,7 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 			if subtitle_parsed:
 				subtitle = (subtitle_parsed[0], subtitle_parsed[1], subtitle_parsed[2], subtitle_parsed[3], subtitle_parsed[4], self.runSubtitles, subtitle_parsed[6])
 				self.runSubtitles(subtitle=subtitle)
-		except:
+		except Exception:
 			pass  # this in case sometimes event comes too fast and is got by the MoviePlayer before the InfoBar, so the subconf file is not yet created, or any other issue with loading/parsing the file.
 
 	def __evServiceStartInit(self):
@@ -747,7 +748,7 @@ class MoviePlayer(InfoBarBase, InfoBarShowHide, InfoBarLongKeyDetection, InfoBar
 			subs_file = path.read_text(encoding='utf-8', errors='replace')
 			self.subtitle_renderer.loadSubtitles(subs_file, "SRT")
 			return True
-		except:
+		except Exception:
 			pass
 		return False
 

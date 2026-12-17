@@ -134,8 +134,8 @@ class FactoryReset(Setup, ProtectedScreen):
 			self.continueReset()
 
 	def doSettingsBackup(self):
-		backupFiles = BackupFiles(self.session, backuptype=BackupFiles.TYPE_FACTORYRESET)
-		Components.Task.job_manager.AddJob(backupFiles.createBackupJob())
+		self.backupFiles = BackupFiles(self.session, backuptype=BackupFiles.TYPE_FACTORYRESET)
+		Components.Task.job_manager.AddJob(self.backupFiles.createBackupJob())
 		Components.Task.job_manager.in_background = False
 		for job in Components.Task.job_manager.getPendingJobs():
 			if job.name == _('Backup manager'):
@@ -143,7 +143,14 @@ class FactoryReset(Setup, ProtectedScreen):
 		self.session.openWithCallback(self.doSettingsBackupCallback, JobView, job, cancelable=False, backgroundable=False, afterEventChangeable=False, afterEvent="close")
 
 	def doSettingsBackupCallback(self, retval=None):
-		self.continueReset()
+		if self.backupFiles.backupSucceeded:
+			self.continueReset()
+		else:
+			self.session.openWithCallback(self.settingsBackupFailedAnswer, MessageBox, _("The settings backup failed. Do you want to continue anyway?"), MessageBox.TYPE_YESNO, default=False)
+
+	def settingsBackupFailedAnswer(self, answer):
+		if answer:
+			self.continueReset()
 
 	def continueReset(self):
 		configDir = resolveFilename(SCOPE_CONFIG)

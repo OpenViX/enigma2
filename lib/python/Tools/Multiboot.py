@@ -79,7 +79,7 @@ def getMultibootslots():
 		# print(f"[multiboot][getMultibootslots]1 bootargs?: {path.exists('/sys/firmware/devicetree/base/chosen/bootargs')}")
 		SystemInfo["MBbootdevice"] = resolveDevice(device)  # used in SystemInfo
 		SystemInfo["BootDevice"] = SystemInfo["MBbootdevice"].rsplit("/", 1)[1]  # used by About
-		if device and cachedDevice and device != cachedDevice:  # only write when changed, to avoid a flash write on every boot
+		if device != cachedDevice:  # only write when changed, to avoid a flash write on every boot
 			saveBootDevice(device)  # the (unresolved) MbootList entry that matched, cached by saveBootDevice
 		print(f"[Multiboot][[getMultibootslots]2 *** Bootdevice found: {SystemInfo['BootDevice']} CHKROOTMB:{CHKROOTMB} MBbootdevice:{SystemInfo['MBbootdevice']} device:{device}")
 		if path.exists("/sys/firmware/devicetree/base/chosen/bootargs") or CHKROOTMB:  # check validity for multiboot
@@ -138,7 +138,10 @@ def getMultibootslots():
 					elif "STARTUP_RECOVERY" not in file:
 						SystemInfo["HasRootSubdir"] = slot.get("rootsubdir")
 					if "kernel" not in slot:
-						slot["kernel"] = f"{slot['root'].split('p')[0]}p{int(slot['root'].split('p')[1]) - 1}"  # oldstyle MB kernel = root-1
+						if (rootPartition := re.fullmatch(r"(.*\D)(\d+)", slot["root"])):  # oldstyle MB kernel = root-1, e.g. /dev/mmcblk0p5 -> /dev/mmcblk0p4, /dev/sda2 -> /dev/sda1
+							slot["kernel"] = f"{rootPartition.group(1)}{int(rootPartition.group(2)) - 1}"
+						else:
+							print(f"[Multiboot][getMultibootslots] slot {slotnumber}: no kernel in STARTUP and none derivable from root {slot['root']}")
 					bootslots[int(slotnumber)] = slot
 				elif slotnumber == "0":
 					bootslots[int(slotnumber)] = slot
@@ -164,13 +167,12 @@ def getMultibootslots():
 					flag = f.read(struct.calcsize(struct_fmt))
 					slot = struct.unpack(struct_fmt, flag)
 					SystemInfo["MultiBootSlot"] = int(slot[0])  # needs to be tested so this comment can be removed.
-			elif bootArgs and SystemInfo["HasRootSubdir"] and "root=/dev/sda" not in bootArgs and not UBIMB:							# RootSubdir receiver or sf8008 receiver with root in eMMC slot
-				slot = [x[-1] for x in bootArgs.split() if x.startswith("rootsubdir")]
-				SystemInfo["MultiBootSlot"] = int(slot[0])
-			else:
-				root = dict([(x.split("=", 1)[0].strip(), x.split("=", 1)[1].strip()) for x in bootArgs.strip().split(" ") if "=" in x])["root"]  # Broadband receiver (e.g. gbue4k) or sf8008 with sd card as root/kernel pair
-				for slot in bootslots:
-					if "root" not in bootslots[slot]:
+			elif bootArgs and SystemInfo["HasRootSubdir"] and "root=/dev/sda" not in bootArgs and not UBIMB and (rootsubdir := re.search(r"(?<!\S)rootsubdir=\S*?(\d+)(?!\S)", bootArgs)):  # RootSubdir receiver or sf8008 receiver with root in eMMC slot; the whole number, so slot 10 and up work
+				SystemInfo["MultiBootSlot"] = int(rootsubdir.group(1))
+			else:  # also a slot booted without rootsubdir (e.g. slot 0), found from its root
+				root = dict([(x.split("=", 1)[0].strip(), x.split("=", 1)[1].strip()) for x in bootArgs.strip().split(" ") if "=" in x]).get("root")  # Broadband receiver (e.g. gbue4k) or sf8008 with sd card as root/kernel pair
+				for slot in bootslots if root else ():
+					if "root" not in bootslots[slot] or "rootsubdir=" not in bootArgs and bootslots[slot].get("rootsubdir"):  # booted without rootsubdir: a rootsubdir slot sharing the partition is not the one running
 						continue
 					if bootslots[slot]["root"] == root:
 						SystemInfo["MultiBootSlot"] = slot
@@ -390,7 +392,9 @@ def bootmviSlot(imagedir="/", text=" ", slot=0):
 
 
 def restoreSlots():
-	for slot in SystemInfo["canMultiBoot"]:
+	for slot, data in SystemInfo["canMultiBoot"].items():
+		if slot == 0 or "root" not in data:  # recovery/flash slot 0 is never emptied and may have no root
+			continue
 		imagedir, tmpdir = _mountSlot(slot)
 		if path.isfile(path.join(imagedir, "usr/bin/enigmax")):
 			rename(path.join(imagedir, "usr/bin/enigmax"), path.join(imagedir, "usr/bin/enigma2"))
@@ -402,7 +406,10 @@ def isFat32(device):
 		with open(device, "rb") as fd:
 			bootSector = fd.read(512)
 			fsType = bootSector[82:90].decode("ascii", errors="ignore").strip()
-			return fsType == "FAT32" or int.from_bytes(bootSector[36:40], "little") != 0
+			if fsType == "FAT32":
+				return True
+			# no FAT32 label: accept only a valid boot sector whose FAT16 FAT size is 0 and FAT32 FAT size is set, as FAT16 keeps non-zero drive number and signature bytes at 36-39
+			return bootSector[510:512] == b"\x55\xaa" and int.from_bytes(bootSector[11:13], "little") in (512, 1024, 2048, 4096) and int.from_bytes(bootSector[22:24], "little") == 0 and int.from_bytes(bootSector[36:40], "little") != 0
 	except Exception:
 		return False
 
@@ -498,11 +505,27 @@ def getBootCodeDescription(bootCode=None):
 def activateSlot(slotCode, bootCode, callback):
 	# print(f"[MultiBoot][activateSlot] slotCode:{slotCode} bootCode:{bootCode}")
 	slot = int(slotCode)
+	startupfile = SystemInfo["canMultiBoot"][slot]["startupfile"]
 	tmpdir = tempfile.mkdtemp(prefix="Webif_Multiboot")
 	_mount(SystemInfo['MBbootdevice'], tmpdir)
-	copyfile(path.join(tmpdir, SystemInfo["canMultiBoot"][slot]["startupfile"]), path.join(tmpdir, "STARTUP"))
-	if SystemInfo["HasMultibootMTD"]:
-		with open('/dev/block/by-name/flag', 'wb') as f:
-			f.write(struct.pack("B", int(slotCode)))
+	if SystemInfo["canMode12"]:  # same as MultiBootSelector: the stored file may be either boxmode variant, so pick the one asked for (mode 1 unless 12)
+		boxmode = 12 if str(bootCode).strip() == "12" else 1
+		if "BOXMODE" in startupfile:
+			copyfile(path.join(tmpdir, f"{startupfile.rsplit('_', 1)[0]}_{boxmode}"), path.join(tmpdir, "STARTUP"))
+		else:
+			with open(path.join(tmpdir, startupfile)) as fd:
+				content = fd.read()
+			if boxmode == 12:
+				content = content.replace("boxmode=1'", "boxmode=12'").replace(f"{SystemInfo['canMode12'][0]}", f"{SystemInfo['canMode12'][1]}")
+			with open(path.join(tmpdir, "STARTUP"), "w") as fd:
+				fd.write(content)
+	else:
+		copyfile(path.join(tmpdir, startupfile), path.join(tmpdir, "STARTUP"))
+	if SystemInfo["HasMultibootFlags"]:  # only boxes with a flag partition (Qviart Dual 4K) boot from the flag
+		try:
+			with open("/dev/block/by-name/flag", "wb") as f:
+				f.write(struct.pack("B", slot))
+		except OSError as err:
+			print(f"[MultiBoot][activateSlot] unable to write the boot flag: {err}")
 	_unmountAndRemove(tmpdir)
 	callback(0, 0)

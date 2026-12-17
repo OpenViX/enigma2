@@ -2,6 +2,7 @@ from xml.etree.ElementTree import fromstring
 
 from gettext import dgettext
 from os.path import getmtime, join as pathjoin
+from enigma import eTimer
 from skin import findSkinScreen, parameters  # noqa: F401  used in <item conditional="..."> to check if a screen name is available in the skin
 
 from Components.config import ConfigBoolean, ConfigNothing, ConfigSelection, config
@@ -204,6 +205,8 @@ class Setup(ConfigListScreen, Screen, HelpableScreen):
 
 
 class SetupSummary(ScreenSummary):
+	UPDATE_DELAY = 150  # ms, see selectionChanged()
+
 	def __init__(self, session, parent):
 		ScreenSummary.__init__(self, session, parent=parent)
 		self["entry"] = StaticText("")  # DEBUG: Proposed for new summary screens.
@@ -211,6 +214,9 @@ class SetupSummary(ScreenSummary):
 		self["SetupTitle"] = StaticText(parent.getTitle())
 		self["SetupEntry"] = StaticText("")
 		self["SetupValue"] = StaticText("")
+		self.updatePending = False
+		self.updateTimer = eTimer()
+		self.updateTimer.callback.append(self.updateTimerFired)
 		if self.addWatcher not in self.onShow:
 			self.onShow.append(self.addWatcher)
 		if self.removeWatcher not in self.onHide:
@@ -228,8 +234,24 @@ class SetupSummary(ScreenSummary):
 			self.parent.onChangedEntry.remove(self.selectionChanged)
 		if self.selectionChanged in self.parent["config"].onSelectionChanged:
 			self.parent["config"].onSelectionChanged.remove(self.selectionChanged)
+		self.updateTimer.stop()
+		self.updatePending = False
 
 	def selectionChanged(self):
+		# Redrawing the front panel display delays the next step of the list. While the cursor keeps moving
+		# faster than UPDATE_DELAY it is updated for the first step and again once the cursor has come to rest.
+		if self.updateTimer.isActive():
+			self.updatePending = True
+		else:
+			self.updateTexts()
+		self.updateTimer.start(self.UPDATE_DELAY, True)
+
+	def updateTimerFired(self):
+		if self.updatePending:
+			self.updateTexts()
+
+	def updateTexts(self):
+		self.updatePending = False
 		self["entry"].text = self.parent.getCurrentEntry()  # DEBUG: Proposed for new summary screens.
 		self["value"].text = self.parent.getCurrentValue()  # DEBUG: Proposed for new summary screens.
 		self["SetupEntry"].text = self.parent.getCurrentEntry()

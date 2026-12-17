@@ -119,6 +119,7 @@ public:
 	int getItemHeight() { return m_itemheight; }
 	void setItemHeight(int height);
 	void setHideNumberMarker(bool doHide) { m_hide_number_marker = doHide; m_visible_prefix_valid = false; }
+	void setShowInvisible(bool doShow) { m_show_invisible = doShow; m_visible_prefix_valid = false; }
 	void setServiceTypeIconMode(int mode) { m_servicetype_icon_mode = mode; }
 	void setCryptoIconMode(int mode) { m_crypto_icon_mode = mode; }
 	void setRecordIndicatorMode(int mode) { m_record_indicator_mode = mode; }
@@ -347,6 +348,7 @@ protected:
 
 	int m_itemheight;
 	bool m_hide_number_marker;
+	bool m_show_invisible = false;
 	bool m_chanel_number_visible;
 	bool m_alternative_numbering;
 	int m_servicetype_icon_mode;

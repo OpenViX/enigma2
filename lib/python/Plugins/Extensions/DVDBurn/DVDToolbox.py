@@ -66,7 +66,7 @@ class DVDToolbox(Screen):
 		self["info"].text = ""
 		self["details"].setText("")
 		self.Console = Console()
-		cmd = "dvd+rw-mediainfo /dev/" + harddiskmanager.getCD()
+		cmd = "dvd+rw-mediainfo " + harddiskmanager.getCD()
 		self.Console.ePopen(cmd, self.mediainfoCB)
 
 	def format(self):
@@ -195,7 +195,7 @@ class DVDformatTask(Task):
 		self.toolbox = job.toolbox
 		self.postconditions.append(DVDformatTaskPostcondition())
 		self.setTool("dvd+rw-format")
-		self.args += ["/dev/" + harddiskmanager.getCD()]
+		self.args += [harddiskmanager.getCD()]
 		self.end = 1100
 		self.retryargs = []
 
@@ -213,6 +213,8 @@ class DVDformatTask(Task):
 			self.error = self.ERROR_NOTWRITEABLE
 
 	def processOutput(self, data):
+		if isinstance(data, bytes):
+			data = data.decode()
 		print("[DVDformatTask processOutput]  ", data)
 		if data.endswith('%'):
 			data = data.replace('\x08', '')

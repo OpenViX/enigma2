@@ -39,7 +39,6 @@
 		<panel name="LCDPiconChannelSelectionProgress" />
 		<panel name="LCDPiconChannelSelectionRemainingTime" />
 		<panel name="LCDPiconChannelSelectionStartEndTime" />
-		<panel name="LCDPiconWeather" />
 		<panel name="LCDChannelSelectionPicon" />
 		<panel name="LCDPiconStatusIcons" />
 		<panel name="LCDRecordIcon" />
@@ -58,7 +57,6 @@
 		<panel name="LCDPiconEPGProgress" />
 		<panel name="LCDPiconEPGRemainingTime" />
 		<panel name="LCDPiconEPGStartEndTime" />
-		<panel name="LCDPiconWeather" />
 		<panel name="LCDEPGPicon" />
 		<panel name="LCDPiconStatusIcons" />
 		<panel name="LCDRecordIcon" />
@@ -81,7 +79,6 @@
 		<panel name="LCDPiconInfoBarProgress" />
 		<panel name="LCDPiconInfoBarRemainingTime" />
 		<panel name="LCDPiconInfoBarStartEndTime" />
-		<panel name="LCDPiconWeather" />
 		<panel name="LCDPicon" />
 		<panel name="LCDPiconStatusIcons" />
 		<panel name="LCDRecordIcon" />

@@ -13,7 +13,10 @@ from Tools.Transponder import getChannelNumber, channel2frequency
 from Tools.BoundFunction import boundFunction
 
 try:  # for reading the current transport stream (SatfinderExtra)
-	from Plugins.SystemPlugins.AutoBouquetsMaker.scanner import dvbreader
+	try:
+		import dvbreader  # shared reader in /usr/lib/enigma2/python
+	except ImportError:
+		from Plugins.SystemPlugins.AutoBouquetsMaker.scanner import dvbreader
 	dvbreader_available = True
 except ImportError:
 	print("[Satfinder] import dvbreader not available")

@@ -111,6 +111,21 @@ class EPGListGrid(EPGListBase):
 		self.serviceNumberWidth = 0
 		self.eventTextSidesMargin = 0
 
+		# Optional looks of the native renderer (see eListboxEpgGridContent), all off unless the skin sets them.
+		self.entryCornerRadius = 0
+		self.entryGap = 0
+		self.entryProgressHeight = 0
+		self.timeFontName = None  # a skin with a time font gets the start time under each title
+		self.timeFontSize = 0
+		self.foreColorTime = 0xc0c0c0
+		self.foreColorTimeSelected = 0xffffff
+		self.progressColor = 0xffffff
+		self.progressColorSelected = 0xffffff
+		self.progressBackColor = 0x80ffffff
+		self.progressBackColorSelected = 0x80ffffff
+		self.foreColorPast = None
+		self.backColorPast = None
+
 		self._pushStaticPixmaps()
 		self.loadConfig()
 
@@ -148,6 +163,13 @@ class EPGListGrid(EPGListBase):
 	def updateExtensions(self):
 		self.l.setExtensionFunc(self.buildExtensionEntry if EPGListGrid.buildEntryExtensionFunctions else None)
 
+	def getEventTimeFormat(self):
+		if self.timeFontName is None:
+			return ""
+		if config.usage.time.enabled.value:
+			return config.usage.time.short.value
+		return "%H:%M" if self.epgConfig.timeline24h.value else "%-I:%M"
+
 	def pushConfig(self):
 		# Everything the native renderer needs besides the rows. Cheap, so it is simply re-sent whenever
 		# anything it depends on may have changed.
@@ -171,7 +193,12 @@ class EPGListGrid(EPGListBase):
 			"serviceNameAlign": int(config.epgselection.grid.servicename_alignment.value),
 			"serviceNumberAlign": int(config.epgselection.grid.servicenumber_alignment.value),
 			"eventAlign": int(config.epgselection.grid.event_alignment.value),
-			"recIconPos": 0 if recIconHeight == "hide" else 1 if recIconHeight == "middle" else 2 if recIconHeight == "top" else 3
+			"recIconPos": 0 if recIconHeight == "hide" else 1 if recIconHeight == "middle" else 2 if recIconHeight == "top" else 3,
+			"cellRadius": self.entryCornerRadius,
+			"cellGap": self.entryGap,
+			"progressHeight": self.entryProgressHeight,
+			"timeFormat": self.getEventTimeFormat(),
+			"pastColors": self.foreColorPast is not None or self.backColorPast is not None
 		})
 
 	def pushColors(self):
@@ -184,7 +211,12 @@ class EPGListGrid(EPGListBase):
 			(E.colBorder, self.borderColor),
 			(E.colServiceFore, self.foreColorService), (E.colServiceBack, self.backColorService),
 			(E.colServiceForeNow, self.foreColorServiceNow), (E.colServiceBackNow, self.backColorServiceNow),
-			(E.colServiceBorder, self.borderColorService)
+			(E.colServiceBorder, self.borderColorService),
+			(E.colForePast, self.foreColor if self.foreColorPast is None else self.foreColorPast),
+			(E.colBackPast, self.backColor if self.backColorPast is None else self.backColorPast),
+			(E.colTimeFore, self.foreColorTime), (E.colTimeForeSel, self.foreColorTimeSelected),
+			(E.colProgress, self.progressColor), (E.colProgressSel, self.progressColorSelected),
+			(E.colProgressBack, self.progressBackColor), (E.colProgressBackSel, self.progressBackColorSelected)
 		):
 			self.l.setColor(idx, value & 0xffffffff)
 
@@ -200,6 +232,33 @@ class EPGListGrid(EPGListBase):
 					font = parseFont(value, screen.scale)
 					self.eventFontName = font.family
 					self.eventFontSize = font.pointSize
+				elif attrib == ("EntryTimeFontInfobar" if self.isInfobar else "EntryTimeFontGraphical"):
+					font = parseFont(value, screen.scale)
+					self.timeFontName = font.family
+					self.timeFontSize = font.pointSize
+
+				elif attrib == "EntryCornerRadius":
+					self.entryCornerRadius = parseScale(value)
+				elif attrib == "EntryGap":
+					self.entryGap = parseScale(value)
+				elif attrib == "EntryProgressHeight":
+					self.entryProgressHeight = parseScale(value)
+				elif attrib == "EntryTimeForegroundColor":
+					self.foreColorTime = parseColor(value).argb()
+				elif attrib == "EntryTimeForegroundColorSelected":
+					self.foreColorTimeSelected = parseColor(value).argb()
+				elif attrib == "EntryProgressColor":
+					self.progressColor = parseColor(value).argb()
+				elif attrib == "EntryProgressColorSelected":
+					self.progressColorSelected = parseColor(value).argb()
+				elif attrib == "EntryProgressBackgroundColor":
+					self.progressBackColor = parseColor(value).argb()
+				elif attrib == "EntryProgressBackgroundColorSelected":
+					self.progressBackColorSelected = parseColor(value).argb()
+				elif attrib == "EntryForegroundColorPast":
+					self.foreColorPast = parseColor(value).argb()
+				elif attrib == "EntryBackgroundColorPast":
+					self.backColorPast = parseColor(value).argb()
 
 				elif attrib == "ServiceForegroundColor":
 					self.foreColorService = parseColor(value).argb()
@@ -360,6 +419,8 @@ class EPGListGrid(EPGListBase):
 	def setFontsize(self):
 		self.l.setFont(0, gFont(self.serviceFontName, self.serviceFontSize + self.epgConfig.servfs.value))
 		self.l.setFont(1, gFont(self.eventFontName, self.eventFontSize + self.epgConfig.eventfs.value))
+		if self.timeFontName is not None:
+			self.l.setFont(eListboxEpgGridContent.fontEventTime, gFont(self.timeFontName, self.timeFontSize + self.epgConfig.eventfs.value))
 		# Cache service number width.
 		if self.showServiceNumber:
 			fontConf = self.epgConfig.servfs.value
@@ -692,6 +753,7 @@ class TimelineText(GUIComponent):
 		self.timelineFontSize = 20
 		self.datefmt = ""
 		self.fullBorder = True
+		self.flat = False  # skin attribute TimelineFlat="1": only the texts, no pictures, boxes or borders
 
 	GUI_WIDGET = eListbox
 
@@ -715,6 +777,8 @@ class TimelineText(GUIComponent):
 					self.itemHeight = parseScale(value)
 				elif attrib == "fullBorder":
 					self.fullBorder = value == "1"
+				elif attrib == "TimelineFlat":
+					self.flat = value == "1"
 				else:
 					attribs.append((attrib, value))
 			self.skinAttributes = attribs
@@ -724,7 +788,7 @@ class TimelineText(GUIComponent):
 		self.setFontsize()
 		# print("[EpgListGrid1] itemHeight %s" % (self.itemHeight))
 		self.l.setItemHeight(self.itemHeight)
-		if self.graphic:
+		if self.graphic and not self.flat:
 			self.timelineDate = LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, "epg/TimeLineDate.png"))
 			self.timelineTime = LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, "epg/TimeLineTime.png"))
 		return rc
@@ -780,7 +844,7 @@ class TimelineText(GUIComponent):
 				datestr = strftime(dateFormat, begTime)
 
 			foreColor = self.foreColor
-			backColor = self.backColor
+			backColor = None if self.flat else self.backColor
 			bgpng = self.timelineDate
 			if bgpng is not None and self.graphic:
 				backColor = None
@@ -791,7 +855,7 @@ class TimelineText(GUIComponent):
 					png=bgpng,
 					flags=BT_SCALE))
 			else:
-				if self.fullBorder:
+				if self.fullBorder and not self.flat:
 					res.append(MultiContentEntryText(
 						pos=(0, 0),
 						size=(serviceRect.width(), self.listHeight),
@@ -807,7 +871,7 @@ class TimelineText(GUIComponent):
 				color=foreColor,
 				backcolor=backColor))
 
-			if not self.fullBorder:
+			if not self.fullBorder and not self.flat:
 				res.append(MultiContentEntryText(
 					pos=(serviceRect.width() - self.borderWidth * 2, 0),
 					size=(self.borderWidth, self.listHeight + self.borderWidth * 2),
@@ -827,7 +891,7 @@ class TimelineText(GUIComponent):
 					png=bgpng,
 					flags=BT_SCALE))
 			else:
-				if self.fullBorder:
+				if self.fullBorder and not self.flat:
 					res.append(MultiContentEntryText(
 						pos=(serviceRect.width(), 0),
 						size=(eventRect.width(), self.listHeight),

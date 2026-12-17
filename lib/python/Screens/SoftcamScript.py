@@ -16,7 +16,6 @@ class SoftcamScript(Setup):
 	def __init__(self, session):
 		self.softcam = CamControl("softcam")
 		self.ecminfo = GetEcmInfo()
-		config.misc.softcams.value == ""
 		Setup.__init__(self, session=session, setup="softcamscriptsetup")
 		self["key_yellow"] = StaticText()
 		self["key_blue"] = StaticText()
@@ -73,7 +72,7 @@ class SoftcamScript(Setup):
 		if "oscam" in config.misc.softcams.value.lower() and fileExists('/usr/lib/enigma2/python/Screens/OScamInfo.py'):
 			from Screens.OScamInfo import OscamInfoMenu
 			self.session.open(OscamInfoMenu)
-		elif "cccam" in config.misc.softcams.lower() and fileExists('/usr/lib/enigma2/python/Screens/CCcamInfo.py'):
+		elif "cccam" in config.misc.softcams.value.lower() and fileExists('/usr/lib/enigma2/python/Screens/CCcamInfo.py'):
 			from Screens.CCcamInfo import CCcamInfoMain
 			self.session.open(CCcamInfoMain)
 
