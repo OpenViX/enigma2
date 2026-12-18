@@ -236,7 +236,7 @@ class VIXSoftcamManager(Screen):
 			self["activecam"].setText(self.currentactivecam)
 			print("[SoftcamManager] Active:%s ScriptCam=%s" % (self.currentactivecam, config.misc.softcams.value))
 			if config.misc.softcams.value != "None":
-				self["activecam"].setText("SoftcamScript running")
+				self["activecam"].setText(_("SoftcamScript running"))
 			self["activecam"].show()
 		else:
 			print("[SoftcamManager] RESULT FAILED: " + str(result))
