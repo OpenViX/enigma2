@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 11:54+0200\n"
-"PO-Revision-Date: 2026-12-17 18:14+0200\n"
+"POT-Creation-Date: 2026-12-18 09:31+0200\n"
+"PO-Revision-Date: 2026-12-18 10:13+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -3808,9 +3808,6 @@ msgstr "Comoros"
 msgid "Comparing against backup..."
 msgstr "Vertaillaan varmuuskopioon..."
 
-msgid "Compensates for descrambling keys (CW) that arrive too late by delaying playback. 'Automatic' starts at a tenth of a second and raises the delay when a key came too late, up to five seconds. A fixed value delays every channel switch by that much instead. Takes effect with the next channel switch."
-msgstr "Korjaa liian myöhään saapuvien salauksen purkuavainten (CW) vaikutusta viivästämällä toistoa. ”Automaattinen” -asetus alkaa kymmenesosasta sekunnista ja pidentää viivettä, kun avain saapuu liian myöhään, enintään viiteen sekuntiin asti. Kiinteä arvo viivästää sen sijaan jokaista kanavanvaihtoa kyseisellä ajalla. Asetus astuu voimaan seuraavan kanavanvaihdon yhteydessä."
-
 msgid "Complete"
 msgstr "Täysi"
 
@@ -4961,6 +4958,9 @@ msgstr "Viive striimin välitys -palvelun sulkemisessa ennen virittimen uudellee
 
 msgid "Delay:"
 msgstr "Viive:"
+
+msgid "Delays playback so that late descrambling keys (CWs) do not cause dropouts. 'Automatic' increases the delay when needed; a fixed value sets the starting point. Applies from the next channel change."
+msgstr "Viivästyttää toistoa, jotta myöhässä saapuvat purkuavaimet (CW:t) eivät aiheuta katkoja. ”Automaattinen”-asetus kasvattaa viivettä tarvittaessa; kiinteä arvo määrittää lähtötason. Tulee voimaan seuraavasta kanavanvaihdosta alkaen."
 
 msgid "Delete"
 msgstr "Poista"
@@ -15377,7 +15377,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 17.12.2026 ---\n"
+"--- 18.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
