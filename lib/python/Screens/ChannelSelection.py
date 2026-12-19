@@ -360,7 +360,7 @@ class ChannelContextMenu(Screen):
 						if not self.inBouquet or (bouquets and len(bouquets) > 1):
 							addAlways(_("Add the currently selected service to a bouquet"), self.addServiceToBouquetSelected, "4")
 							self.addFunction = self.addServiceToBouquetSelected
-						if not self.inBouquet:
+						if not self.inBouquet and not current_sel_path:  # an IPTV service is not in the database, so it can only be removed from its bouquets
 							add(_("Remove entry"), self.removeEntry, 0, "7")
 							self.removeFunction = self.removeSatelliteService
 					else:

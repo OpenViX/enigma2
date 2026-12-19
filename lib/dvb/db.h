@@ -140,6 +140,9 @@ class eDVBDB: public iDVBChannelList
 #endif
 private:
 	void loadServiceListV5(FILE * f);
+#ifndef SWIG
+	void getIPTVServices(std::map<eServiceReferenceDVB, ePtr<eDVBService> > &services, eBouquet &bouquet, std::set<std::string> &visited);
+#endif
 	std::map<eServiceReferenceDVB, LCNData> m_lcnmap;
 public:
 	std::vector<eIPTVDBItem> iptv_services;
@@ -184,6 +187,7 @@ public:
 	RESULT startQuery(ePtr<iDVBChannelListQuery> &query, eDVBChannelQuery *q, const eServiceReference &source);
 
 	RESULT getBouquet(const eServiceReference &ref, eBouquet* &bouquet);
+	void getIPTVServices(std::map<eServiceReferenceDVB, ePtr<eDVBService> > &services);
 //////
 	void loadBouquet(const char *path);
 	void searchAllReferences(std::vector<eServiceReference> &result, int tsid, int onid, int sid);
@@ -226,6 +230,8 @@ public:
 class eDVBDBQuery: public eDVBDBQueryBase
 {
 	std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator m_cursor;
+	std::map<eServiceReferenceDVB, ePtr<eDVBService> > m_iptv_services;
+	std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator m_iptv_cursor;
 public:
 	eDVBDBQuery(eDVBDB *db, const eServiceReference &source, eDVBChannelQuery *query);
 	RESULT getNextResult(eServiceReferenceDVB &ref);

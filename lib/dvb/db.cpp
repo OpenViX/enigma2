@@ -3074,10 +3074,74 @@ int eDVBDBQueryBase::compareLessEqual(const eServiceReferenceDVB &a, const eServ
 	return 0;
 }
 
+/* The IPTV services are only in the bouquets, so they are found there, in the order of the bouquet lists. Each one once: when it is
+ * in more than one bouquet the first one counts. Its provider is the one after the "•" in its name, or else the name of its bouquet.
+ * Hidden bouquets and alternatives are left out. */
+void eDVBDB::getIPTVServices(std::map<eServiceReferenceDVB, ePtr<eDVBService> > &services)
+{
+	std::set<std::string> visited;
+	static const char *const roots[] = { "bouquets.tv", "bouquets.radio" };
+	for (const char *root : roots)
+	{
+		std::map<std::string, eBouquet>::iterator it = m_bouquets.find(root);
+		if (it != m_bouquets.end())
+			getIPTVServices(services, it->second, visited);
+	}
+}
+
+void eDVBDB::getIPTVServices(std::map<eServiceReferenceDVB, ePtr<eDVBService> > &services, eBouquet &bouquet, std::set<std::string> &visited)
+{
+	if (!visited.insert(bouquet.m_filename).second)
+		return;
+	for (eBouquet::list::iterator it(bouquet.m_services.begin()); it != bouquet.m_services.end(); ++it)
+	{
+		const eServiceReferenceDVB &ref = (const eServiceReferenceDVB&)*it;
+		if (ref.flags & (eServiceReference::isMarker | eServiceReference::isGroup | eServiceReference::isInvisible))
+			continue;
+		if (ref.flags & eServiceReference::canDescent)
+		{
+			eBouquet *subBouquet;
+			if (!getBouquet(ref, subBouquet))
+				getIPTVServices(services, *subBouquet, visited);
+			continue;
+		}
+		if (ref.path.find("://") == std::string::npos || ref.name.empty() || services.find(ref) != services.end())
+			continue;
+		ePtr<eDVBService> service = new eDVBService;
+		service->m_service_name = ref.name;
+		service->m_provider_name = ref.prov.empty() ? bouquet.m_bouquet_name : ref.prov;
+		service->genSortName();
+		services[ref] = service;
+	}
+}
+
+/* a query for a satellite, a transponder, a flag or a bouquet can only be for the services in the database */
+static bool isDVBOnlyQuery(const eDVBChannelQuery *query)
+{
+	if (!query)
+		return false;
+	switch (query->m_type)
+	{
+	case eDVBChannelQuery::tBouquet:
+	case eDVBChannelQuery::tSatellitePosition:
+	case eDVBChannelQuery::tChannelID:
+	case eDVBChannelQuery::tFlags:
+		return true;
+	case eDVBChannelQuery::tAND:
+	case eDVBChannelQuery::tOR:
+		return isDVBOnlyQuery(query->m_p1) || isDVBOnlyQuery(query->m_p2);
+	default:
+		return false;
+	}
+}
+
 eDVBDBQuery::eDVBDBQuery(eDVBDB *db, const eServiceReference &source, eDVBChannelQuery *query)
 	:eDVBDBQueryBase(db, source, query)
 {
 	m_cursor = m_db->m_services.begin();
+	if (!isDVBOnlyQuery(query))
+		m_db->getIPTVServices(m_iptv_services);
+	m_iptv_cursor = m_iptv_services.begin();
 }
 
 RESULT eDVBDBQuery::getNextResult(eServiceReferenceDVB &ref)
@@ -3098,6 +3162,18 @@ RESULT eDVBDBQuery::getNextResult(eServiceReferenceDVB &ref)
 			if (res)
 				return 0;
 		}
+	}
+
+	while (m_iptv_cursor != m_iptv_services.end())
+	{
+		ref = m_iptv_cursor->first;
+
+		int res = (!m_query) || m_iptv_cursor->second->checkFilter(ref, *m_query);
+
+		++m_iptv_cursor;
+
+		if (res)
+			return 0;
 	}
 
 	ref.type = eServiceReference::idInvalid;
@@ -3219,8 +3295,11 @@ eDVBDBProvidersQuery::eDVBDBProvidersQuery(eDVBDB *db, const eServiceReference &
 	:eDVBDBListQuery(db, source, query)
 {
 	std::set<std::string> found;
-	for (std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator it(m_db->m_services.begin());
-		it != m_db->m_services.end(); ++it)
+	std::map<eServiceReferenceDVB, ePtr<eDVBService> > services(m_db->m_services);
+	if (!isDVBOnlyQuery(query))
+		m_db->getIPTVServices(services);
+	for (std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator it(services.begin());
+		it != services.end(); ++it)
 	{
 		int res = !it->second->isHidden() && it->second->checkFilter(it->first, *query);
 		if (res)
