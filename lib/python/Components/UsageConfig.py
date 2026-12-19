@@ -1285,20 +1285,31 @@ def InitUsageConfig():
 		if os.path.exists("/sys/module/dmxcsa/parameters/prebuffer"):
 			fileWriteLine("/sys/module/dmxcsa/parameters/prebuffer", str(configElement.value))
 
-	config.misc.softcsa = ConfigSubsection()
-	config.misc.softcsa.enabled = ConfigYesNo(default=True)
-	config.misc.softcsa.playbackDelay = ConfigSelection(
+	# "config.softcsa" is the name used by the dmxcsa monitor plugin, so we must use this name otherwise
+	# the settings from the plugin will override those set in enigma, due to load order on boot.
+	config.softcsa = ConfigSubsection()
+	config.softcsa.enabled = ConfigYesNo(default=True)
+	config.softcsa.playbackDelay = ConfigSelection(
 		default=-1,
 		choices=[(0, _("Disabled")), (-1, _("Automatic"))] + [(x, _("%d ms") % x) for x in list(range(250, 2001, 250)) + list(range(2500, 6001, 500))]
 	)
-	config.misc.softcsa.bufferTime = ConfigSelection(
+	config.softcsa.bufferTime = ConfigSelection(
 		default=0,
 		choices=[(0, _("Disabled"))] + [(x, _("%d ms") % x) for x in range(100, 2001, 100)]
 	)
-	config.misc.softcsa.notifications = ConfigYesNo(default=True)
-	config.misc.softcsa.enabled.addNotifier(setSoftCSAEnabled)
-	config.misc.softcsa.playbackDelay.addNotifier(setSoftCSAPlaybackDelay)
-	config.misc.softcsa.bufferTime.addNotifier(setSoftCSABufferTime)
+	config.softcsa.notifications = ConfigYesNo(default=True)
+
+	# previously label was "config.misc.softcsa": take over what was saved there, and drop it from the settings file
+	for (name, value) in config.misc.content.stored_values.pop("softcsa", {}).items():
+		if (item := config.softcsa.content.items.get(name)) is not None:
+			print("[UsageConfig] upgrading misc.softcsa.%s, value %s" % (name, value))
+			item.saved_value = value
+			item.load()
+			item.save()
+
+	config.softcsa.enabled.addNotifier(setSoftCSAEnabled)
+	config.softcsa.playbackDelay.addNotifier(setSoftCSAPlaybackDelay)
+	config.softcsa.bufferTime.addNotifier(setSoftCSABufferTime)
 
 	config.misc.softcam_streamrelay_url = ConfigIP(default=[127, 0, 0, 1], auto_jump=True)
 	config.misc.softcam_streamrelay_port = ConfigInteger(default=17999, limits=(1, 65535))
