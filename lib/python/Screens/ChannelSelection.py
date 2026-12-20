@@ -942,7 +942,7 @@ class ChannelSelectionEPG(InfoBarButtonSetup, HelpableScreen):
 			elif timer.eit == eventidnext and ':'.join(timer.service_ref.ref.toString().split(':')[:11]) == refstr:
 				menu2 = _("Change next timer")
 		menu = [(menu1, 'CALLFUNC', self.ChoiceBoxCB, self.doRecordCurrentTimer), (menu2, 'CALLFUNC', self.ChoiceBoxCB, self.doRecordNextTimer)]
-		self.ChoiceBoxDialog = self.session.instantiateDialog(ChoiceBox, list=menu, keys=['red', 'green'], skin_name="RecordTimerQuestion")
+		self.ChoiceBoxDialog = self.session.instantiateDialog(ChoiceBox, title=_("Add a record timer"), list=menu, keys=['red', 'green'], skin_name="RecordTimerQuestion")
 		selx, sely = self.servicelist.getSelectionPosition()
 		self.ChoiceBoxDialog.instance.move(ePoint(selx - self.ChoiceBoxDialog.instance.size().width(), self.instance.position().y() + sely))
 		self.showChoiceBoxDialog()
