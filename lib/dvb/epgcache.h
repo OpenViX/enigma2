@@ -157,6 +157,7 @@ private:
 #endif
 
 	void thread();  // thread function
+	void saveCache();
 
 #ifdef ENABLE_PRIVATE_EPG
 	void privateSectionRead(const uniqueEPGKey &, const uint8_t *);
