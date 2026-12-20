@@ -275,7 +275,7 @@ class Screen(dict):
 		else:
 			for attribute in self.skinAttributes:
 				if attribute[0] == "title":
-					self.setTitle(_(attribute[1]))
+					self.setTitle(_(attribute[1]) if attribute[1] else "")
 		self.skinAttributes.sort(key=lambda a: {"position": 1}.get(a[0], 0))  # We need to make sure that certain attributes come last.
 		applyAllAttributes(self.instance, self.desktop, self.skinAttributes, self.scale)
 		self.createGUIScreen(self.instance, self.desktop)
