@@ -215,6 +215,7 @@ class TimerSanityCheck:
 					newTimerTunerType = tunerType
 				overlaplist.append((fakeRecResult, timer, tunerType))
 				fakeRecList.append((timer, fakeRecService))
+				fakeRecService = feinfo = None  # a simulated recording frees its tuner only when it is deleted, so keep it only in fakeRecList
 				if fakeRecResult and ConflictTimer is None:  # just take care of the first conflict
 					ConflictTimer = timer
 					ConflictTunerType = tunerType
@@ -223,6 +224,7 @@ class TimerSanityCheck:
 					if fakeRec[1]:
 						NavigationInstance.instance.stopRecordService(fakeRec[1])
 						fakeRecList.remove(fakeRec)
+				fakeRec = None  # and don't keep the recording that was just stopped
 				overlaplist = [entry for entry in overlaplist if entry[1] != timer]
 			else:
 				print("[TimerSanityCheck] bug: unknown flag!")
