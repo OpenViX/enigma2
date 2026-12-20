@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 16:43+0000\n"
+"POT-Creation-Date: 2026-12-20 21:49+0000\n"
 "PO-Revision-Date: 2026-02-07 11:44+0200\n"
 "Last-Translator: xcentaurix\n"
 "Language-Team: AndyBlacburn, j-ot, Trial, xcentaurix\n"
@@ -1504,9 +1504,6 @@ msgstr ""
 msgid "A full image backup can be created at any time."
 msgstr "Ein Komplettbackup kann jederzeit erstellt werden."
 
-msgid "A full reboot is needed for this change. Reboot now?"
-msgstr "Für diese Änderung ist ein vollständiger Neustart nötig. Jetzt neu starten?"
-
 msgid "A highlight on the remote control image shows which button the help refers to. If more than one button performs the indicated function, more than one highlight will be shown. Text below the list indicates whether the function is for a long press of the button(s)."
 msgstr "Die betreffenden Tasten sind im Fernbedienungsbild hervorgehoben. Bei mehreren Tasten werden alle markiert. Der Text unter der Liste zeigt an, ob kurzer oder langer Tastendruck gemeint ist."
 
@@ -1904,9 +1901,6 @@ msgstr "Nach Stromausfall"
 
 msgid "Agenten"
 msgstr ""
-
-msgid "Aggressive"
-msgstr "Aggressiv"
 
 msgid "Aland Islands"
 msgstr "Aland Islands"
@@ -2930,12 +2924,12 @@ msgstr "Broadcom Standard"
 msgid "Brunei Darussalam"
 msgstr "Brunei Darussalam"
 
-msgid "Buffer descrambled data before starting playback. Fixes audio dropouts with passthrough AC3 by ensuring enough data is available when the decoder starts. Higher values are more stable but increase channel switch time. *Restart E2 for changes to take effect."
-msgstr "Puffert entschlüsselte Daten vor Beginn der Wiedergabe. Behebt Tonaussetzer bei AC3-Passthrough, indem sichergestellt wird, dass beim Start des Dekoders genügend Daten verfügbar sind. Höhere Werte sind stabiler, erhöhen aber die Umschaltzeit zwischen Sendern. Starte Enigma2 neu, um die Änderung zu aktivieren."
-
 #, python-format
 msgid "Buffering %d%%"
 msgstr "Pufferung %d%%"
+
+msgid "Buffers the descrambled stream before the decoder starts. Fixes audio dropouts with passthrough (AC3) audio. Higher values are more stable but make channel switching slower."
+msgstr "Puffert den entschlüsselten Datenstrom, bevor der Dekoder startet. Behebt Tonaussetzer bei Passthrough-Audio (AC3). Höhere Werte sind stabiler, machen das Umschalten der Sender aber langsamer."
 
 msgid "Buffers:"
 msgstr "Puffer:"
@@ -3095,8 +3089,8 @@ msgstr ""
 msgid "CVBS"
 msgstr "CVBS"
 
-msgid "CW Delay Compensation *"
-msgstr "CW-Verzögerungsausgleich *"
+msgid "CW delay compensation"
+msgstr "CW-Verzögerungsausgleich"
 
 msgid "CaID: "
 msgstr "CaID: "
@@ -3813,9 +3807,6 @@ msgstr "Comoros"
 
 msgid "Comparing against backup..."
 msgstr "Vergleiche mit Backup..."
-
-msgid "Compensates for descrambling keys (CW) that arrive too late by delaying playback. 'Automatic' starts at a tenth of a second and raises the delay when a key came too late, up to five seconds. A fixed value delays every channel switch by that much instead. *Restart E2 for changes to take effect."
-msgstr "Gleicht Entschlüsselungs-Keys (CW) aus, die zu spät eintreffen, indem die Wiedergabe verzögert wird. 'Automatisch' beginnt bei einer Zehntelsekunde und erhöht die Verzögerung, wenn ein Key zu spät kam, bis maximal fünf Sekunden. Ein fester Wert verzögert stattdessen jeden Senderwechsel um diese Zeit. Starte Enigma2 neu, um die Änderung zu aktivieren."
 
 msgid "Complete"
 msgstr "Komplett"
@@ -4858,14 +4849,8 @@ msgstr "Debug in Datei"
 msgid "Debug+ Logs"
 msgstr "Debug+ Logs"
 
-msgid "Decoder Release Strategy *"
-msgstr "Dekoder-Freigabe-Strategie *"
-
-msgid "Decoder Start Delay *"
-msgstr "Dekoder-Startverzögerung *"
-
-msgid "Decoder Start Timeout *"
-msgstr "Dekoder-Start-Timeout *"
+msgid "Decoder start delay"
+msgstr "Dekoder-Startverzögerung"
 
 msgid "Decrement end time"
 msgstr "Verringere End-Zeit"
@@ -4977,6 +4962,9 @@ msgstr "Verzögerung beim Schließen eines Stream-Relay vor Tuner-Neuzuordnung. 
 msgid "Delay:"
 msgstr "Verzögerung:"
 
+msgid "Delays playback so that late descrambling keys (CWs) do not cause dropouts. 'Automatic' increases the delay when needed; a fixed value sets the starting point. Applies from the next channel change."
+msgstr "Verzögert die Wiedergabe, damit zu spät eintreffende Entschlüsselungs-Keys (CWs) keine Aussetzer verursachen. 'Automatisch' erhöht die Verzögerung bei Bedarf; ein fester Wert legt den Startwert fest. Gilt ab dem nächsten Senderwechsel."
+
 msgid "Delete"
 msgstr "Löschen"
 
@@ -5079,9 +5067,6 @@ msgstr "HTTP Streams bei Empfang entschlüsseln"
 
 msgid "Descramble sending http streams"
 msgstr "HTTP Streams entschlüsselt senden"
-
-msgid "Descrambling of CSA-ALT services by the dmxcsa kernel module. Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. Enabling DmxCSA needs a full reboot; disabling it needs a restart of E2."
-msgstr "Entschlüsselung von CSA-ALT-Diensten durch das Kernelmodul dmxcsa. Nur eines von SoftCSA und DmxCSA kann aktiviert sein: Wird eines aktiviert, wird das andere deaktiviert. Das Aktivieren von DmxCSA erfordert einen vollständigen Neustart, das Deaktivieren einen Neustart von Enigma2."
 
 msgid "Description"
 msgstr "Beschreibung"
@@ -5844,8 +5829,8 @@ msgstr "Aktiviere Autostart"
 msgid "Enable Bluetooth Audio"
 msgstr "Aktiviere BlueTooth Audio"
 
-msgid "Enable DmxCSA *"
-msgstr "DmxCSA aktivieren *"
+msgid "Enable DmxCSA"
+msgstr "DmxCSA aktivieren"
 
 msgid "Enable EIT EPG"
 msgstr "EIT EPG aktivieren"
@@ -5873,9 +5858,6 @@ msgstr "OpenTV-EPG herunter laden aktivieren"
 
 msgid "Enable SWAP at startup"
 msgstr "SWAP-Autostart"
-
-msgid "Enable SoftCSA *"
-msgstr "Aktiviere SoftCSA *"
 
 msgid "Enable ViaSat EPG"
 msgstr "ViaSat-EPG aktivieren"
@@ -7641,9 +7623,6 @@ msgstr "Wie viele Minuten aufnehmen?"
 msgid "How to display the date format for date items in the About screen."
 msgstr "Wie soll das Datum im About Screen dargestellt werden."
 
-msgid "How to release the hardware decoder when switching to software descrambling. 'Quick' releases immediately (faster zapping). 'Normal' performs clean shutdown first (more stable on some boxes). 'Aggressive' resets the HW-descrambler slots and also bypasses the in-process CSA-ALT cache. *Restart E2 for changes to take effect."
-msgstr "Wähle, wie der Hardware-Dekoder freigegeben werden soll, wenn zu Software-Entschlüsselung gewechselt wird. 'Quick' gibt sofort frei (schnelleres Umschalten). 'Normal' beendet den Dekoder regulär (stabiler auf manchen Boxen). 'Aggressiv' setzt die HW-Entschlüsselungs-Slots zurück und umgeht zusätzlich den prozessinternen CSA-ALT-Cache. Starte Enigma2 neu, um die Änderung zu aktivieren."
-
 msgid "Http(s) stream start delay"
 msgstr "HTTP(S) Verzögerung beim Start eines Streams"
 
@@ -9058,9 +9037,6 @@ msgstr "Maximale Anzahl von Backups, die gespeichert bleiben sollen. Ältere wer
 msgid "Maximum number of days"
 msgstr "Maximalanzahl von Tagen"
 
-msgid "Maximum time to wait for the first descrambling key (CW) before starting the decoder. 'Disabled' starts the decoder immediately without waiting. Useful for boxes where waiting causes unnecessary delay. *Restart E2 for changes to take effect."
-msgstr "Maximale Wartezeit auf den ersten Entschlüsselungs-Key (CW), bevor der Dekoder gestartet wird. 'Deaktiviert' startet den Dekoder sofort, ohne zu warten. Nützlich für Boxen, bei denen das Warten eine unnötige Verzögerung verursacht. Starte Enigma2 neu, um die Änderung zu aktivieren."
-
 msgid "Maximum total space used (MB)"
 msgstr "Maximaler Speicherbedarf (MB)"
 
@@ -9522,6 +9498,12 @@ msgstr "Multi-Boot"
 
 msgid "Multiboot ERROR! - no STARTUP in boot partition."
 msgstr "Multi-Boot Fehler - Kein STARTUP in Boot-Partition."
+
+msgid "Multiboot ERROR! - unable to mount the boot partition, no USB slots have been added."
+msgstr "Multi-Boot Fehler - Die Boot-Partition konnte nicht eingehängt werden, es wurden keine USB-Slots hinzugefügt."
+
+msgid "Multiboot ERROR! - unable to mount the boot partition, the slot has not been changed."
+msgstr "Multi-Boot Fehler - Die Boot-Partition konnte nicht eingehängt werden, der Slot wurde nicht geändert."
 
 msgid "Multiboot only able to restore this backup to mmc slot1"
 msgstr "Multi-Boot kann dieses Backup nur auf MMC Slot 1 wiederherstellen"
@@ -13238,9 +13220,6 @@ msgstr "Wähle horizontale Auflösung:"
 msgid "Select how quickly the dish should move between satellites."
 msgstr "Konfiguriere die Rotorgeschwindigkeit für die Bewegung zwischen den Satelliten."
 
-msgid "Select how the descrambled data stream is processed. 'Automatic' uses asynchronous writes (lower CPU usage) with automatic fallback to synchronous if kernel AIO is not supported. 'Synchronous' forces blocking writes (stable, most compatible). *Restart E2 for changes to take effect."
-msgstr "Wie soll der entschlüsselte Datenstrom verarbeitet werden? 'Automatisch' verwendet asynchrones Schreiben (geringere CPU-Last) mit automatischem Rückfall auf synchrones Schreiben, falls Kernel-AIO nicht unterstützt wird. 'Synchron' erzwingt blockierendes Schreiben (stabil, höchste Kompatibilität). *Enigma2 muss neu gestartet werden, damit die Änderungen wirksam werden."
-
 msgid "Select how the satellite dish is set up. i.e. fixed dish, single LNB, DiSEqC switch, positioner, etc."
 msgstr "Wie ist die Satellitenschüssel angebracht, z.B. fester Anbau, ein LNB, DiSEqC Switch, Rotor usw.?"
 
@@ -14575,8 +14554,8 @@ msgstr ""
 msgid "Society & Culture"
 msgstr ""
 
-msgid "SoftCSA / DmxCSA Settings"
-msgstr "SoftCSA-/DmxCSA-Einstellungen"
+msgid "SoftCSA Settings"
+msgstr "SoftCSA-Einstellungen"
 
 msgid "Softcam Actions"
 msgstr "Softcam-Aktionen"
@@ -14611,18 +14590,18 @@ msgstr "Softcam Überprüfung"
 msgid "SoftcamScript enable/disable cam restart"
 msgstr "Softcam-Skript Neustart"
 
+msgid "SoftcamScript running"
+msgstr "Softcam-Skript läuft"
+
 msgid "SoftcamScript select camscript"
 msgstr "Wähle Softcam-Skript"
 
+#, python-format
+msgid "Software Descrambling:\t%s\n"
+msgstr "Software-Entschlüsselung:\t%s\n"
+
 msgid "Software Update"
 msgstr "Software-Update"
-
-msgid "Software descrambling of CSA-ALT services by enigma2 (libdvbcsa). Only one of SoftCSA and DmxCSA can be enabled: enabling one disables the other. *Restart E2 for changes to take effect."
-msgstr "Software-Entschlüsselung von CSA-ALT-Diensten durch Enigma2 (libdvbcsa). Nur eines von SoftCSA und DmxCSA kann aktiviert sein: Wird eines aktiviert, wird das andere deaktiviert. Starte Enigma2 neu, um die Änderung zu aktivieren."
-
-#, python-format
-msgid "Software descrambling:\t%s\n"
-msgstr "Software-Entschlüsselung:\t%s\n"
 
 msgid "Software update"
 msgstr "Software-Update"
@@ -15302,9 +15281,6 @@ msgstr "Symbolrate & FEC"
 msgid "Symbol rate:"
 msgstr "Symbolrate:"
 
-msgid "Sync Mode *"
-msgstr "Sync-Modus *"
-
 msgid "Sync failure moving back to origin !"
 msgstr "Sync-Fehler, gehe zurück zum Anfangspunkt."
 
@@ -15313,9 +15289,6 @@ msgstr "Synchronisiere Zeit mit"
 
 msgid "Synchronize system time using transponder or internet."
 msgstr "Synchronisiere Systemzeit mit Transponder oder Internet."
-
-msgid "Synchronous"
-msgstr "Synchron"
 
 msgid "Syrian Arab Republic"
 msgstr "Syrian Arab Republic"
@@ -16583,6 +16556,10 @@ msgstr "Es kann nicht vom Backup-Gerät gelesen werden. Bitte prüfe, ob es zug�
 msgid "Unable to read swap information"
 msgstr "SWAP-Information konnte nicht gelesen werden."
 
+#, python-format
+msgid "Unable to read the UUID of the USB device /dev/%s, no USB slots have been added."
+msgstr "Die UUID des USB-Geräts /dev/%s konnte nicht gelesen werden, es wurden keine USB-Slots hinzugefügt."
+
 msgid "Uncover dashed flickering line for this service"
 msgstr "Zeige flackernde weiße Linie am oberen Bildrand"
 
@@ -16876,6 +16853,9 @@ msgstr "Verwende Interface"
 
 msgid "Use official channel numbering"
 msgstr "Verwende offizielle Sendernummern"
+
+msgid "Use one connection for IPTV playback and recording"
+msgstr "Verwende eine Verbindung für IPTV-Wiedergabe und -Aufnahme"
 
 msgid "Use original DVB subtitle position"
 msgstr "Verwende originale Position der DVB Untertitel"
@@ -17618,6 +17598,9 @@ msgstr "Sollen Mülleimer im Netzwerk überprüft werden, ob sie aufgeräumt wer
 msgid "When enabled, number markers will be hidden."
 msgstr "Sollen Nummer-Markierungen versteckt werden?"
 
+msgid "When enabled, playback and recording of the same IPTV stream share one connection to the provider. Use this when your provider allows only one connection at a time. On 4097 channels, playback restarts briefly when a recording of the channel you are watching starts or ends."
+msgstr "Sollen Wiedergabe und Aufnahme desselben IPTV-Streams eine gemeinsame Verbindung zum Anbieter nutzen? Verwende dies, wenn dein Anbieter nur eine Verbindung gleichzeitig erlaubt. Bei 4097-Sendern startet die Wiedergabe kurz neu, wenn eine Aufnahme des gerade gesehenen Senders beginnt oder endet."
+
 msgid "When enabled, pressing '0' will zap you to the first channel in your first bouquet and delete your zap-history."
 msgstr "Soll man mit '0' zum ersten Sender der ersten Favoritenliste können? Der Senderverlauf wird dann gelöscht."
 
@@ -17671,6 +17654,9 @@ msgstr "Soll diese Einstellung mehr Gewicht haben als 'bevorzugter Tuner'?"
 
 msgid "When enabled, timeshift starts automatically in background after the specified time."
 msgstr "Soll Timeshift automatisch zur angegebenen Zeit starten?"
+
+msgid "When enabled, turn on the software descrambling of CSA-ALT services. Takes effect with the next channel switch."
+msgstr "Soll die Software-Entschlüsselung von CSA-ALT-Diensten aktiviert werden? Gilt ab dem nächsten Senderwechsel."
 
 msgid "When enabled, use DHCP for the IP configuration."
 msgstr "Soll der E2-Receiver DHCP zur Netzwerkkonfiguration nutzen?"
@@ -18896,9 +18882,6 @@ msgstr "Freizeit/Hobby (allgemein)"
 
 msgid "length"
 msgstr "Länge"
-
-msgid "libdvbcsa disabled"
-msgstr "libdvbcsa deaktiviert"
 
 msgid "limit ..., aborting !"
 msgstr "Grenzwert erreicht - breche ab..."
