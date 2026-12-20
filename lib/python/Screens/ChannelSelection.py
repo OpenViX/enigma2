@@ -135,6 +135,11 @@ def getStreamRelayRef(sref):
 	return sref
 
 
+def getTunedServiceReference(ref):
+	# a stream relay reference has a changed namespace: the channel that is tuned is the one it was made from
+	return eServiceReference(ref.getCompareSref()) if ref and ref.getStreamRelay() else ref
+
+
 class BouquetSelector(Screen):
 	def __init__(self, session, bouquets, selectedFunc, enableWrapAround=True):
 		Screen.__init__(self, session)
@@ -2267,10 +2272,12 @@ class ChannelSelection(ChannelSelectionEdit, ChannelSelectionBase, ChannelSelect
 		self.recallBouquetMode()
 
 	def __evServiceStart(self):
+		# the tuner of the service that is playing counts as free: zapping away frees it. So this must be the channel that is
+		# tuned, not an alternatives group or a stream relay reference
 		if self.dopipzap and hasattr(self.session, 'pip'):
-			self.servicelist.setPlayableIgnoreService(self.session.pip.getCurrentService() or eServiceReference())
+			self.servicelist.setPlayableIgnoreService(getTunedServiceReference(self.session.pip.getCurrentServiceReference()) or eServiceReference())
 		else:
-			self.servicelist.setPlayableIgnoreService(self.session.nav.getCurrentServiceReferenceOriginal() or eServiceReference())
+			self.servicelist.setPlayableIgnoreService(getTunedServiceReference(self.session.nav.getCurrentlyPlayingServiceReference()) or eServiceReference())
 
 	def __evServiceEnd(self):
 		self.servicelist.setPlayableIgnoreService(eServiceReference())
