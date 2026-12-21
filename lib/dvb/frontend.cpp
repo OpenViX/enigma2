@@ -653,6 +653,10 @@ int eDVBFrontend::openFrontend()
 					fe_delivery_system_t delsys = (fe_delivery_system_t)p[0].u.buffer.data[p[0].u.buffer.len - 1];
 					m_delsys[delsys] = true;
 				}
+				std::string delsys_list;
+				for (const auto &delsys : m_delsys)
+					delsys_list += " " + std::to_string(delsys.first);
+				eDebug("[eDVBFrontend%d] %s: delivery systems%s", m_dvbid, m_description, delsys_list.c_str());
 			}
 			else
 #else
@@ -2222,6 +2226,9 @@ void eDVBFrontend::setFrontend(bool recvEvents)
 				case eDVBFrontendParametersSatellite::System_DVB_S2: system = SYS_DVBS2; break;
 			}
 			p[cmdseq.num].cmd = DTV_DELIVERY_SYSTEM, p[cmdseq.num].u.data = system, cmdseq.num++;
+			if (system == SYS_DVBS2 && (parm.modulation == eDVBFrontendParametersSatellite::Modulation_16APSK || parm.modulation == eDVBFrontendParametersSatellite::Modulation_32APSK))
+				eDebug("[eDVBFrontend%d] %s: APSK, delivery system 21 %s, delivery system %d", m_dvbid, m_description,
+					supportsDeliverySystem(static_cast<fe_delivery_system_t>(21), false) ? "listed" : "not listed", system);
 
 			p[cmdseq.num].cmd = DTV_INVERSION;
 			switch (parm.inversion)
