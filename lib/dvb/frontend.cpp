@@ -657,6 +657,21 @@ int eDVBFrontend::openFrontend()
 				for (const auto &delsys : m_delsys)
 					delsys_list += " " + std::to_string(delsys.first);
 				eDebug("[eDVBFrontend%d] %s: delivery systems%s", m_dvbid, m_description, delsys_list.c_str());
+				if (m_delsys.contains(VUPLUS_SYS_DVBS2X))
+				{
+					// the frontend may still be on DVB-S2X from before a restart, and FE_GET_INFO cannot report that type, so
+					// the frequency range would be read with the wrong unit and no satellite could be tuned
+					struct dtv_property s[2] = {};
+					struct dtv_properties setseq = {};
+					s[0].cmd = DTV_CLEAR;
+					s[1].cmd = DTV_DELIVERY_SYSTEM, s[1].u.data = SYS_DVBS2;
+					setseq.num = 2;
+					setseq.props = s;
+					if (::ioctl(m_fd, FE_SET_PROPERTY, &setseq) < 0 || ::ioctl(m_fd, FE_GET_INFO, &fe_info) < 0)
+						eWarning("[eDVBFrontend%d] resetting the delivery system to DVB-S2 failed: %m", m_dvbid);
+					if (m_simulate_fe)
+						m_simulate_fe->fe_info = fe_info;
+				}
 			}
 			else
 #else
@@ -735,6 +750,8 @@ int eDVBFrontend::openFrontend()
 			{
 				eWarning("[eDVBFrontend] ioctl FE_GET_INFO on frontend %s failed: %m", m_filename.c_str());
 			}
+			else if (m_delsys.contains(VUPLUS_SYS_DVBS2X) && fe_info.type != FE_QPSK)
+				fe_info.type = FE_QPSK;  // the real frontend is on DVB-S2X, which FE_GET_INFO cannot report
 			/* eDebug("[eDVBFrontend] 2 Closing immediately with close cmd tmp_fd: %d", tmp_fd); */
 			::close(tmp_fd);
 		}
@@ -2225,10 +2242,14 @@ void eDVBFrontend::setFrontend(bool recvEvents)
 				case eDVBFrontendParametersSatellite::System_DVB_S: system = SYS_DVBS; break;
 				case eDVBFrontendParametersSatellite::System_DVB_S2: system = SYS_DVBS2; break;
 			}
-			p[cmdseq.num].cmd = DTV_DELIVERY_SYSTEM, p[cmdseq.num].u.data = system, cmdseq.num++;
-			if (system == SYS_DVBS2 && (parm.modulation == eDVBFrontendParametersSatellite::Modulation_16APSK || parm.modulation == eDVBFrontendParametersSatellite::Modulation_32APSK))
+			// The Vu+ BCM45308X needs S2X for APSK. Keep the DVB-S2 parameters below.
+			const bool apsk = system == SYS_DVBS2
+				&& (parm.modulation == eDVBFrontendParametersSatellite::Modulation_16APSK || parm.modulation == eDVBFrontendParametersSatellite::Modulation_32APSK);
+			const bool useS2X = apsk && strstr(m_description, "45308X") && supportsDeliverySystem(VUPLUS_SYS_DVBS2X, false);
+			p[cmdseq.num].cmd = DTV_DELIVERY_SYSTEM, p[cmdseq.num].u.data = useS2X ? VUPLUS_SYS_DVBS2X : system, cmdseq.num++;
+			if (apsk)
 				eDebug("[eDVBFrontend%d] %s: APSK, delivery system 21 %s, delivery system %d", m_dvbid, m_description,
-					supportsDeliverySystem(static_cast<fe_delivery_system_t>(21), false) ? "listed" : "not listed", system);
+					supportsDeliverySystem(VUPLUS_SYS_DVBS2X, false) ? "listed" : "not listed", useS2X ? VUPLUS_SYS_DVBS2X : system);
 
 			p[cmdseq.num].cmd = DTV_INVERSION;
 			switch (parm.inversion)
