@@ -10,6 +10,7 @@ AM_CPPFLAGS = \
 
 # initialize these, to be filled with targets in the included files
 noinst_LIBRARIES=
+pkglib_LTLIBRARIES=
 plugin_LTLIBRARIES=
 BUILT_SOURCES=
 CLEANFILES=

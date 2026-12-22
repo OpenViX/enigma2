@@ -7,6 +7,9 @@
 #include <lib/dvb/pvrparse.h>
 #include <gst/gst.h>
 #include <vector>
+#include <memory>
+#include <string>
+#include <lib/service/sharedstream.h>
 
 class eServiceMP3Record:
 	public iRecordableService,
@@ -25,10 +28,6 @@ public:
 	RESULT subServices(ePtr<iSubserviceList> &ptr);
 	RESULT getFilenameExtension(std::string &ext) { ext = ".ts"; return 0; };
 
-		/* playback of a url that is being recorded uses the recording's connection, see config.recording.iptv_single_connection */
-	static bool isRecording(const std::string &url);
-	static bool attachPlayer(const std::string &url, GstElement *appsrc);
-	static void detachPlayer(GstElement *appsrc);
 		/* waits for a stopped recording of this url to close its connection */
 	static void waitForStop(const std::string &url, unsigned int timeout_ms);
 
@@ -54,7 +53,9 @@ private:
 	int doPrepare();
 	void gstPoll(ePtr<GstMessageContainer> const &);
 	void sourceTimeout();
-	void restartRecordingFromEos();
+	void restartSource();
+	void scheduleRestart(unsigned int delay_ms);
+	void watchTick();
 	void disconnectAsyncSignalHandlers();
 	bool unshare(bool stopping);
 	void gstBusCall(GstMessage *msg);
@@ -64,6 +65,7 @@ private:
 	static void handlePadAdded(GstElement *element, GstPad *pad, gpointer user_data);
 	static gboolean handleAutoPlugCont(GstElement *bin, GstPad *pad, GstCaps *caps, gpointer user_data);
 	static GstPadProbeReturn handleRecordProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+	static GstPadProbeReturn handleEventProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
 
 	/* .ap/.sc generation. eServiceMP3Record's pipeline is a raw GStreamer
 	 * passthrough (uridecodebin -> filesink, see doPrepare()) with no PMT
@@ -84,7 +86,7 @@ private:
 	bool m_apsc_sync_checked;  /* true once the early "does this even look like TS" check has run */
 	bool m_apsc_disabled;   /* not MPEG-TS at all, PAT with no program, or PMT with no supported video stream */
 	off_t m_record_offset;  /* running byte offset of everything written to m_filename so far */
-	/* Pointer, not a plain member: restartRecordingFromEos() reuses this same
+	/* Pointer, not a plain member: a recording reuses this same
 	 * eServiceMP3Record for a new segment file, and eMPEGStreamParserTS's own
 	 * internal state (locked pid/streamtype, partial-packet buffer, PTS
 	 * tracking) needs a genuinely clean instance per recording, not just the
@@ -95,8 +97,19 @@ private:
 	 * synchronously detach it in stop(), see that method's comment. */
 	GstPad *m_record_probe_pad;
 	gulong m_record_probe_id;
-		/* appsrc elements of playback attached to this recording, see attachPlayer() */
-	std::vector<GstElement*> m_players;
+		/* config.recording.iptv_single_connection: this recording holds the connection and serves its stream to playback */
+	std::shared_ptr<eSharedStream> m_stream;
+
+		/* A lost connection, an error or a stalled stream restarts the source and goes on writing into the same file
+		 * (restartSource()). The queue and the file sink stay as they are; the end of stream the source sends on the
+		 * way is dropped (handleEventProbe()), so the file sink never ends. */
+	GstElement *m_rec_queue; /* between the source and the file sink, owned by the pipeline */
+	gulong m_eos_probe_id;
+	gint m_last_data_ms; /* atomic: time of the last buffer from the source, in ms (wraps) */
+	gint m_restart_pending; /* atomic: a restart is scheduled or the old source is still being stopped */
+	unsigned int m_restart_failures; /* in a row: restarts without data in between */
+	ePtr<eTimer> m_retry_timer;
+	ePtr<eTimer> m_watch_timer;
 
 			/* events */
 	sigc::signal<void(iRecordableService*,int)> m_event;
