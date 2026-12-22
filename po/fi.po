@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 12:43+0200\n"
-"PO-Revision-Date: 2026-12-18 12:48+0200\n"
+"POT-Creation-Date: 2026-12-22 16:18+0200\n"
+"PO-Revision-Date: 2026-12-22 17:25+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -7394,6 +7394,9 @@ msgstr "Kiintolevyn automaattinen sammutus"
 msgid "Harddisk setup"
 msgstr "Kiintolevyn asetukset"
 
+msgid "Hardware"
+msgstr "Laitteisto"
+
 #, python-format
 msgid "Hardware Version:\t%s\n"
 msgstr "Laitteistoversio:\t%s\n"
@@ -10856,6 +10859,9 @@ msgstr "Toista merkitty tallennus"
 
 msgid "Play the selected recording"
 msgstr "Toista valittu tallennus"
+
+msgid "Play with ffmpeg (5002)"
+msgstr "Toista ffmpeg:llä (5002)"
 
 msgid "Playback"
 msgstr "Toisto"
@@ -14620,6 +14626,12 @@ msgstr "SoftcamScript käynnissä"
 msgid "SoftcamScript select camscript"
 msgstr "Softcam komentosarja, valitse cam-komentosarja"
 
+msgid "Software (LATM/ADTS)"
+msgstr "Ohjelmisto (LATM/ADTS)"
+
+msgid "Software (all AAC)"
+msgstr "Ohjelmisto (kaikki AAC:t)"
+
 #, python-format
 msgid "Software Descrambling:\t%s\n"
 msgstr "Ohjelmistopohjainen purku:\t%s\n"
@@ -15380,7 +15392,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 18.12.2026 ---\n"
+"--- 22.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
