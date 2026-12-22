@@ -15,6 +15,15 @@ if [ -x @sysconfdir@/enigma2/startup.sh ]; then
 	@sysconfdir@/enigma2/startup.sh
 fi
 
+# Nexus and Vu+ proxy drivers can register fb0 after rcS has finished.
+# Wait here so networking can start without Enigma2 repeatedly aborting.
+if [ ! -c /dev/fb0 ] && { [ -x "@sysconfdir@/init.d/gigablue-platform-util" ] || [ -x "@sysconfdir@/init.d/vuplus-platform-util" ]; }; then
+	echo "Waiting for the platform framebuffer /dev/fb0" >&2
+	while [ ! -c /dev/fb0 ]; do
+		sleep 1
+	done
+fi
+
 do_reader_kill=0
 if [ -e /proc/stb/info/boxtype ]; then
 # Set relevant boxtypes to 1 - missing ones are treated as 0.
