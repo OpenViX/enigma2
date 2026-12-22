@@ -31,6 +31,9 @@ typedef struct Context_s
 
 int container_ffmpeg_update_tracks(Context_t *context, char *filename, int initial);
 int32_t container_ffmpeg_get_hdr_type(void);
+/* The HDR10 metadata of the container (mastering display, content light level) as one prefix SEI NAL unit in Annex B
+ * form, for the HEVC writer to send with the parameter sets. len 0: none. */
+void WriterH265SetHdrSei(const uint8_t *nal, unsigned int len);
 
 const char* GetGraphicSubPath();
 int32_t GetGraphicWindowWidth();

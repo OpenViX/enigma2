@@ -57,6 +57,8 @@
 #include <libavutil/pixdesc.h>
 #if LIBAVCODEC_VERSION_MAJOR >= 59
 #include <libavutil/dovi_meta.h>
+#include <libavutil/mastering_display_metadata.h>
+#include <math.h>
 #endif
 
 #include <ffmpeg/mpeg4audio.h>
@@ -2340,6 +2342,104 @@ static int video_dv_profile(AVStream *stream)
     (void)stream;
 #endif
     return 0;
+}
+
+/* The HDR10 metadata of the stream (Matroska Colour, MP4 mdcv / clli) as a prefix SEI NAL unit in Annex B form, with the
+ * mastering display colour volume (137) and the content light level (144) messages. Returns its length, 0 if the
+ * stream has none. */
+static const uint8_t *video_side_data(AVStream *stream, enum AVPacketSideDataType type, size_t *size)
+{
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 31, 100)
+    const AVCodecParameters *par = get_codecpar(stream);
+    const AVPacketSideData *sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, type);
+
+    *size = sd ? sd->size : 0;
+    return sd ? sd->data : NULL;
+#elif LIBAVCODEC_VERSION_MAJOR >= 59
+    *size = 0;
+    return av_stream_get_side_data(stream, type, size);
+#else
+    (void)stream; (void)type;
+    *size = 0;
+    return NULL;
+#endif
+}
+
+static size_t video_hdr_sei(AVStream *stream, uint8_t *out, size_t cap)
+{
+    uint8_t rbsp[48];
+    size_t n = 0, size = 0, o = 0;
+    int zeros = 0;
+    const uint8_t *data;
+    unsigned int i;
+
+    data = video_side_data(stream, AV_PKT_DATA_MASTERING_DISPLAY_METADATA, &size);
+    if (data && size >= sizeof(AVMasteringDisplayMetadata))
+    {
+        const AVMasteringDisplayMetadata *m = (const AVMasteringDisplayMetadata *)data;
+
+        if (m->has_primaries && m->has_luminance)
+        {
+            /* G, B, R as H.265 D.2.28 has them; FFmpeg has R, G, B */
+            static const int order[3] = { 1, 2, 0 };
+            uint32_t v[10];
+            uint32_t maxl = (uint32_t)lrint(av_q2d(m->max_luminance) * 10000);
+            uint32_t minl = (uint32_t)lrint(av_q2d(m->min_luminance) * 10000);
+
+            for (i = 0; i < 3; i++)
+            {
+                v[2 * i]     = (uint32_t)lrint(av_q2d(m->display_primaries[order[i]][0]) * 50000);
+                v[2 * i + 1] = (uint32_t)lrint(av_q2d(m->display_primaries[order[i]][1]) * 50000);
+            }
+            v[6] = (uint32_t)lrint(av_q2d(m->white_point[0]) * 50000);
+            v[7] = (uint32_t)lrint(av_q2d(m->white_point[1]) * 50000);
+            rbsp[n++] = 137;
+            rbsp[n++] = 24;
+            for (i = 0; i < 8; i++)
+            {
+                rbsp[n++] = (uint8_t)(v[i] >> 8);
+                rbsp[n++] = (uint8_t)v[i];
+            }
+            for (i = 0; i < 4; i++)
+                rbsp[n++] = (uint8_t)(maxl >> (24 - 8 * i));
+            for (i = 0; i < 4; i++)
+                rbsp[n++] = (uint8_t)(minl >> (24 - 8 * i));
+        }
+    }
+    data = video_side_data(stream, AV_PKT_DATA_CONTENT_LIGHT_LEVEL, &size);
+    if (data && size >= sizeof(AVContentLightMetadata))
+    {
+        const AVContentLightMetadata *c = (const AVContentLightMetadata *)data;
+
+        if (c->MaxCLL || c->MaxFALL)
+        {
+            rbsp[n++] = 144;
+            rbsp[n++] = 4;
+            rbsp[n++] = (uint8_t)(c->MaxCLL >> 8);
+            rbsp[n++] = (uint8_t)c->MaxCLL;
+            rbsp[n++] = (uint8_t)(c->MaxFALL >> 8);
+            rbsp[n++] = (uint8_t)c->MaxFALL;
+        }
+    }
+    if (!n)
+        return 0;
+    rbsp[n++] = 0x80; /* rbsp_trailing_bits */
+    if (cap < 6 + n * 3 / 2 + 2)
+        return 0;
+    out[o++] = 0; out[o++] = 0; out[o++] = 0; out[o++] = 1;
+    out[o++] = 0x4E; /* prefix SEI */
+    out[o++] = 0x01;
+    for (i = 0; i < n; i++)
+    {
+        if (zeros >= 2 && rbsp[i] <= 3)
+        {
+            out[o++] = 3; /* emulation prevention */
+            zeros = 0;
+        }
+        out[o++] = rbsp[i];
+        zeros = rbsp[i] ? 0 : zeros + 1;
+    }
+    return o;
 }
 
 /* The values of a video stream for v_c and v_l. */
@@ -7722,6 +7822,15 @@ static int32_t update_tracks(Context_t *context, char *filename, int32_t initial
                     track.stream    = stream;
                     video_stream_info(stream, &track.video_info);
                     track.Id        = stream_track_id(avContext, stream);
+                    if (0 == addedVideoTracksCount && AV_CODEC_ID_HEVC == get_codecpar(stream)->codec_id)
+                    {
+                        uint8_t sei[96];
+                        size_t sei_len = video_hdr_sei(stream, sei, sizeof(sei));
+
+                        ffmpeg_printf(1, "HDR10 metadata of the container: %u bytes of SEI\n", (unsigned int)sei_len);
+                        E2iSendMsg("{\"hdr_sei\":{\"len\":%u}}\n", (unsigned int)sei_len);
+                        WriterH265SetHdrSei(sei, (unsigned int)sei_len);
+                    }
 
                     track.duration = (int64_t)av_rescale(stream->duration, (int64_t)stream->time_base.num * 1000, stream->time_base.den);
                     if(stream->duration == AV_NOPTS_VALUE || 0 == strncmp(avContext->iformat->name, "dash", 4))
