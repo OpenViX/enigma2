@@ -72,6 +72,8 @@ static unsigned char           *CodecData     = NULL;
 static unsigned int            CodecDataLen   = 0;
 static int                     resetPending = 0;
 /* the extradata the parameter sets were last taken from */
+static uint8_t                 hdrSei[96];
+static unsigned int            hdrSeiLen = 0;
 static uint8_t                 *last_private_data;
 static unsigned int            last_private_size;
 /* ***************************** */
@@ -84,6 +86,18 @@ static unsigned int            last_private_size;
  * Hi3798MV200 (Amiko Viper 4K V20) rejected every HEVC packet from a TS
  * source with the zero byte ("pes start byte = 0 0 0" in the kernel log, no
  * picture). Off by default: the layout of the other receivers stays. */
+/* A stream in Matroska or MP4 has its HDR10 metadata (mastering display, content light level) in the container, not in
+ * the bitstream. The decoder of the box makes the HDMI HDR signal from the bitstream, so the container writes it
+ * as an SEI: it is sent behind the parameter sets (GStreamer's h265parse does the same for the other service). */
+void WriterH265SetHdrSei(const uint8_t *nal, unsigned int len)
+{
+    if (!nal || len > sizeof(hdrSei))
+        len = 0;
+    if (len)
+        memcpy(hdrSei, nal, len);
+    hdrSeiLen = len;
+}
+
 static int HisiAnnexBLayout(void)
 {
     static int layout = -1;
@@ -163,6 +177,12 @@ static int32_t PreparCodecData(unsigned char *data, unsigned int cd_len, unsigne
                         }
                         pos += nal_size;
                     }
+                }
+                if (hdrSeiLen && sets.len + hdrSeiLen <= sets.size)
+                {
+                    memcpy(sets.buf + sets.len, hdrSei, hdrSeiLen);
+                    sets.len += hdrSeiLen;
+                    h265_printf(10, "H265 HDR10 SEI sent with the parameter sets (%u bytes)\n", hdrSeiLen);
                 }
                 tmp_len = sets.len;
 

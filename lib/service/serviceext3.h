@@ -189,10 +189,25 @@ public:
 	RESULT getSubtitleList(std::vector<SubtitleTrack> &subtitlelist);
 
 private:
-	friend class eServiceFactoryExt3;
+	friend class eServiceFactoryExt3; 
 	eServiceExt3(const eServiceReference &ref);
 
-	struct AudioStream { int id; std::string description, language; };
+	struct AudioStream
+{
+		int id;
+		std::string description, language;
+		std::string codec_name; /* "Dolby Atmos", "DTS-HD MA", "HE-AAC v2", live from the player */
+		int channels; /* 0 unknown */
+		int sample_rate; /* Hz, 0 unknown */
+		int bitrate; /* bit/s, 0 unknown */
+		AudioStream(): id(-1), channels(0), sample_rate(0), bitrate(0) {}
+	};
+	struct VideoInfo
+	{
+		std::string description, profile; /* "V_HEVC", "Main 10@5.1" */
+		int bit_depth, bitrate, dolby_vision, sar_num, sar_den;
+		VideoInfo(): bit_depth(0), bitrate(0), dolby_vision(0), sar_num(0), sar_den(0) {}
+	};
 	struct SubStream
 	{
 		int id; /* track id of the player */
@@ -226,6 +241,9 @@ private:
 	void emit(int event);
 	void setCacheEntry(bool isAudio, int index);
 	static std::string cleanCodec(const std::string &e);
+	static std::string audioDescription(const AudioStream &a);
+	void setGamma(int gamma);
+	void updateLiveAudio(const AudioStream &live);
 
 	eServiceReference m_ref;
 	std::string m_url, m_useragent, m_headers;
@@ -240,7 +258,9 @@ private:
 	bool m_started, m_playing, m_paused, m_stopped, m_eof_sent;
 	ePtr<eTimer> m_poll_timer, m_sub_timer, m_gfx_timer, m_gfx_hide_timer;
 
-	int m_width, m_height, m_framerate, m_progressive;
+	int m_width, m_height, m_framerate, m_progressive, m_gamma;
+	bool m_osd_gamma_set;
+	VideoInfo m_video;
 	int m_length_ms;
 	int m_pos_ms;
 	gint64 m_pos_stamp_us;
@@ -248,6 +268,7 @@ private:
 	unsigned int m_tick;
 
 	std::vector<AudioStream> m_audio;
+	std::map<int, AudioStream> m_live_audio; /* channels and codec name the player reported for the track that plays, by id */
 	int m_audio_current_id;
 	int m_stored_audio; /* index of the audio track remembered for this service, -1 auto */
 	bool m_audio_restored, m_subs_ready; /* the remembered audio track was applied; the list of the player is known */

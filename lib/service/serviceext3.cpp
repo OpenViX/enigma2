@@ -8,6 +8,9 @@
 #include <lib/dvb/epgcache.h>
 #include <lib/dvb/metaparser.h>
 #include <lib/gdi/gpixmap.h>
+#ifdef HAVE_EGL
+#include <lib/gdi/egl/gegldc.h>
+#endif
 #include <lib/service/service.h>
 
 #include <algorithm>
@@ -579,7 +582,7 @@ struct PlayerThreadArgs
 eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	: m_ref(ref), m_pump(eApp, 1, "ext3player"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
-	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
+	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
 	  m_audio_current_id(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1)
 {
 	size_t pos = ref.path.find("&suburi=");
@@ -723,6 +726,12 @@ void eServiceExt3::launch()
 		{ "config.misc.ext3_downmix", "-s", false },
 		{ "config.misc.ext3_lpcm_injection", "-l", false },
 		{ "config.misc.ext3_no_pcm_resampling", "-r", false },
+		/* hd audio the box cannot pass through or decode: transcoded to (E-)AC-3 */
+		{ "config.misc.ext3_dts_ac3", "--dts-ac3", false },
+		{ "config.misc.ext3_truehd_ac3", "--truehd-ac3", false },
+		{ "config.misc.ext3_dts_eac3", "--dts-eac3", false },
+		{ "config.misc.ext3_truehd_eac3", "--truehd-eac3", false },
+		{ "config.misc.ext3_heaac_aaclc", "--heaac-aaclc", false },
 	};
 	for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); ++i)
 	{
@@ -737,6 +746,17 @@ void eServiceExt3::launch()
 		}
 		else if (eConfigManager::getConfigBoolValue(options[i].key, false))
 			args.push_back(options[i].flag);
+	}
+
+	/* the timeline of the player (open, first packets, decoder start) in a file: config.misc.ext3_debug */
+	if (eConfigManager::getConfigBoolValue("config.misc.ext3_debug", false))
+	{
+		static const char *debug[] = {
+			"--log", "/tmp/ext3player.log", "-L", "LOG_TIME:1", "-L", "LINUXDVB_DEBUG_LEVEL:10", "-L", "PLAYBACK_DEBUG_LEVEL:10",
+			"-L", "OUTPUT_DEBUG_LEVEL:10", "-L", "VIDEO_MGR_DEBUG_LEVEL:10", "-L", "FFMPEG_DEBUG_LEVEL:10", "-L", "CONTAINER_DEBUG_LEVEL:10",
+		};
+		for (size_t i = 0; i < sizeof(debug) / sizeof(debug[0]); ++i)
+			args.push_back(debug[i]);
 	}
 
 	std::string cmdline;
@@ -826,6 +846,9 @@ RESULT eServiceExt3::stop()
 	if (m_stopped)
 		return 0;
 	m_stopped = true;
+	/* the next service may be SDR: the OSD must not stay in HDR mode */
+	if (m_osd_gamma_set)
+		setGamma(0);
 	m_poll_timer->stop();
 	m_sub_timer->stop();
 	m_gfx_timer->stop();
@@ -899,6 +922,74 @@ std::string eServiceExt3::cleanCodec(const std::string &e)
 	if (e.size() > 2 && e[1] == '_' && (e[0] == 'A' || e[0] == 'S' || e[0] == 'V'))
 		return e.substr(2);
 	return e;
+} 
+
+/* the name the audio selection and the skin converters know the codec by */
+std::string eServiceExt3::audioDescription(const AudioStream &a)
+{
+	/* the player names the codec ("Dolby Atmos", "DTS-HD MA", "HE-AAC v2"): the description is that name alone, the
+	 * channel count goes in m_channels. Not the layout and not the track title: the converters match the codec. */
+	if (!a.codec_name.empty())
+		return a.codec_name;
+	std::string desc = cleanCodec(a.description);
+	static const struct { const char *from, *to; } names[] = {
+		{ "EAC3", "AC3+" }, { "MPEG/L3", "MP2" }, { "IPCM", "PCM" }, { "AAC_PLUS", "AAC+" }, { "AAC_LATM", "AAC" }, { "WMA/PRO", "WMA Pro" },
+	};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+		if (desc == names[i].from)
+			return names[i].to;
+	return desc;
+}
+
+/* an entry of a_l or the answer of a_c; "c", "d", "sr" and "br" are the live values of the track */
+static void readAudioEntry(const Json &j, int &id, std::string &enc, std::string &lang, std::string &codec, int &channels, int &rate, int &bitrate)
+{
+	id = j.getInt("id", -1);
+	enc = j.getStr("e");
+	lang = j.getStr("n");
+	codec = j.getStr("d");
+	channels = j.getInt("c", 0);
+	rate = j.getInt("sr", 0);
+	bitrate = j.getInt("br", 0);
+}
+
+/* the live values of the track that plays into the list; tells the skin if what the audio selection shows changed */
+void eServiceExt3::updateLiveAudio(const AudioStream &live)
+{
+	m_live_audio[live.id] = live;
+	for (size_t i = 0; i < m_audio.size(); ++i)
+	{
+		if (m_audio[i].id != live.id)
+			continue;
+		bool changed = false;
+		if (live.channels > 0 && m_audio[i].channels != live.channels)
+		{
+			m_audio[i].channels = live.channels;
+			changed = true;
+		}
+		if (!live.codec_name.empty() && m_audio[i].codec_name != live.codec_name)
+		{
+			m_audio[i].codec_name = live.codec_name;
+			changed = true;
+		}
+		m_audio[i].sample_rate = live.sample_rate;
+		m_audio[i].bitrate = live.bitrate;
+		if (changed)
+		{
+			eDebug(EXT3_TAG "audio track %d is now %s, %d channels", live.id, audioDescription(m_audio[i]).c_str(), m_audio[i].channels);
+			emit(evUpdatedInfo);
+		}
+		return;
+	}
+}
+
+/* decoder gamma (as iServiceInformation::sGamma): 0 SDR, 1 HDR, 2 HDR10, 3 HLG; the EGL OSD tone maps while it is HDR10 */
+void eServiceExt3::setGamma(int gamma)
+{
+#ifdef HAVE_EGL
+	gEGLDC::setVideoGamma(gamma > 0 ? gamma : 0);
+#endif
+	m_osd_gamma_set = gamma > 0;
 }
 
 void eServiceExt3::handleLine(const std::string &line)
@@ -917,13 +1008,29 @@ void eServiceExt3::handleLine(const std::string &line)
 	const std::string &key = root.obj[0].first;
 	const Json &v = root.obj[0].second;
 
+	/* what the player says about the codecs and the picture: the first thing to look at when a name or the HDR type is wrong */
+	if (key == "a_l" || key == "hdr_sei")
+		eDebug(EXT3_TAG "%s", text.c_str());
+	else if (key == "a_c" || key == "v_c")
+	{
+		/* asked for every 2 s: only when the answer differs (the bit rate moves with every packet) */
+		static std::string last_ac, last_vc;
+		std::string &last = key == "a_c" ? last_ac : last_vc;
+		std::string head = text.substr(0, text.find("\"br\""));
+		if (head != last)
+		{
+			last = head;
+			eDebug(EXT3_TAG "%s", text.c_str());
+		}
+	}
+
 	if (key == "PLAYBACK_PLAY")
 	{
 		if (!v.getInt("sts"))
 		{
 			m_playing = true;
 			m_paused = false;
-			send("l\nal\nac\nsl\nsc\n");
+			send("l\nal\nac\nvc\nsl\nsc\n");
 			emit(evUpdatedInfo);
 			emit(evSeekableStatusChanged);
 			emit(evGstreamerPlayStarted);
@@ -931,13 +1038,67 @@ void eServiceExt3::handleLine(const std::string &line)
 	}
 	else if (key == "v_c")
 	{
-		m_width = v.getInt("w", -1);
-		m_height = v.getInt("h", -1);
-		m_framerate = v.getInt("f", -1);
-		m_progressive = v.getInt("p", -1);
-		emit(evVideoSizeChanged);
-		emit(evVideoFramerateChanged);
-		emit(evVideoProgressiveChanged);
+		/* the answer when the player has no video track (yet, or just now while it lists them again) is an empty entry
+		 * with id -1: it must not blank what is known */
+		if (v.getInt("id", -1) < 0 || v.getStr("e").empty())
+			return;
+		/* live TS, HLS: ffmpeg has not seen the picture yet, w and h are 0: keep the size already known */
+		int w = v.getInt("w", -1), h = v.getInt("h", -1);
+		bool size_changed = false;
+		if (w > 0 && h > 0)
+		{
+			size_changed = w != m_width || h != m_height;
+			m_width = w;
+			m_height = h;
+		}
+		int f = v.getInt("f", -1);
+		bool rate_changed = f > 0 && f != m_framerate;
+		if (f > 0)
+			m_framerate = f;
+		int p = v.getInt("p", -1);
+		bool prog_changed = p >= 0 && p != m_progressive;
+		if (p >= 0)
+			m_progressive = p;
+		/* "hdr": 0 SDR, 1 HDR10, 2 HLG, 3 other HDR; sGamma has 0 SDR, 1 HDR, 2 HDR10, 3 HLG */
+		int gamma = m_gamma;
+		int hdr = v.getInt("hdr", -1);
+		if (hdr >= 0 && hdr <= 3)
+		{
+			static const int gammas[] = { 0, 2, 3, 1 };
+			gamma = gammas[hdr];
+		}
+		/* the detector of the player reads the stream and needs some packets: until it has an answer (SDR) the colour
+		 * description of the container decides: PQ is HDR10, HLG is HLG */
+		if (hdr <= 0)
+		{
+			if (v.getStr("tc") == "smpte2084")
+				gamma = 2;
+			else if (v.getStr("tc") == "arib-std-b67")
+				gamma = 3;
+		}
+		m_video.description = v.getStr("e");
+		m_video.profile = v.getStr("pr");
+		m_video.bit_depth = v.getInt("bd", 0);
+		m_video.bitrate = v.getInt("br", 0);
+		m_video.dolby_vision = v.getInt("dv", 0);
+		m_video.sar_num = v.getInt("an", 0);
+		m_video.sar_den = v.getInt("ad", 0);
+		/* a Dolby Vision stream with an HDR10 / HLG base layer plays as that; one without is still HDR */
+		if (m_video.dolby_vision > 0 && gamma <= 0)
+			gamma = 1;
+		if (gamma != m_gamma)
+		{
+			m_gamma = gamma;
+			eDebug(EXT3_TAG "video gamma %d (hdr %d, dv %d, %s)", m_gamma, hdr, m_video.dolby_vision, v.getStr("tc").c_str());
+			//setGamma(m_gamma);
+			emit(evVideoGammaChanged);
+		}
+		if (size_changed)
+			emit(evVideoSizeChanged);
+		if (rate_changed)
+			emit(evVideoFramerateChanged);
+		if (prog_changed)
+			emit(evVideoProgressiveChanged);
 		emit(evUpdatedInfo);
 	}
 	else if (key == "a_l")
@@ -946,9 +1107,18 @@ void eServiceExt3::handleLine(const std::string &line)
 		for (size_t i = 0; i < v.arr.size(); ++i)
 		{
 			AudioStream a;
-			a.id = v.arr[i].getInt("id", -1);
-			a.description = cleanCodec(v.arr[i].getStr("e"));
-			a.language = v.arr[i].getStr("n");
+			std::string enc;
+			readAudioEntry(v.arr[i], a.id, enc, a.language, a.codec_name, a.channels, a.sample_rate, a.bitrate);
+			a.description = cleanCodec(enc);
+			/* the list is the snapshot of the open: what the player learned while playing is newer */
+			std::map<int, AudioStream>::const_iterator l = m_live_audio.find(a.id);
+			if (l != m_live_audio.end())
+			{
+				if (l->second.channels > 0)
+					a.channels = l->second.channels;
+				if (!l->second.codec_name.empty())
+					a.codec_name = l->second.codec_name;
+			}
 			list.push_back(a);
 		}
 		m_audio = list;
@@ -964,11 +1134,25 @@ void eServiceExt3::handleLine(const std::string &line)
 		}
 		emit(evUpdatedInfo);
 	}
-	else if (key == "a_c" || (key == "a_s" && !v.getInt("sts")))
+	else if (key == "a_c")
+	{
+		AudioStream a;
+		std::string enc;
+		readAudioEntry(v, a.id, enc, a.language, a.codec_name, a.channels, a.sample_rate, a.bitrate);
+		m_audio_current_id = a.id;
+		/* the answer carries the live channel count and codec name: a DD+ track turns Atmos, a channel count changes */
+		if (a.channels > 0 || !a.codec_name.empty())
+			updateLiveAudio(a);
+		else
+			emit(evUpdatedInfo);
+	}
+	else if (key == "a_s" && !v.getInt("sts"))
 	{
 		m_audio_current_id = v.getInt("id", -1);
 		emit(evUpdatedInfo);
 	}
+	else if (key == "a_added")
+		send("al\nac\n");
 	else if (key == "s_l")
 	{
 		std::vector<SubStream> list;
@@ -1050,12 +1234,35 @@ void eServiceExt3::poll()
 	if (!m_playing)
 		return;
 	send("j\n");
+	if (m_tick == 25 || m_tick == 100)
+	{
+		/* what the video driver made of the stream: it makes the HDMI HDR signal from it (raw eotf: 0 SDR, 1 HLG, 2 ST2084) */
+		std::string eotf, gamma;
+		std::ifstream f1("/proc/stb/vmpeg/0/eotf"), f2("/proc/stb/vmpeg/0/gamma");
+		std::getline(f1, eotf);
+		std::getline(f2, gamma);
+		eDebug(EXT3_TAG "video driver: eotf '%s', gamma '%s' (player says gamma %d)", eotf.c_str(), gamma.c_str(), m_gamma);
+		/* the HDMI side: what the box was told to send (hdmi_hdrtype, hdr10_support) and what the TV can take */
+		static const char *procs[] = { "/proc/stb/video/hdmi_hdrtype", "/proc/stb/hdmi/hdr10_support", "/proc/stb/hdmi/hlg_support", "/proc/stb/hdmi/hdr10_support_choices", "/proc/stb/video/hdmi_colorspace", "/proc/stb/video/hdmi_colorimetry" };
+		for (size_t i = 0; i < sizeof(procs) / sizeof(procs[0]); ++i)
+		{
+			std::string v;
+			std::ifstream f(procs[i]);
+			if (f && std::getline(f, v))
+				eDebug(EXT3_TAG "%s: '%s'", procs[i], v.c_str());
+		}
+	}
 	if (m_tick % 5 == 0)
 	{
 		if (m_length_ms <= 0 && m_tick % 25 == 0)
 			send("l\n");
 		if (m_audio.empty() && m_tick < 100)
 			send("al\nac\n");
+		else if (m_tick % 10 == 0)
+			send("ac\n"); /* the live channel count and codec name (DD+ to Atmos on the same track) */
+		/* the HDR type is found in the packets, some time after the start: ask again, in case the player's own message was missed */
+		if (m_tick % 10 == 0 && m_tick <= 300)
+			send("vc\n");
 		if (m_player_subs.empty() && m_tick < 100)
 			send("sl\n");
 	}
@@ -1169,10 +1376,41 @@ int eServiceExt3::getInfo(int w)
 	case sVideoWidth: return m_width;
 	case sFrameRate: return m_framerate;
 	case sProgressive: return m_progressive;
+	case sVideoType:
+	{
+		/* the stream type numbers of the video decoder (VIDEO_CODEC_DISPLAY of the skin converters); -1 unknown */
+		const std::string &e = m_video.description;
+		if (e == "V_MPEG2") return 0;
+		if (e == "V_MPEG4/ISO/AVC") return 1;
+		if (e == "V_H263") return 2;
+		if (e == "V_VC1" || e == "V_WMV") return 3;
+		if (e == "V_MPEG4") return 4;
+		if (e == "V_MPEG1") return 6;
+		if (e == "V_HEVC") return 7;
+		if (e == "V_VP8") return 8;
+		if (e == "V_VP9") return 9;
+		return -1;
+	}
+	case sGamma: return m_gamma;
+	case sHDRType:
+		/* sGamma 0 SDR, 1 HDR, 2 HDR10, 3 HLG -> sHDRType 0 SDR, 1 HDR10, 2 HLG, 3 HDR */
+		switch (m_gamma)
+		{
+		case 1: return 3;
+		case 2: return 1;
+		case 3: return 2;
+		default: return 0;
+		}
 	case sAspect:
+	{
 		if (m_height <= 0 || m_width <= 0)
 			return -1;
-		return m_width / (float)m_height > 1.37 ? 3 : 1;
+		float aspect = m_width / (float)m_height;
+		/* the sample aspect ratio: anamorphic SD (720x576 shown as 16:9) is wide although its pixels are not */
+		if (m_video.sar_num > 0 && m_video.sar_den > 0)
+			aspect = aspect * m_video.sar_num / (float)m_video.sar_den;
+		return aspect > 1.37 ? 3 : 1;
+	}
 	case sTimeCreate:
 	case sIsCrypted:
 		return 0;
@@ -1188,6 +1426,43 @@ std::string eServiceExt3::getInfoString(int w)
 	{
 	case sServiceref: return m_ref.toString();
 	case sProvider: return "ffmpeg";
+	case sVideoInfo:
+	{
+		char buff[100];
+		snprintf(buff, sizeof(buff), "%d|%d|%d|%d|%d|%d", m_width, m_height, m_framerate, m_progressive, getInfo(sAspect), m_gamma);
+		return buff;
+	}
+	case sTagVideoCodec:
+	{
+		/* "HEVC Main 10@5.1 10 bit DV8" */
+		std::string codec = cleanCodec(m_video.description);
+		if (codec.empty())
+			return "";
+		size_t slash = codec.find('/');
+		if (slash != std::string::npos && codec.compare(0, 5, "MPEG4") != 0)
+			codec.erase(slash);
+		if (codec == "MPEG4/ISO/AVC")
+			codec = "H.264";
+		if (!m_video.profile.empty())
+			codec += " " + m_video.profile;
+		if (m_video.bit_depth > 8)
+			codec += " " + std::to_string(m_video.bit_depth) + " bit";
+		if (m_video.dolby_vision > 0)
+			codec += " DV" + std::to_string(m_video.dolby_vision);
+		return codec;
+	}
+	case sTagCodec:
+	case sTagAudioCodec:
+	{
+		/* the codec as the audio selection shows it, with the sample rate */
+		int n = getCurrentTrack();
+		if (n < 0 || n >= (int)m_audio.size())
+			return "";
+		std::string codec = audioDescription(m_audio[n]);
+		if (m_audio[n].sample_rate > 0)
+			codec += " " + std::to_string(m_audio[n].sample_rate / 1000) + "." + std::to_string(m_audio[n].sample_rate % 1000 / 100) + " kHz";
+		return codec;
+	}
 	}
 	return iServiceInformation::getInfoString(w);
 }
@@ -1203,10 +1478,10 @@ RESULT eServiceExt3::getTrackInfo(struct iAudioTrackInfo &info, unsigned int n)
 {
 	if (n >= m_audio.size())
 		return -1;
-	info.m_description = m_audio[n].description;
+	info.m_description = audioDescription(m_audio[n]);
 	info.m_language = m_audio[n].language;
 	info.m_pid = m_audio[n].id;
-	info.m_channels = 0;
+	info.m_channels = m_audio[n].channels > 0 ? m_audio[n].channels : 0;
 	return 0;
 }
 
