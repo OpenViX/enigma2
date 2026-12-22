@@ -17482,7 +17482,7 @@ msgid ""
 msgstr ""
 "Tervetuloa OpenViX:n!\n"
 "\n"
-"Valitse 'Vakio' asentaaksesi standardin Vu+ -imagen.\n"
+"Valitse 'Normaali' asentaaksesi tavallisen Vu+ -imagen.\n"
 "\n"
 "Valitse 'Multiboot' asentaaksesi Vu+ Multibootin."
 
