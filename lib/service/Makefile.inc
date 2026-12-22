@@ -14,6 +14,8 @@ service/servicedvbfcc.cpp \
 service/servicefs.cpp \
 service/servicemp3.cpp \
 service/servicemp3record.cpp \
+service/serviceext3.cpp \
+service/sharedstream.cpp \
 service/servicem2ts.cpp \
 service/servicedvbstream.cpp \
 service/servicehdmi.cpp \
@@ -41,6 +43,8 @@ service/servicedvbfcc.h \
 service/servicefs.h \
 service/servicemp3.h \
 service/servicemp3record.h \
+service/serviceext3.h \
+service/sharedstream.h \
 service/servicem2ts.h \
 service/servicedvbstream.h \
 service/servicehdmi.h \
@@ -67,4 +71,113 @@ service_libenigma_service_a_SOURCES += \
 service/servicedvd.cpp
 serviceinclude_HEADERS += \
 service/servicedvd.h
+endif
+
+if HAVE_EXT3PLAYER
+# the player of exteplayer3 as a module, loaded for every 5002 playback (see ext3/include/ext3player.h)
+pkglib_LTLIBRARIES += service/libenigma2_ext3player.la
+
+service_libenigma2_ext3player_la_SOURCES = \
+	service/ext3/main/ext3_main.c \
+	service/ext3/main/ext3_record.c \
+	service/ext3/container/container.c \
+	service/ext3/container/container_ffmpeg.c \
+	service/ext3/manager/manager.c \
+	service/ext3/manager/audio.c \
+	service/ext3/manager/video.c \
+	service/ext3/manager/subtitle.c \
+	service/ext3/output/output_subtitle.c \
+	service/ext3/output/output.c \
+	service/ext3/output/linuxdvb_buffering.c \
+	service/ext3/output/graphic_subtitle.c \
+	service/ext3/output/linuxdvb_mipsel.c \
+	service/ext3/output/writer/common/pes.c \
+	service/ext3/output/writer/common/misc.c \
+	service/ext3/output/writer/common/writer.c \
+	service/ext3/output/writer/mipsel/writer.c \
+	service/ext3/output/writer/mipsel/aac.c \
+	service/ext3/output/writer/mipsel/ac3.c \
+	service/ext3/output/writer/mipsel/bcma.c \
+	service/ext3/output/writer/mipsel/mp3.c \
+	service/ext3/output/writer/mipsel/pcm.c \
+	service/ext3/output/writer/mipsel/lpcm.c \
+	service/ext3/output/writer/mipsel/dts.c \
+	service/ext3/output/writer/mipsel/amr.c \
+	service/ext3/output/writer/mipsel/h265.c \
+	service/ext3/output/writer/mipsel/h264.c \
+	service/ext3/output/writer/mipsel/mjpeg.c \
+	service/ext3/output/writer/mipsel/mpeg2.c \
+	service/ext3/output/writer/mipsel/mpeg4.c \
+	service/ext3/output/writer/mipsel/divx3.c \
+	service/ext3/output/writer/mipsel/vp.c \
+	service/ext3/output/writer/mipsel/wmv.c \
+	service/ext3/output/writer/mipsel/vc1.c \
+	service/ext3/playback/playback.c \
+	service/ext3/tools/ca_bundle.c \
+	service/ext3/tools/debug.c \
+	service/ext3/tools/hevc_hdr.c \
+	service/ext3/tools/pcm_export.c \
+	service/ext3/tools/strbuffer.c \
+	service/ext3/external/ffmpeg/src/bitstream.c \
+	service/ext3/external/ffmpeg/src/latmenc.c \
+	service/ext3/external/ffmpeg/src/mpeg4audio.c \
+	service/ext3/external/ffmpeg/src/xiph.c \
+	service/ext3/external/plugins/src/png.c
+
+service_libenigma2_ext3player_la_CPPFLAGS = \
+	-I$(srcdir)/service/ext3/include \
+	-I$(srcdir)/service/ext3/external \
+	-DEXT3_BUILDING_PLAYER \
+	-include $(srcdir)/service/ext3/include/ext3_defs.h \
+	$(FFMPEG_CFLAGS)
+
+service_libenigma2_ext3player_la_CFLAGS = -fvisibility=hidden -Wno-unused-parameter -Wno-unused-but-set-variable -Wno-unused-function
+
+service_libenigma2_ext3player_la_LDFLAGS = -module -avoid-version -shared -Wl,-Bsymbolic
+service_libenigma2_ext3player_la_LIBADD = $(FFMPEG_LIBS) -lpthread -lm $(LIBDL_LIBS)
+
+EXTRA_DIST += \
+	service/ext3/LICENSE \
+	service/ext3/container/buff_ffmpeg.c \
+	service/ext3/container/cc_data.c \
+	service/ext3/container/cc_ffmpeg.c \
+	service/ext3/container/drm_key_ffmpeg.c \
+	service/ext3/container/flv2mpeg4_ffmpeg.c \
+	service/ext3/container/lead_limit.c \
+	service/ext3/container/live_preroll.c \
+	service/ext3/container/mpeg4p2_ffmpeg.c \
+	service/ext3/container/output_pacing.c \
+	service/ext3/container/wrapped_ffmpeg.c \
+	service/ext3/external/ffmpeg/get_bits.h \
+	service/ext3/external/ffmpeg/latmenc.h \
+	service/ext3/external/ffmpeg/mathops.h \
+	service/ext3/external/ffmpeg/mpeg4audio.h \
+	service/ext3/external/ffmpeg/put_bits.h \
+	service/ext3/external/ffmpeg/xiph.h \
+	service/ext3/external/plugins/png.h \
+	service/ext3/include/aac.h \
+	service/ext3/include/avcc.h \
+	service/ext3/include/bcm_ioctls.h \
+	service/ext3/include/ca_bundle.h \
+	service/ext3/include/common.h \
+	service/ext3/include/container.h \
+	service/ext3/include/debug.h \
+	service/ext3/include/drm_key16.h \
+	service/ext3/include/ext3_defs.h \
+	service/ext3/include/ext3player.h \
+	service/ext3/include/ffmpeg_metadata.h \
+	service/ext3/include/hevc_hdr.h \
+	service/ext3/include/manager.h \
+	service/ext3/include/misc.h \
+	service/ext3/include/output.h \
+	service/ext3/include/pcm.h \
+	service/ext3/include/pcm_export.h \
+	service/ext3/include/pes.h \
+	service/ext3/include/playback.h \
+	service/ext3/include/pts_clock.h \
+	service/ext3/include/stm_ioctls.h \
+	service/ext3/include/strbuffer.h \
+	service/ext3/include/version.h \
+	service/ext3/include/writer.h \
+	service/ext3/output/writer/mipsel/dts_frame.h
 endif

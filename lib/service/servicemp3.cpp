@@ -2214,8 +2214,7 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 	m_buffer_size = 5 * 1024 * 1024;
 	m_ignore_buffering_messages = 0;
 	m_is_live = false;
-	m_watch_recording = false;
-	m_recording_appsrc = NULL;
+	m_play_shared = false;
 	m_pip_decoder = -1;
 	m_pip_applied = false;
 	m_use_prefillbuffer = false;
@@ -2553,12 +2552,13 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 
 	if (m_sourceinfo.is_streaming && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false))
 	{
-		if (eServiceMP3Record::isRecording(m_ref.path))
+		std::string shared_url = eSharedStream::urlFor(m_ref.path);
+		if (!shared_url.empty())
 		{
-				/* the recording has the connection: its data comes in through an appsrc, see playbinNotifySource() */
+				/* the recording has the connection: it serves the stream on a loopback port, played like any http stream */
 			g_free(uri);
-			uri = g_strdup("appsrc://");
-			m_watch_recording = true;
+			uri = g_strdup(shared_url.c_str());
+			m_play_shared = true;
 				/* the recording delivers the stream itself, not the playlist */
 			m_sourceinfo.is_hls = FALSE;
 			m_sourceinfo.is_dash = FALSE;
@@ -3226,12 +3226,6 @@ void eServiceMP3::disconnectAsyncSignalHandlers()
 
 RESULT eServiceMP3::stop()
 {
-	if (m_recording_appsrc)
-	{
-		eServiceMP3Record::detachPlayer(m_recording_appsrc);
-		gst_object_unref(m_recording_appsrc);
-		m_recording_appsrc = NULL;
-	}
 	m_passthrough_fix_timer->stop();
 	/* A switch still waiting on the pipeline to settle - a fresh pipeline
 	 * session starts its own settling from scratch. */
@@ -3500,9 +3494,8 @@ RESULT eServiceMP3::trickSeek(gdouble ratio)
 		/*
 		 * We know that filesrc and souphttpsrc will not timeout after long pause
 		 * If there are other sources which will not timeout, add them here
-		 * appsrc: playback of a recording's connection, see playbinNotifySource()
 		*/
-		if (!strcmp(name, "filesrc") || !strcmp(name, "souphttpsrc") || !strcmp(name, "appsrc"))
+		if (!strcmp(name, "filesrc") || !strcmp(name, "souphttpsrc"))
 		{
 			GstStateChangeReturn ret;
 			/* make sure that last state change was successfull */
@@ -6539,38 +6532,72 @@ void eServiceMP3::HandleTocEntry(GstMessage *msg)
 		eDebug("[eServiceMP3] TOC entry from source %s not used", GST_MESSAGE_SRC_NAME(msg));
 	}
 }
+namespace {
+
+	/* diagnostics only: what the provider sends to direct playback, to compare with eSharedStream's "stream in" lines */
+struct SourceStats
+{
+	gint64 start, last, report, max_gap;
+	guint64 bytes, chunks, first_second;
+	SourceStats() : start(0), last(0), report(0), max_gap(0), bytes(0), chunks(0), first_second(0) {}
+};
+
+GstPadProbeReturn sourceStatsProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
+{
+	SourceStats *st = static_cast<SourceStats*>(user_data);
+	GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+	if (!buffer)
+		return GST_PAD_PROBE_OK;
+	gint64 now = g_get_monotonic_time();
+	gsize size = gst_buffer_get_size(buffer);
+	if (!st->start)
+		st->start = now;
+	if (now - st->start < G_USEC_PER_SEC)
+		st->first_second += size;
+	if (st->last && now - st->last > st->max_gap)
+		st->max_gap = now - st->last;
+	st->last = now;
+	st->bytes += size;
+	++st->chunks;
+	if (now - st->report >= 5 * G_USEC_PER_SEC)
+	{
+		if (st->report)
+			eDebug("[eServiceMP3] direct stream in: %llu kbit/s, %llu chunks, longest gap %lld ms, first second %llu kbit", (unsigned long long)(st->bytes * 8 / 5000), (unsigned long long)st->chunks, (long long)(st->max_gap / 1000), (unsigned long long)(st->first_second * 8 / 1000));
+		st->report = now;
+		st->max_gap = 0;
+		st->bytes = 0;
+		st->chunks = 0;
+	}
+	return GST_PAD_PROBE_OK;
+}
+
+void sourceStatsFree(gpointer user_data)
+{
+	delete static_cast<SourceStats*>(user_data);
+}
+
+}
+
 void eServiceMP3::playbinNotifySource(GObject *object, GParamSpec *unused, gpointer user_data)
 {
 	GstElement *source = NULL;
 	eServiceMP3 *_this = (eServiceMP3*)user_data;
 	g_object_get(object, "source", &source, NULL);
-	if (source && _this->m_watch_recording)
-	{
-		GstElementFactory *factory = gst_element_get_factory(source);
-		if (factory && !strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "appsrc"))
-		{
-				/* the recording pushes the stream into it as it arrives, see eServiceMP3Record::handleRecordProbe().
-				 * Left a normal (not live) source, so playback behaves as it does with souphttpsrc. */
-			if (_this->m_recording_appsrc)
-			{
-				eServiceMP3Record::detachPlayer(_this->m_recording_appsrc);
-				gst_object_unref(_this->m_recording_appsrc);
-				_this->m_recording_appsrc = NULL;
-			}
-			if (eServiceMP3Record::attachPlayer(_this->m_ref.path, source))
-				_this->m_recording_appsrc = GST_ELEMENT(gst_object_ref(source));
-			else
-			{
-				eDebug("[eServiceMP3] the recording of %s has stopped", _this->m_ref.path.c_str());
-				GstFlowReturn ret;
-				g_signal_emit_by_name(source, "end-of-stream", &ret);
-			}
-		}
-		gst_object_unref(source);
-		return;
-	}
 	if (source)
 	{
+		if (!_this->m_play_shared && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false))
+		{
+			GstElementFactory *f = gst_element_get_factory(source);
+			if (f && !strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f)), "souphttpsrc"))
+			{
+				GstPad *srcpad = gst_element_get_static_pad(source, "src");
+				if (srcpad)
+				{
+					gst_pad_add_probe(srcpad, GST_PAD_PROBE_TYPE_BUFFER, sourceStatsProbe, new SourceStats(), sourceStatsFree);
+					gst_object_unref(srcpad);
+				}
+			}
+		}
 		if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "timeout") != 0)
 		{
 			GstElementFactory *factory = gst_element_get_factory(source);
@@ -7153,7 +7180,9 @@ RESULT eServiceMP3::disableSubtitles()
 RESULT eServiceMP3::getCachedSubtitle(struct SubtitleTrack &track)
 {
 	int m_subtitleStreams_size = (int)m_subtitleStreams.size();
-	if (m_autoturnon && m_subtitleStreams_size)
+	/* the language choice is for streams without a remembered track: one picked before (in this session, or kept for this
+	 * service, see setCacheEntry) is not replaced by it */
+	if (m_autoturnon && m_subtitleStreams_size && m_cachedSubtitleStream < 0)
 	{
 		eDebug("[eServiceMP3][getCachedSubtitle] m_cachedSubtitleStream == -2 && m_subtitleStreams_size)");
 		m_cachedSubtitleStream = 0;

@@ -817,16 +817,30 @@ bool eListboxServiceTemplateContent::isRecordedCached(const eServiceReference &r
 	if (now != m_rec_time)
 	{
 		m_rec_refs.clear();
+		m_rec_keys.clear();
 		eNavigation *nav = eNavigation::getInstance();
 		if (nav)
 		{
 			std::map<ePtr<iRecordableService>, eServiceReference, std::less<iRecordableService*> > rec = nav->getRecordingsServices();
 			for (std::map<ePtr<iRecordableService>, eServiceReference, std::less<iRecordableService*> >::iterator it = rec.begin(); it != rec.end(); ++it)
+			{
 				m_rec_refs.insert(it->second);
+				std::string key = recordKey(it->second);
+				if (!key.empty())
+					m_rec_keys.insert(key);
+			}
 		}
 		m_rec_time = now;
 	}
-	return m_rec_refs.count(ref) != 0;
+	if (m_rec_refs.count(ref) != 0)
+		return true;
+	if (m_alternative_record_match)
+	{
+		/* a dynamic iptv service is listed with a shortcut url, the recording has the resolved one */
+		std::string key = recordKey(ref);
+		return !key.empty() && m_rec_keys.count(key) != 0;
+	}
+	return false;
 }
 
 std::string eListboxServiceTemplateContent::tokenText(int kind, const eServiceReference &ref, const std::string &name, eServiceEvent *evt, eServiceEvent *next, time_t now)

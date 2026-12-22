@@ -460,7 +460,7 @@ void eListboxServiceContent::sort()
 DEFINE_REF(eListboxServiceContent);
 
 eListboxServiceContent::eListboxServiceContent()
-	:m_visual_mode(visModeSimple), m_size(0), m_current_marked(false), m_itemheight(25), m_hide_number_marker(false), m_servicetype_icon_mode(0), m_crypto_icon_mode(0), m_record_indicator_mode(0), m_column_width(0), m_progressbar_height(6), m_progressbar_border_width(2), m_nonplayable_margins(10), m_items_distances(8), m_picon_margin(0), m_sides_margin(0), m_marker_as_line(0), m_markerline_color_set(0)
+	:m_visual_mode(visModeSimple), m_size(0), m_current_marked(false), m_itemheight(25), m_hide_number_marker(false), m_servicetype_icon_mode(0), m_crypto_icon_mode(0), m_record_indicator_mode(0), m_column_width(0), m_progressbar_height(6), m_progressbar_border_width(2), m_nonplayable_margins(10), m_items_distances(8), m_picon_margin(0), m_sides_margin(0), m_marker_as_line(0), m_markerline_color_set(0), m_alternative_record_match(false)
 {
 	memset(m_color_set, 0, sizeof(m_color_set));
 	cursorHome();
@@ -1216,6 +1216,36 @@ void eListboxServiceContent::setItemHeight(int height)
 		m_listbox->setItemHeight(height);
 }
 
+/* A dynamic IPTV service (m3uiptv) is listed with a shortcut url, the recording holds the url it was resolved to, so the
+ * references differ in their path. "Sref only" compares what identifies the service: the fields after the type up to
+ * and including the namespace (the type changes when IPTV recordings are converted to 1). */
+/* what identifies the service in "Sref only" mode: the fields after the type up to the parent ids, without the path */
+std::string eListboxServiceContent::recordKey(const eServiceReference &ref)
+{
+	std::string a = ref.toString();
+	size_t p = a.find(':');
+	if (p == std::string::npos)
+		return std::string();
+	size_t start = p + 1;
+	for (int field = 0; field < 9; ++field)
+	{
+		p = a.find(':', p + 1);
+		if (p == std::string::npos)
+			return std::string();
+	}
+	return a.substr(start, p - start);
+}
+
+static bool sameRecordedService(const eServiceReference &listed, const eServiceReference &recorded, bool sref_only)
+{
+	if (listed == recorded)
+		return true;
+	if (!sref_only)
+		return false;
+	std::string k = eListboxServiceContent::recordKey(listed);
+	return !k.empty() && k == eListboxServiceContent::recordKey(recorded);
+}
+
 bool eListboxServiceContent::checkServiceIsRecorded(eServiceReference ref)
 {
 	eNavigation *nav = eNavigation::getInstance();
@@ -1237,13 +1267,13 @@ bool eListboxServiceContent::checkServiceIsRecorded(eServiceReference ref)
 			if (!db->getBouquet(ref, bouquet))
 			{
 				for (std::list<eServiceReference>::iterator i(bouquet->m_services.begin()); i != bouquet->m_services.end(); ++i){
-					if (*i == it->second)
+					if (sameRecordedService(*i, it->second, m_alternative_record_match))
 						return true;
 				}
 			}
 		}
 		else {
-			if (ref == it->second)
+			if (sameRecordedService(ref, it->second, m_alternative_record_match))
 				return true;
 		}
 	}

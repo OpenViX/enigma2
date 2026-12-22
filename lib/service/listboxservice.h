@@ -187,6 +187,8 @@ public:
 
 	void setColor(int color, gRGB &col);
 	bool checkServiceIsRecorded(eServiceReference ref);
+	/* the fields of a reference that identify the service, not its path, or empty */
+	static std::string recordKey(const eServiceReference &ref);
 protected:
 	void cursorHome();
 	void cursorEnd();

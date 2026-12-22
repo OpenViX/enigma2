@@ -186,10 +186,10 @@ def isPlaylist(sref):  # skip converting these to type 1 as they are not DVB com
 	return len(sref_split := str(sref).split(":")) > 10 and sref_split[10].split("?", 1)[0].endswith((".m3u", ".m3u8"))
 
 
-def sharedPlayback(rec_ref):  # 4097 playback of the url being recorded, which uses the recording's connection (config.recording.iptv_single_connection)
-	if config.recording.iptv_single_connection.value and rec_ref and rec_ref.type == 4097:
+def sharedPlayback(rec_ref):  # 4097 / 5002 playback of the url being recorded, which uses the recording's connection (config.recording.iptv_single_connection)
+	if config.recording.iptv_single_connection.value and rec_ref and rec_ref.type in (4097, 5002):
 		cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
-		if cur_ref and cur_ref.type == 4097 and cur_ref.getPath() == rec_ref.getPath():
+		if cur_ref and cur_ref.type == rec_ref.type and cur_ref.getPath() == rec_ref.getPath():
 			return cur_ref
 	return None
 
@@ -1042,7 +1042,7 @@ class RecordTimer(Timer):
 		# Or always skip if in ("5001", "5002") as these cannot be recorded.
 		if "8192" in w.service_ref.toString():
 			print(f"[RecordTimer][doActivate] service ref {w.service_ref.toString()}")
-		if w.service_ref.toString().startswith("4097:") and isPluginInstalled("ServiceApp") and config.plugins.serviceapp.servicemp3.replace.value is True or w.service_ref.toString()[:4] in ("5001", "5002"):
+		if w.service_ref.toString().startswith("4097:") and isPluginInstalled("ServiceApp") and config.plugins.serviceapp.servicemp3.replace.value is True or w.service_ref.toString()[:4] == "5001" or w.service_ref.toString()[:4] == "5002" and isPluginInstalled("ServiceApp"):
 			print("[RecordTimer][doActivate] found Serviceapp & player enabled - disable this timer recording")
 			w.state = RecordTimerEntry.StateEnded
 			from Tools.Notifications import AddPopup

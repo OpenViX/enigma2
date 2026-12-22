@@ -74,8 +74,7 @@ class InsertService(Setup):
 			choices.append(("HDMI-in", _("HDMI-IN")))
 		self.servicetype = ConfigSelection(choices=choices)
 		play_system_choices = [("1", "DVB"), ("4097", "HiSilicon" if SystemInfo.get("mediaservice") == "servicehisilicon" else "GStreamer")]
-		if isPluginInstalled("ServiceApp"):
-			play_system_choices.append(("5002", "Exteplayer3"))
+		play_system_choices.append(("5002", "Exteplayer3"))
 		self.streamtype = ConfigSelection(choices=play_system_choices)
 		self.streamurl = ConfigText("http://", fixed_size=False)
 		self.servicename = ConfigText("", fixed_size=False)

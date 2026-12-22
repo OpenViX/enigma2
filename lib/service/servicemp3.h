@@ -12,6 +12,7 @@
 #include <lib/gui/esubtitle.h>
 #include <atomic>
 #include <memory>
+#include <lib/service/sharedstream.h>
 
 class eStaticServiceMP3Info;
 
@@ -487,9 +488,7 @@ private:
 	bufferInfo m_bufferInfo;
 	errorInfo m_errorInfo;
 	std::string m_download_buffer_path;
-		/* playing through the connection of a recording of this url, see eServiceMP3Record::attachPlayer() */
-	bool m_watch_recording;
-	GstElement *m_recording_appsrc;
+	bool m_play_shared; /* plays the stream a recording holds the connection of, see eSharedStream */
 	eServiceMP3(eServiceReference ref);
 	sigc::signal<void(iPlayableService*,int)> m_event;
 	enum

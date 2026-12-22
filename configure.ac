@@ -40,10 +40,19 @@ AC_ARG_WITH(gstversion,
 	[GST_MAJORMINOR=$withval],[GST_MAJORMINOR=0.10])
 
 PKG_CHECK_MODULES(GSTREAMER, gstreamer-$GST_MAJORMINOR gstreamer-pbutils-$GST_MAJORMINOR)
-PKG_CHECK_MODULES(BASE, [freetype2 fribidi glib-2.0 gstreamer-$GST_MAJORMINOR gstreamer-pbutils-$GST_MAJORMINOR libdvbsi++ libpng libxml-2.0 sigc++-3.0 libssl libcrypto])
+PKG_CHECK_MODULES(BASE, [freetype2 fribidi glib-2.0 gio-2.0 gstreamer-$GST_MAJORMINOR gstreamer-pbutils-$GST_MAJORMINOR libdvbsi++ libpng libxml-2.0 sigc++-3.0 libssl libcrypto])
 PKG_CHECK_MODULES(LIBDDVD, libdreamdvd, HAVE_LIBDDVD="yes", HAVE_LIBDDVD="no")
 AM_CONDITIONAL(HAVE_LIBDDVD, test "$HAVE_LIBDDVD" = "yes")
 PKG_CHECK_MODULES(AVAHI, avahi-client)
+
+dnl the player of the 5002 (ffmpeg) services, a module made of exteplayer3 (lib/service/ext3)
+PKG_CHECK_MODULES(FFMPEG, [libavformat libavcodec libavutil libswresample libswscale], HAVE_EXT3PLAYER="yes", HAVE_EXT3PLAYER="no")
+AM_CONDITIONAL(HAVE_EXT3PLAYER, test "$HAVE_EXT3PLAYER" = "yes")
+if test "$HAVE_EXT3PLAYER" = "yes"; then
+	AC_DEFINE(HAVE_EXT3PLAYER, 1, [build the ffmpeg player module of the 5002 services])
+else
+	AC_MSG_WARN([libavformat/libavcodec/libavutil/libswresample/libswscale not found: the 5002 player module is NOT built])
+fi
 
 AC_CHECK_LIB([udfread], [udfread_init])
 AC_CHECK_LIB([dl], [dlopen], [LIBDL_LIBS="-ldl"], [AC_MSG_ERROR([Could not find libdl])])

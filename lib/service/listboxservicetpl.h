@@ -213,6 +213,7 @@ private:
 	void prepareZoomTemplate();
 
 	std::set<eServiceReference> m_rec_refs;
+	std::set<std::string> m_rec_keys; /* recordKey() of them, for the "Sref only" matching */
 	time_t m_rec_time;
 
 	// picons / events: warmed by eListboxServiceContent::warmTick() through these hooks
