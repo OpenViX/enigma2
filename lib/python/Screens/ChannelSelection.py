@@ -427,12 +427,13 @@ class ChannelContextMenu(Screen):
 
 					if self.parentalControlEnabled:
 						addParentalEntries()
-					if current_sel_flags & eServiceReference.isGroup:
-						add(_("Edit alternatives"), self.editAlternativeServices, 2)
-						add(_("Show alternatives"), self.showAlternativeServices, 2)
-						add(_("Remove all alternatives"), self.removeAlternativeServices, 2)
-					elif not current_sel_flags & eServiceReference.isMarker:
-						add(_("Add alternatives"), self.addAlternativeServices, 2)
+					if not csel.movemode:
+						if current_sel_flags & eServiceReference.isGroup:
+							add(_("Edit alternatives"), self.editAlternativeServices, 2)
+							add(_("Show alternatives"), self.showAlternativeServices, 2)
+							add(_("Remove all alternatives"), self.removeAlternativeServices, 2)
+						elif not current_sel_flags & eServiceReference.isMarker:
+							add(_("Add alternatives"), self.addAlternativeServices, 2)
 			else:
 				if csel.bouquet_mark_edit == EDIT_BOUQUET:
 					if haveBouquets:
