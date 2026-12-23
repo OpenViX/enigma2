@@ -114,7 +114,8 @@ class ParentalControl:
 				return True
 			self.callback = callback
 			service = ref.toCompareString()
-			title = 'FROM BOUQUET "userbouquet.' in service and _("this bouquet is protected by a parental control pin") or _("this service is protected by a parental control pin")
+			isBouquet = 'FROM BOUQUET "userbouquet.' in service or 'FROM BOUQUET "subbouquet.' in service
+			title = isBouquet and _("this bouquet is protected by a parental control pin") or _("this service is protected by a parental control pin")
 			if session:
 				Tools.Notifications.RemovePopup("Parental control")
 				if self.PinDlg:
@@ -123,7 +124,7 @@ class ParentalControl:
 			else:
 				Tools.Notifications.AddNotificationParentalControl(boundFunction(self.servicePinEntered, ref), PinInput, triesEntry=config.ParentalControl.retries.servicepin, pinList=self.getPinList(), service=ServiceReference(ref).getServiceName(), title=title, windowTitle=_("Parental control"))
 			import NavigationInstance
-			if NavigationInstance.instance and NavigationInstance.instance.currentlyPlayingServiceReference and 'FROM BOUQUET "userbouquet.' not in service:
+			if NavigationInstance.instance and NavigationInstance.instance.currentlyPlayingServiceReference and not isBouquet:
 				if pip_service:
 					NavigationInstance.instance.pnav.clearPiPService()
 					pip_service.stop()  # kill current pip service since we are on protected service and may cancel the pin
