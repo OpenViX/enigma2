@@ -4,25 +4,34 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/base/nconfig.h>
+#include <lib/base/cfile.h>
+#include <lib/base/estring.h>
 #include <lib/dvb/db.h>
 #include <lib/dvb/epgcache.h>
 #include <lib/dvb/metaparser.h>
 #include <lib/gdi/gpixmap.h>
 #ifdef HAVE_EGL
-#include <lib/gdi/egl/gegldc.h>
+#include <lib/gdi/egl/gegldc.h> 
 #endif
 #include <lib/service/service.h>
+#include <lib/service/ext3/include/ext3_host_wire.h>
 
 #include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <dirent.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+
+extern char **environ;
 
 #define EXT3_TAG "[eServiceExt3] "
 
@@ -413,10 +422,6 @@ eExt3Module::~eExt3Module()
 
 /* ------------------------------------------------------------------ teardown */
 
-static GMutex g_td_lock;
-static GCond g_td_cond;
-static int g_td_players = 0; /* playbacks that are still ending */
-
 namespace {
 
 struct TeardownJob
@@ -429,47 +434,85 @@ struct TeardownJob
 	bool player;
 };
 
+/* where the threads of a player process that does not end are: state and the kernel function each sleeps in (D is a driver) */
+void dumpProcess(pid_t pid)
+{
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/task", (int)pid);
+	DIR *d = opendir(path);
+	if (!d)
+	{
+		eDebug(EXT3_TAG "process %d: no /proc entry", (int)pid);
+		return;
+	}
+	struct dirent *e;
+	while ((e = readdir(d)))
+	{
+		if (e->d_name[0] == '.')
+			continue;
+		std::string base = std::string(path) + "/" + e->d_name, comm, stat, wchan;
+		std::ifstream(base + "/comm") >> comm;
+		std::ifstream f(base + "/stat");
+		std::getline(f, stat);
+		size_t p = stat.rfind(')');
+		std::string state = p != std::string::npos && p + 2 < stat.size() ? stat.substr(p + 2, 1) : "?";
+		std::ifstream(base + "/wchan") >> wchan;
+		eDebug(EXT3_TAG "process %d thread %s %s state %s waiting in %s", (int)pid, e->d_name, comm.c_str(), state.c_str(), wchan.c_str());
+	}
+	closedir(d);
+}
+
 gpointer teardownThread(gpointer data)
 {
 	TeardownJob *j = static_cast<TeardownJob*>(data);
 	gint64 start = g_get_monotonic_time(), last = start;
-	bool warned = false;
+	bool warned = false, termed = false, killed = false;
 	while (!g_atomic_int_get(&j->state->done))
 	{
 		usleep(20000);
 		gint64 now = g_get_monotonic_time();
+		if (j->player)
+		{
+			/* the player is a process: what does not end after its q is ended as the standalone player was. SIGTERM makes it
+			 * stop the decoders and release their devices before it ends, SIGKILL is what nothing can refuse */
+			pid_t pid = j->state->getPid();
+			if (pid > 0 && !termed && now - start >= 1000000)
+			{
+				termed = true;
+				eDebug(EXT3_TAG "the playback does not end after 1 s, terminating its process %d", (int)pid);
+				dumpProcess(pid);
+				kill(pid, SIGTERM);
+			}
+			if (pid > 0 && termed && !killed && now - start >= 2500000)
+			{
+				killed = true;
+				eDebug(EXT3_TAG "the playback process %d does not end, killing it", (int)pid);
+				kill(pid, SIGKILL);
+			}
+		}
 		if (now - last >= 2000000)
 		{
 			/* told again: a player that was still opening its source takes the first one only when it has got that far */
 			last = now;
 			if (j->player)
-				j->module->api()->command("q\n");
+				j->state->command("q\n");
 			else
 				g_atomic_int_set(&j->state->stop, 1);
 		}
 		if (!warned && now - start > 20000000)
 		{
 			warned = true;
-			eDebug(EXT3_TAG "a %s does not end, still waiting for it (its module stays loaded until it does)", j->player ? "playback" : "recording");
+			eDebug(EXT3_TAG "a %s does not end, still waiting for it", j->player ? "playback" : "recording");
 		}
 	}
+	gint64 ended = g_get_monotonic_time();
 	g_thread_join(j->thread);
-	usleep(20000); /* the last of the threads of the module itself */
-	if (j->player)
-	{
-		j->module->api()->set_message_callback(NULL, NULL);
-		j->module->api()->set_graphic_callback(NULL, NULL);
-	}
+	if (!j->player)
+		usleep(20000); /* the last of the threads of the module itself */
+	eDebug(EXT3_TAG "%s ended %d ms after it was told to stop", j->player ? "playback" : "recording", (int)((ended - start) / 1000));
 	delete j->link;
 	j->stream.reset();
-	j->module.reset(); /* unloads it */
-	if (j->player)
-	{
-		g_mutex_lock(&g_td_lock);
-		--g_td_players;
-		g_cond_broadcast(&g_td_cond);
-		g_mutex_unlock(&g_td_lock);
-	}
+	j->module.reset(); /* unloads it (recordings) */
 	delete j;
 	return NULL;
 }
@@ -486,13 +529,6 @@ void eExt3Teardown(GThread *thread, std::shared_ptr<eExt3ThreadState> state, std
 	j->link = link;
 	j->stream = stream;
 	j->player = player;
-	if (player)
-	{
-		g_mutex_lock(&g_td_lock);
-		++g_td_players;
-		g_cond_broadcast(&g_td_cond); /* a player waiting for the others to end, that is stopped itself, stops waiting */
-		g_mutex_unlock(&g_td_lock);
-	}
 	GThread *t = g_thread_new("ext3teardown", teardownThread, j);
 	g_thread_unref(t);
 }
@@ -562,6 +598,16 @@ long long eStaticServiceExt3Info::getFileSize(const eServiceReference &ref)
 	return 0;
 }
 
+RESULT eStaticServiceExt3Info::getEvent(const eServiceReference &ref, ePtr<eServiceEvent> &evt, time_t start_time)
+{
+	/* The EPG cache is keyed by sid/tsid/onid only; strip the stream URL so
+	 * IPTV refs with a path resolve to their EPG like the infobar does. */
+	eServiceReference epgref(ref);
+	epgref.path.clear();
+	evt = 0;
+	return eEPGCache::getInstance()->lookupEventTime(epgref, start_time, evt);
+}
+
 eAutoInitPtr<eServiceFactoryExt3> init_eServiceFactoryExt3(eAutoInitNumbers::service + 1, "eServiceFactoryExt3");
 
 /* ------------------------------------------------------------------ eServiceExt3 */
@@ -571,7 +617,6 @@ namespace {
 /* what the thread of a playback needs, alive until it is done */
 struct PlayerThreadArgs
 {
-	const Ext3PlayerApi *api;
 	std::vector<std::string> args;
 	eExt3Link *link;
 	std::shared_ptr<eExt3ThreadState> state;
@@ -583,7 +628,7 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	: m_ref(ref), m_pump(eApp, 1, "ext3player"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
 	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
-	  m_audio_current_id(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1)
+	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1)
 {
 	size_t pos = ref.path.find("&suburi=");
 	if (pos != std::string::npos)
@@ -608,6 +653,8 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	m_sub_timer = eTimer::create(eApp);
 	m_gfx_timer = eTimer::create(eApp);
 	m_gfx_hide_timer = eTimer::create(eApp);
+	m_passthrough_fix_timer = eTimer::create(eApp);
+	CONNECT(m_passthrough_fix_timer->timeout, eServiceExt3::passthroughFix);
 	CONNECT(m_poll_timer->timeout, eServiceExt3::poll);
 	CONNECT(m_sub_timer->timeout, eServiceExt3::pushTextSubtitles);
 	CONNECT(m_gfx_timer->timeout, eServiceExt3::pushGraphicSubtitles);
@@ -669,13 +716,8 @@ RESULT eServiceExt3::start()
 
 void eServiceExt3::launch()
 {
-	m_module = eExt3Module::load();
-	if (!m_module)
-	{
-		m_eof_sent = true;
-		emit(evEOF);
-		return;
-	}
+	/* the module is loaded by the thread of the player: dlopen of it waits for the loader lock, which a module that is
+	 * still being unloaded by a teardown thread holds, and the main thread must not wait for that */
 
 	/* the url a recording of it serves on a loopback port: one connection to the provider for both */
 	std::string url = m_url;
@@ -749,7 +791,7 @@ void eServiceExt3::launch()
 	}
 
 	/* the timeline of the player (open, first packets, decoder start) in a file: config.misc.ext3_debug */
-	if (eConfigManager::getConfigBoolValue("config.misc.ext3_debug", false))
+	if (eConfigManager::getConfigBoolValue("config.misc.ext3_debug", false) || access("/tmp/ext3_debug", F_OK) == 0)
 	{
 		static const char *debug[] = {
 			"--log", "/tmp/ext3player.log", "-L", "LOG_TIME:1", "-L", "LINUXDVB_DEBUG_LEVEL:10", "-L", "PLAYBACK_DEBUG_LEVEL:10",
@@ -765,11 +807,8 @@ void eServiceExt3::launch()
 	eDebug(EXT3_TAG "starting %s", cmdline.c_str());
 
 	m_link = new eExt3Link(&m_pump);
-	m_module->api()->set_message_callback(messageCallback, m_link);
-	m_module->api()->set_graphic_callback(graphicCallback, m_link);
 
 	PlayerThreadArgs *ta = new PlayerThreadArgs();
-	ta->api = m_module->api();
 	ta->args = args;
 	ta->link = m_link;
 	ta->state = m_state;
@@ -777,33 +816,193 @@ void eServiceExt3::launch()
 	m_poll_timer->start(200, false);
 }
 
+namespace {
+
+/* what ends the thread of a playback: the main thread is told and the teardown thread sees it as done */
+struct PlayerEnd
+{
+	PlayerThreadArgs *ta;
+	int ret;
+	PlayerEnd(PlayerThreadArgs *a): ta(a), ret(-1) {}
+	~PlayerEnd()
+	{
+		eExt3Msg m;
+		m.type = eExt3Msg::msgEnded;
+		m.value = ret;
+		ta->link->send(m);
+		std::shared_ptr<eExt3ThreadState> state = ta->state;
+		delete ta;
+		g_atomic_int_set(&state->done, 1);
+	}
+};
+
+bool readFull(int fd, void *buf, size_t n)
+{
+	char *p = static_cast<char*>(buf);
+	while (n)
+	{
+		ssize_t r = read(fd, p, n);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return false;
+		p += r;
+		n -= (size_t)r;
+	}
+	return true;
+}
+
+/* a graphic subtitle of the player process (ext3_host_wire.h) */
+bool readGraphic(int fd, eExt3Link *link)
+{
+	ext3_gfx_header h;
+	if (!readFull(fd, &h, sizeof(h)) || h.magic != EXT3_GFX_MAGIC || h.count > 64)
+		return false;
+	eExt3Msg m;
+	m.type = eExt3Msg::msgGraphic;
+	m.track = h.track;
+	m.start_ms = h.start_ms;
+	m.end_ms = h.end_ms;
+	m.window_w = h.window_w;
+	m.window_h = h.window_h;
+	for (uint32_t i = 0; i < h.count; ++i)
+	{
+		ext3_gfx_rect wr;
+		if (!readFull(fd, &wr, sizeof(wr)) || wr.w < 0 || wr.h < 0 || (size_t)wr.w * wr.h > 4096 * 4096)
+			return false;
+		eExt3Msg::Rect r;
+		r.x = wr.x;
+		r.y = wr.y;
+		r.w = wr.w;
+		r.h = wr.h;
+		r.rgba.resize((size_t)wr.w * wr.h * 4);
+		if (r.rgba.size() && !readFull(fd, &r.rgba[0], r.rgba.size()))
+			return false;
+		m.rects.push_back(r);
+	}
+	link->send(m);
+	return true;
+}
+
+}
+
+/* The playback is a process of its own (enigma2_ext3host runs the player module). The thread starts it, hands what it
+ * writes to the main thread and reports its end. Its stop is a signal when it takes too long: see teardownThread. */
 gpointer eServiceExt3::playerThread(gpointer data)
 {
 	PlayerThreadArgs *ta = static_cast<PlayerThreadArgs*>(data);
-	/* the playbacks before this one are still letting go of the decoders: wait for them here, not in the main thread */
-	g_mutex_lock(&g_td_lock);
-	gint64 until = g_get_monotonic_time() + 10000000;
-	while (g_td_players > 0 && !g_atomic_int_get(&ta->state->stop))
-		if (!g_cond_wait_until(&g_td_cond, &g_td_lock, until))
-			break;
-	g_mutex_unlock(&g_td_lock);
+	PlayerEnd end(ta);
+	eExt3ThreadState *state = ta->state.get();
+	if (g_atomic_int_get(&state->stop)) /* stopped before it began */
+		return NULL;
 
-	int ret = -1;
-	if (!g_atomic_int_get(&ta->state->stop)) /* stopped before it began */
+	std::string host = eEnv::resolve("${bindir}/enigma2_ext3host");
+	std::string module = eEnv::resolve("${libdir}/enigma2/libenigma2_ext3player.so");
+	int cmd[2], msg[2], gfx[2];
+	if (pipe2(cmd, O_CLOEXEC))
+		return NULL;
+	if (pipe2(msg, O_CLOEXEC))
 	{
-		std::vector<char*> argv;
-		for (size_t i = 0; i < ta->args.size(); ++i)
-			argv.push_back(const_cast<char*>(ta->args[i].c_str()));
-		argv.push_back(NULL);
-		ret = ta->api->run((int)ta->args.size(), &argv[0]);
+		close(cmd[0]); close(cmd[1]);
+		return NULL;
 	}
-	eExt3Msg m;
-	m.type = eExt3Msg::msgEnded;
-	m.value = ret;
-	ta->link->send(m);
-	std::shared_ptr<eExt3ThreadState> state = ta->state;
-	delete ta;
-	g_atomic_int_set(&state->done, 1);
+	if (pipe2(gfx, O_CLOEXEC))
+	{
+		close(cmd[0]); close(cmd[1]); close(msg[0]); close(msg[1]);
+		return NULL;
+	}
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, cmd[0], 0);
+	posix_spawn_file_actions_adddup2(&fa, msg[1], 3);
+	posix_spawn_file_actions_adddup2(&fa, gfx[1], 4);
+	/* a process of its own as serviceapp made it (new session, default signals, none blocked): signals that enigma2 ignores
+	 * or blocks are inherited through exec, and an ignored SIGTERM is discarded before the host can wait for it */
+	posix_spawnattr_t sa;
+	posix_spawnattr_init(&sa);
+	sigset_t none, dfl;
+	sigemptyset(&none);
+	sigemptyset(&dfl);
+	sigaddset(&dfl, SIGTERM);
+	sigaddset(&dfl, SIGINT);
+	sigaddset(&dfl, SIGHUP);
+	sigaddset(&dfl, SIGPIPE);
+	sigaddset(&dfl, SIGCHLD);
+	posix_spawnattr_setsigmask(&sa, &none);
+	posix_spawnattr_setsigdefault(&sa, &dfl);
+	posix_spawnattr_setflags(&sa, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSID);
+	std::vector<char*> argv;
+	argv.push_back(const_cast<char*>(host.c_str()));
+	argv.push_back(const_cast<char*>(module.c_str()));
+	for (size_t i = 0; i < ta->args.size(); ++i)
+		argv.push_back(const_cast<char*>(ta->args[i].c_str()));
+	argv.push_back(NULL);
+	pid_t pid = 0;
+	int err = posix_spawn(&pid, host.c_str(), &fa, &sa, &argv[0], environ);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&sa);
+	close(cmd[0]);
+	close(msg[1]);
+	close(gfx[1]);
+	if (err)
+	{
+		eDebug(EXT3_TAG "cannot start %s: %s", host.c_str(), strerror(err));
+		close(cmd[1]); close(msg[0]); close(gfx[0]);
+		return NULL;
+	}
+	fcntl(cmd[1], F_SETFL, O_NONBLOCK);
+	eDebug(EXT3_TAG "player process %d started", (int)pid);
+	state->setProcess(pid, cmd[1]);
+	if (g_atomic_int_get(&state->stop)) /* stopped while it was being started */
+		state->command("q\n");
+
+	std::string buf;
+	bool msgOpen = true, gfxOpen = true;
+	while (msgOpen || gfxOpen)
+	{
+		struct pollfd p[2];
+		int n = 0, mi = -1, gi = -1;
+		if (msgOpen) { p[n].fd = msg[0]; p[n].events = POLLIN; p[n].revents = 0; mi = n++; }
+		if (gfxOpen) { p[n].fd = gfx[0]; p[n].events = POLLIN; p[n].revents = 0; gi = n++; }
+		if (::poll(p, n, -1) < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (mi >= 0 && p[mi].revents)
+		{
+			char chunk[4096];
+			ssize_t r = read(msg[0], chunk, sizeof(chunk));
+			if (r > 0)
+			{
+				buf.append(chunk, (size_t)r);
+				size_t nl;
+				while ((nl = buf.find('\n')) != std::string::npos)
+				{
+					eExt3Msg m;
+					m.type = eExt3Msg::msgLine;
+					m.text = buf.substr(0, nl);
+					buf.erase(0, nl + 1);
+					ta->link->send(m);
+				}
+				if (buf.size() > (1 << 20))
+					buf.clear();
+			}
+			else if (r == 0 || errno != EINTR)
+				msgOpen = false;
+		}
+		if (gi >= 0 && p[gi].revents && !readGraphic(gfx[0], ta->link))
+			gfxOpen = false;
+	}
+	close(msg[0]);
+	close(gfx[0]);
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+		;
+	state->clearProcess();
+	end.ret = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	eDebug(EXT3_TAG "player process %d ended: %s %d", (int)pid, WIFEXITED(status) ? "exit code" : "killed by signal", WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
 	return NULL;
 }
 
@@ -850,6 +1049,7 @@ RESULT eServiceExt3::stop()
 	if (m_osd_gamma_set)
 		setGamma(0);
 	m_poll_timer->stop();
+	m_passthrough_fix_timer->stop();
 	m_sub_timer->stop();
 	m_gfx_timer->stop();
 	m_gfx_hide_timer->stop();
@@ -862,10 +1062,9 @@ RESULT eServiceExt3::stop()
 		/* not waited for: a thread of its own sees it out (eExt3Teardown), and a playback that starts now waits there */
 		g_atomic_int_set(&m_state->stop, 1);
 		if (!g_atomic_int_get(&m_state->done))
-			m_module->api()->command("q\n");
+			m_state->command("q\n");
 		m_link->detach();
-		eExt3Teardown(m_thread, m_state, m_module, m_link, std::shared_ptr<eSharedStream>(), true);
-		m_module.reset();
+		eExt3Teardown(m_thread, m_state, std::shared_ptr<eExt3Module>(), m_link, std::shared_ptr<eSharedStream>(), true);
 		m_thread = NULL;
 		m_link = NULL;
 	}
@@ -874,8 +1073,8 @@ RESULT eServiceExt3::stop()
 
 void eServiceExt3::send(const std::string &cmd)
 {
-	if (m_module && m_thread && !g_atomic_int_get(&m_state->done))
-		m_module->api()->command(cmd.c_str());
+	if (m_thread && !g_atomic_int_get(&m_state->done))
+		m_state->command(cmd.c_str());
 }
 
 void eServiceExt3::gotMessage(const eExt3Msg &m)
@@ -983,6 +1182,32 @@ void eServiceExt3::updateLiveAudio(const AudioStream &live)
 	}
 }
 
+/* Vu+ Ultimo4K / Duo4KSE: with AC-3 / E-AC-3 on passthrough the audio driver has to be started again after the player
+ * began (as serviceapp does): the Bluetooth audio output is switched on and off, which makes the driver set up the
+ * audio output again. config.misc.ext3_passthrough_fix, delay config.misc.ext3_passthrough_fix_delay (ms) */
+void eServiceExt3::passthroughFix()
+{
+	std::string btaudio = CFile::read("/proc/stb/audio/btaudio");
+	if (!btaudio.empty() && btaudio.find("off") != std::string::npos)
+	{
+		eDebug(EXT3_TAG "passthrough fix: toggling btaudio on and back off");
+		CFile::writeStr("/proc/stb/audio/btaudio", "on");
+		CFile::writeStr("/proc/stb/audio/btaudio", "off");
+	}
+}
+
+void eServiceExt3::schedulePassthroughFix()
+{
+	if (!eConfigManager::getConfigBoolValue("config.misc.ext3_passthrough_fix", false))
+		return;
+	std::string pass = CFile::read("/proc/stb/audio/ac3");
+	if (replace_all(replace_all(pass, "\r", ""), "\n", "") != "passthrough")
+		return;
+	int delay = eConfigManager::getConfigIntValue("config.misc.ext3_passthrough_fix_delay", 0);
+	m_passthrough_fix_timer->stop();
+	m_passthrough_fix_timer->start(1000 + delay, true);
+}
+
 /* decoder gamma (as iServiceInformation::sGamma): 0 SDR, 1 HDR, 2 HDR10, 3 HLG; the EGL OSD tone maps while it is HDR10 */
 void eServiceExt3::setGamma(int gamma)
 {
@@ -1032,6 +1257,8 @@ void eServiceExt3::handleLine(const std::string &line)
 			m_paused = false;
 			send("l\nal\nac\nvc\nsl\nsc\n");
 			emit(evUpdatedInfo);
+			/* serviceapp does it with the first info update, one second after the start of the player */
+			schedulePassthroughFix();
 			emit(evSeekableStatusChanged);
 			emit(evGstreamerPlayStarted);
 		}
@@ -1076,6 +1303,9 @@ void eServiceExt3::handleLine(const std::string &line)
 			else if (v.getStr("tc") == "arib-std-b67")
 				gamma = 3;
 		}
+		/* asked again every 2 s for a minute: tell the skin and the track menus only when something is new, every
+		 * evUpdatedInfo rebuilds the audio / subtitle selection and puts its cursor back on the active track */
+		VideoInfo old_video = m_video;
 		m_video.description = v.getStr("e");
 		m_video.profile = v.getStr("pr");
 		m_video.bit_depth = v.getInt("bd", 0);
@@ -1083,23 +1313,33 @@ void eServiceExt3::handleLine(const std::string &line)
 		m_video.dolby_vision = v.getInt("dv", 0);
 		m_video.sar_num = v.getInt("an", 0);
 		m_video.sar_den = v.getInt("ad", 0);
+		bool info_changed = size_changed || rate_changed || prog_changed || old_video.description != m_video.description ||
+			old_video.profile != m_video.profile || old_video.bit_depth != m_video.bit_depth ||
+			old_video.dolby_vision != m_video.dolby_vision || old_video.sar_num != m_video.sar_num || old_video.sar_den != m_video.sar_den;
 		/* a Dolby Vision stream with an HDR10 / HLG base layer plays as that; one without is still HDR */
 		if (m_video.dolby_vision > 0 && gamma <= 0)
 			gamma = 1;
 		if (gamma != m_gamma)
 		{
+			info_changed = true;
 			m_gamma = gamma;
 			eDebug(EXT3_TAG "video gamma %d (hdr %d, dv %d, %s)", m_gamma, hdr, m_video.dolby_vision, v.getStr("tc").c_str());
-			//setGamma(m_gamma);
+			setGamma(m_gamma);
 			emit(evVideoGammaChanged);
 		}
-		if (size_changed)
+		/* as serviceapp does: the three video events come with every answer that has the value, changed or not. AutoResolution
+		 * starts its 200 ms timer from them and reads the values then; a change filter lost the event for it when the
+		 * first answer had only some of the values. Only evUpdatedInfo is filtered (the track menus rebuild on it) */
+		if (m_width > 0 && m_height > 0)
 			emit(evVideoSizeChanged);
-		if (rate_changed)
+		if (m_framerate > 0)
 			emit(evVideoFramerateChanged);
-		if (prog_changed)
+		if (m_progressive >= 0)
 			emit(evVideoProgressiveChanged);
-		emit(evUpdatedInfo);
+		if (size_changed || rate_changed || prog_changed)
+			eDebug(EXT3_TAG "video %dx%d rate %d progressive %d reported", m_width, m_height, m_framerate, m_progressive);
+		if (info_changed)
+			emit(evUpdatedInfo);
 	}
 	else if (key == "a_l")
 	{
@@ -1121,6 +1361,11 @@ void eServiceExt3::handleLine(const std::string &line)
 			}
 			list.push_back(a);
 		}
+		bool list_changed = list.size() != m_audio.size();
+		for (size_t i = 0; !list_changed && i < list.size(); ++i)
+			list_changed = list[i].id != m_audio[i].id || list[i].description != m_audio[i].description ||
+				list[i].language != m_audio[i].language || list[i].channels != m_audio[i].channels ||
+				list[i].codec_name != m_audio[i].codec_name;
 		m_audio = list;
 		if (!m_audio_restored && !m_audio.empty())
 		{
@@ -1130,26 +1375,43 @@ void eServiceExt3::handleLine(const std::string &line)
 				m_audio_current_id = m_audio[m_stored_audio].id;
 				send("a" + std::to_string(m_audio_current_id) + "\n");
 				eDebug(EXT3_TAG "audio track %d remembered for this service", m_stored_audio);
+				list_changed = true;
 			}
 		}
-		emit(evUpdatedInfo);
+		if (list_changed)
+			emit(evUpdatedInfo);
 	}
 	else if (key == "a_c")
 	{
 		AudioStream a;
 		std::string enc;
 		readAudioEntry(v, a.id, enc, a.language, a.codec_name, a.channels, a.sample_rate, a.bitrate);
-		m_audio_current_id = a.id;
+		/* the answer to a poll that went out before a switch the user just made still names the old track: it must not
+		 * take the selection back */
+		bool pending = m_audio_pending_id >= 0 && g_get_monotonic_time() < m_audio_pending_until_us;
+		bool id_changed = false;
+		if (!pending || a.id == m_audio_pending_id)
+		{
+			id_changed = m_audio_current_id != a.id;
+			m_audio_current_id = a.id;
+			if (!pending || a.id == m_audio_pending_id)
+				m_audio_pending_id = -1;
+		}
 		/* the answer carries the live channel count and codec name: a DD+ track turns Atmos, a channel count changes */
 		if (a.channels > 0 || !a.codec_name.empty())
 			updateLiveAudio(a);
-		else
+		if (id_changed)
 			emit(evUpdatedInfo);
 	}
 	else if (key == "a_s" && !v.getInt("sts"))
 	{
-		m_audio_current_id = v.getInt("id", -1);
-		emit(evUpdatedInfo);
+		int id = v.getInt("id", -1);
+		bool id_changed = m_audio_current_id != id;
+		m_audio_current_id = id;
+		if (m_audio_pending_id == id || g_get_monotonic_time() >= m_audio_pending_until_us)
+			m_audio_pending_id = -1;
+		if (id_changed)
+			emit(evUpdatedInfo);
 	}
 	else if (key == "a_added")
 		send("al\nac\n");
@@ -1164,10 +1426,35 @@ void eServiceExt3::handleLine(const std::string &line)
 			s.language = v.arr[i].getStr("n");
 			list.push_back(s);
 		}
+		bool list_changed = !m_subs_ready || list.size() != m_player_subs.size();
+		for (size_t i = 0; !list_changed && i < list.size(); ++i)
+			list_changed = list[i].id != m_player_subs[i].id || list[i].description != m_player_subs[i].description ||
+				list[i].language != m_player_subs[i].language;
 		m_player_subs = list;
 		m_subs_ready = true;
-		rebuildSubtitleList();
-		emit(evUpdatedInfo);
+		if (list_changed)
+		{
+			rebuildSubtitleList();
+			emit(evUpdatedInfo);
+		}
+	}
+	else if (key == "BR")
+	{
+		/* compressed bytes of the selected video and audio track so far, 32 bit and wrapping, -1 for no such track */
+		gint64 now = g_get_monotonic_time();
+		gint64 vb = (gint64)v.getNum("v", -1), ab = (gint64)v.getNum("a", -1);
+		if (m_br_prev_us && now - m_br_prev_us >= 800000)
+		{
+			/* bytes * 8 / 1000 / (us / 1e6) == bytes * 8000 / us */
+			m_br_video_kbps = (vb >= 0 && m_br_v_prev >= 0) ? (int)(((vb - m_br_v_prev) & 0xFFFFFFFFLL) * 8000 / (now - m_br_prev_us)) : -1;
+			m_br_audio_kbps = (ab >= 0 && m_br_a_prev >= 0) ? (int)(((ab - m_br_a_prev) & 0xFFFFFFFFLL) * 8000 / (now - m_br_prev_us)) : -1;
+		}
+		if (!m_br_prev_us || now - m_br_prev_us >= 800000)
+		{
+			m_br_prev_us = now;
+			m_br_v_prev = vb;
+			m_br_a_prev = ab;
+		}
 	}
 	else if (key == "s_a")
 	{
@@ -1234,7 +1521,10 @@ void eServiceExt3::poll()
 	if (!m_playing)
 		return;
 	send("j\n");
-	if (m_tick == 25 || m_tick == 100)
+	if (m_tick % 5 == 0)
+		send("BR\n");
+	/* reads of /proc entries of the video driver: it can hold them for a while, and this is the main thread */
+	if (m_tick == 10 || m_tick == 25 || m_tick == 100)
 	{
 		/* what the video driver made of the stream: it makes the HDMI HDR signal from it (raw eotf: 0 SDR, 1 HLG, 2 ST2084) */
 		std::string eotf, gamma;
@@ -1243,7 +1533,8 @@ void eServiceExt3::poll()
 		std::getline(f2, gamma);
 		eDebug(EXT3_TAG "video driver: eotf '%s', gamma '%s' (player says gamma %d)", eotf.c_str(), gamma.c_str(), m_gamma);
 		/* the HDMI side: what the box was told to send (hdmi_hdrtype, hdr10_support) and what the TV can take */
-		static const char *procs[] = { "/proc/stb/video/hdmi_hdrtype", "/proc/stb/hdmi/hdr10_support", "/proc/stb/hdmi/hlg_support", "/proc/stb/hdmi/hdr10_support_choices", "/proc/stb/video/hdmi_colorspace", "/proc/stb/video/hdmi_colorimetry" };
+		static const char *procs[] = { "/proc/stb/video/hdmi_hdrtype", "/proc/stb/hdmi/hdr10_support", "/proc/stb/hdmi/hlg_support", "/proc/stb/hdmi/hdr10_support_choices", "/proc/stb/video/hdmi_colorspace", "/proc/stb/video/hdmi_colorimetry",
+			"/proc/stb/vmpeg/0/framerate", "/proc/stb/vmpeg/0/fallback_framerate", "/proc/stb/vmpeg/0/progressive", "/proc/stb/video/videomode", "/proc/stb/video/videomode_24hz" };
 		for (size_t i = 0; i < sizeof(procs) / sizeof(procs[0]); ++i)
 		{
 			std::string v;
@@ -1392,6 +1683,8 @@ int eServiceExt3::getInfo(int w)
 		return -1;
 	}
 	case sGamma: return m_gamma;
+	case sVideoBitrate: return m_br_video_kbps;
+	case sAudioBitrate: return m_br_audio_kbps;
 	case sHDRType:
 		/* sGamma 0 SDR, 1 HDR, 2 HDR10, 3 HLG -> sHDRType 0 SDR, 1 HDR10, 2 HLG, 3 HDR */
 		switch (m_gamma)
@@ -1498,6 +1791,10 @@ RESULT eServiceExt3::selectTrack(unsigned int i)
 	if (i >= m_audio.size())
 		return -1;
 	m_audio_current_id = m_audio[i].id;
+	m_audio_pending_id = m_audio_current_id;
+	m_audio_pending_until_us = g_get_monotonic_time() + 4000000;
+	m_br_a_prev = -1; /* another track: the counter starts over */
+	m_br_audio_kbps = -1;
 	setCacheEntry(true, (int)i);
 	send("a" + std::to_string(m_audio[i].id) + "\n");
 	return 0;

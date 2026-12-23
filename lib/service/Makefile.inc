@@ -131,13 +131,21 @@ service_libenigma2_ext3player_la_CPPFLAGS = \
 	-include $(srcdir)/service/ext3/include/ext3_defs.h \
 	$(FFMPEG_CFLAGS)
 
-service_libenigma2_ext3player_la_CFLAGS = -fvisibility=hidden -Wno-unused-parameter -Wno-unused-but-set-variable -Wno-unused-function
+service_libenigma2_ext3player_la_CFLAGS = -fexceptions -fvisibility=hidden -Wno-unused-parameter -Wno-unused-but-set-variable -Wno-unused-function
 
 service_libenigma2_ext3player_la_LDFLAGS = -module -avoid-version -shared -Wl,-Bsymbolic
 service_libenigma2_ext3player_la_LIBADD = $(FFMPEG_LIBS) -lpthread -lm $(LIBDL_LIBS)
 
+# the process that runs one playback of the module (see ext3/main/ext3_host.c): a playback that does not end is a signal
+bin_PROGRAMS = service/enigma2_ext3host
+
+service_enigma2_ext3host_SOURCES = service/ext3/main/ext3_host.c
+service_enigma2_ext3host_CPPFLAGS = -I$(srcdir)/service/ext3/include
+service_enigma2_ext3host_LDADD = -lpthread $(LIBDL_LIBS)
+
 EXTRA_DIST += \
 	service/ext3/LICENSE \
+	service/ext3/include/ext3_host_wire.h \
 	service/ext3/container/buff_ffmpeg.c \
 	service/ext3/container/cc_data.c \
 	service/ext3/container/cc_ffmpeg.c \

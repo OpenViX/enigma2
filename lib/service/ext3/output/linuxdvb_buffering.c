@@ -366,7 +366,7 @@ int32_t LinuxDvbBuffOpen(Context_t *context, char *type, int outfd, void *mtx)
 
         /* set before the thread runs: it clears the flag when it ends */
         hasBufferingThreadStarted = true;
-        if((error = pthread_create(&bufferingThread, &attr, (void *)&LinuxDvbBuffThread, context)) != 0) 
+        if((error = Ext3ThreadCreate(&bufferingThread, &attr, (void *)&LinuxDvbBuffThread, context)) != 0) 
         {
             buff_printf(10, "Creating thread, error:%d:%s\n", error, strerror(error));
 

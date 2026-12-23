@@ -31,6 +31,9 @@ def InitRecordingConfig():
 	config.misc.ext3_dts_eac3 = ConfigYesNo(default=False)
 	config.misc.ext3_truehd_eac3 = ConfigYesNo(default=False)
 	config.misc.ext3_heaac_aaclc = ConfigYesNo(default=False)
+	# Vu+ Ultimo4K / Duo4KSE: AC3+ passthrough fix (btaudio toggle after the start), as in serviceapp
+	config.misc.ext3_passthrough_fix = ConfigYesNo(default=False)
+	config.misc.ext3_passthrough_fix_delay = ConfigSelection(default=0, choices=[(i, "%d ms" % i) for i in range(0, 3100, 100)])
 	# writes the timeline of the built in player to /tmp/ext3player.log
 	config.misc.ext3_debug = ConfigYesNo(default=False)
 	config.recording.margin_before = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=3, wraparound=True)

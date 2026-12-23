@@ -500,7 +500,7 @@ static int32_t ffmpeg_start_fillerTHREAD(Context_t *context)
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
         hasfillerThreadStarted[hasfillerThreadStartedID] = 1;
-        if((error = pthread_create(&fillerThread, &attr, (void *)&ffmpeg_fillerTHREAD, context)) != 0)
+        if((error = Ext3ThreadCreate(&fillerThread, &attr, (void *)&ffmpeg_fillerTHREAD, context)) != 0)
         {
             hasfillerThreadStarted[hasfillerThreadStartedID] = 0;
             ffmpeg_printf(10, "Error creating filler thread, error:%d:%s\n", error,strerror(error));

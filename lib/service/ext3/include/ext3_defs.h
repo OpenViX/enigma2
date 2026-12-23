@@ -12,4 +12,12 @@
 #endif
 /* linux/dvb/audio.h has AUDIO_GET_PTS up to Linux 4.17 only */
 #define AUDIO_GET_PTS _IOR('o', 19, __u64)
+
+/* every thread of the module is made through here, so that a playback that cannot be ended can be cut down thread by
+ * thread (Ext3PlayerKillThreads in ext3_main.c): the standalone player had the end of its process for that */
+/* no system header here: this file is included before every source, and a header that comes first decides the feature
+ * macros (_XOPEN_SOURCE of lpcm.c) for it. The types are void *: pthread_t * and pthread_attr_t * go in as they are. */
+int Ext3ThreadCreate(void *thread, const void *attr, void *(*fn)(void *), void *arg);
+/* a line with the time, for the steps of a stop (what takes long shows in the log of enigma2) */
+void Ext3StopLog(const char *what);
 #endif

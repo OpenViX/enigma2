@@ -601,8 +601,11 @@ static int32_t PlaybackStop(Context_t  *context)
         context->playback->SlowMotion   = 0;
         context->playback->Speed        = 0;
 
+        Ext3StopLog("output stop");
         context->output->Command(context, OUTPUT_STOP, NULL);
+        Ext3StopLog("container stop");
         context->container->selectedContainer->Command(context, CONTAINER_STOP, NULL);
+        Ext3StopLog("container stopped");
 
     }
     else

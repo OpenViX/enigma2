@@ -3805,7 +3805,7 @@ static void ls_on_video(Context_t *context, int64_t pts)
     }
     ls_put_state(1);
     context->output->Command(context, OUTPUT_PAUSE, NULL);
-    if (pthread_create(&ls_tid, NULL, ls_thread, context) != 0)
+    if (Ext3ThreadCreate(&ls_tid, NULL, ls_thread, context) != 0)
     {
         ls_put_state(2);
         context->output->Command(context, OUTPUT_CONTINUE, NULL);
@@ -8379,7 +8379,7 @@ static int32_t container_ffmpeg_play(Context_t *context)
 
         /* before the thread exists: it clears the flag when it ends */
         PlayThreadSetRunning(1);
-        if((error = pthread_create(&PlayThread, &attr, (void *)&FFMPEGThread, context)) != 0)
+        if((error = Ext3ThreadCreate(&PlayThread, &attr, (void *)&FFMPEGThread, context)) != 0)
         {
             ffmpeg_printf(10, "Error creating thread, error:%d:%s\n", error,strerror(error));
 
@@ -8430,6 +8430,7 @@ static int32_t container_ffmpeg_stop(Context_t *context)
         usleep(5000);
     }
 
+    Ext3StopLog("play thread wait over");
     if (wait_time == 0)
     {
         /* force close */
@@ -8472,6 +8473,7 @@ static int32_t container_ffmpeg_stop(Context_t *context)
         }
     }
 
+    Ext3StopLog("avformat closed");
     if(g_avio_opts != NULL)
     {
         av_dict_free(&g_avio_opts);
