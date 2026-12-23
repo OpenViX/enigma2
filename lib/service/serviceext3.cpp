@@ -212,7 +212,48 @@ std::string fileDirName(const std::string &p) { size_t s = p.rfind('/'); return 
 std::string fileBaseName(const std::string &p) { size_t s = p.rfind('/'); return s == std::string::npos ? p : p.substr(s + 1); }
 
 /* path of a 5002 reference: the url, an optional "#User-Agent=..&Name=Value" of request headers, "&suburi=" */
-void parsePath(const std::string &path, std::string &url, std::string &useragent, std::string &headers)
+/* a parameter that is for the player and not for the server (as serviceapp takes them): the decryption keys of DASH and
+ * the representations to start with. Returns the option of the player for it, or NULL if it is no such parameter. */
+const char *playerOptionFor(const std::string &name)
+{
+	if (name == "cenc_decryption_key") return "-5";
+	if (name == "cenc_decryption_video_key") return "-6";
+	if (name == "cenc_decryption_audio_key") return "-7";
+	if (name == "sapp_dash_video_id") return "-0";
+	if (name == "sapp_dash_audio_id") return "-1";
+	return NULL;
+}
+
+/* takes the player parameters out of the url itself ("...mpd&cenc_decryption_key=..." or "?name=value&...") */
+void extractUrlPlayerOptions(std::string &url, std::vector<std::string> &extra)
+{
+	static const char *names[] = {"cenc_decryption_key", "cenc_decryption_video_key", "cenc_decryption_audio_key",
+		"sapp_dash_video_id", "sapp_dash_audio_id"};
+	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); ++n)
+	{
+		for (int sep = 0; sep < 2; ++sep)
+		{
+			std::string key = std::string(sep ? "?" : "&") + names[n] + "=";
+			size_t pos = url.find(key);
+			if (pos == std::string::npos)
+				continue;
+			size_t vstart = pos + key.size();
+			size_t vend = url.find('&', vstart);
+			std::string value = url.substr(vstart, vend == std::string::npos ? std::string::npos : vend - vstart);
+			extra.push_back(playerOptionFor(names[n]));
+			extra.push_back(value);
+			if (vend == std::string::npos)
+				url.erase(pos);
+			else if (sep) /* the next parameter takes the place of the first one */
+				url.replace(pos, vend - pos + 1, "?");
+			else
+				url.erase(pos, vend - pos);
+			break;
+		}
+	}
+}
+
+void parsePath(const std::string &path, std::string &url, std::string &useragent, std::string &headers, std::vector<std::string> *playerArgs = NULL)
 {
 	useragent = "Enigma2 Mediaplayer";
 	if (eConfigManager::getConfigBoolValue("config.mediaplayer.useAlternateUserAgent"))
@@ -224,9 +265,13 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 	if (pos == std::string::npos || !isHttp(p))
 	{
 		url = p;
+		if (playerArgs && isHttp(url))
+			extractUrlPlayerOptions(url, *playerArgs);
 		return;
 	}
 	url = p.substr(0, pos);
+	if (playerArgs)
+		extractUrlPlayerOptions(url, *playerArgs);
 	std::string extra = p.substr(pos + 1);
 	size_t i = 0;
 	while (i < extra.size())
@@ -240,6 +285,14 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 		std::string name = item.substr(0, eq), value = item.substr(eq + 1);
 		if (name == "User-Agent")
 			useragent = value;
+		else if (const char *opt = playerOptionFor(name))
+		{
+			if (playerArgs)
+			{
+				playerArgs->push_back(opt);
+				playerArgs->push_back(value);
+			}
+		}
 		else
 			headers += name + ": " + value + "\r\n"; /* the form ffmpeg and exteplayer3 take */
 	}
@@ -655,7 +708,7 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	size_t pos = ref.path.find("&suburi=");
 	if (pos != std::string::npos)
 		m_suburi = ref.path.substr(pos + 8);
-	parsePath(ref.path, m_url, m_useragent, m_headers);
+	parsePath(ref.path, m_url, m_useragent, m_headers, &m_player_args);
 
 	/* the tracks chosen for this stream the last time, kept with the other iptv services (as eServiceMP3 does) */
 	{
@@ -768,6 +821,9 @@ void eServiceExt3::launch()
 			args.push_back(m_headers);
 		}
 	}
+	/* DASH keys and representations given in the url, not to be sent to the server */
+	for (size_t i = 0; i < m_player_args.size(); ++i)
+		args.push_back(m_player_args[i]);
 	if (!m_suburi.empty() && extensionOf(m_suburi) != "srt")
 	{
 		args.push_back("-x");

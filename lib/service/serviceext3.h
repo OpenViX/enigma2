@@ -292,6 +292,7 @@ private:
 
 	eServiceReference m_ref;
 	std::string m_url, m_useragent, m_headers;
+	std::vector<std::string> m_player_args; /* player options taken from the url (DASH keys, representations) */
 	std::string m_suburi;
 	sigc::signal<void(iPlayableService*,int)> m_event;
 
