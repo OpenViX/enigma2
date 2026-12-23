@@ -15,6 +15,8 @@ extern "C" {
 #include <gif_lib.h>
 }
 
+#include <webp/decode.h>
+
 #define NANOSVG_ALL_COLOR_KEYWORDS
 #define NANOSVG_IMPLEMENTATION
 #include <nanosvg.h>
@@ -874,6 +876,55 @@ static void svg_load(Cfilepara* filepara, bool forceRGB = false)
 	}
 }
 
+// Decodes into a new[] buffer, as Cfilepara frees pic_buffer with delete [].
+// RGBA (32 bit) only when the image has alpha and forceRGB is not set, otherwise RGB (24 bit).
+static void webp_load(Cfilepara* filepara, bool forceRGB = false)
+{
+	CFile f(filepara->file, "rb");
+	if (!f)
+	{
+		eDebug("[ePicLoad] webp_load can't open %s", filepara->file);
+		return;
+	}
+	std::vector<uint8_t> data;
+	uint8_t chunk[16384];
+	size_t n;
+	while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0)
+		data.insert(data.end(), chunk, chunk + n);
+
+	WebPBitstreamFeatures features;
+	if (WebPGetFeatures(data.data(), data.size(), &features) != VP8_STATUS_OK || features.width <= 0 || features.height <= 0)
+	{
+		eDebug("[ePicLoad] webp_load not a valid WebP image %s", filepara->file);
+		return;
+	}
+	if (features.has_animation)
+	{
+		eDebug("[ePicLoad] webp_load animated WebP is not supported %s", filepara->file);
+		return;
+	}
+
+	const bool alpha = features.has_alpha && !forceRGB;
+	const int bpp = alpha ? 4 : 3;
+	const size_t stride = (size_t)features.width * bpp;
+	const size_t size = stride * features.height;
+	unsigned char *pic_buffer = new unsigned char[size];
+	uint8_t *ok = alpha ? WebPDecodeRGBAInto(data.data(), data.size(), pic_buffer, size, stride)
+		: WebPDecodeRGBInto(data.data(), data.size(), pic_buffer, size, stride);
+	if (!ok)
+	{
+		eDebug("[ePicLoad] webp_load decode failed %s", filepara->file);
+		delete [] pic_buffer;
+		return;
+	}
+
+	filepara->pic_buffer = pic_buffer;
+	filepara->bits = alpha ? 32 : 24;
+	filepara->transparent = alpha;
+	filepara->ox = features.width;
+	filepara->oy = features.height;
+}
+
 static void gif_load(Cfilepara* filepara, bool forceRGB = false)
 {
 	unsigned char *pic_buffer = NULL;
@@ -1072,6 +1123,8 @@ void ePicLoad::decodePic()
 				break;
 		case F_SVG:	svg_load(m_filepara);
 				break;
+		case F_WEBP:	webp_load(m_filepara);
+				break;
 	}
 }
 
@@ -1152,6 +1205,8 @@ void ePicLoad::decodeThumb()
 		case F_GIF:	gif_load(m_filepara, true);
 				break;
 		case F_SVG:	svg_load(m_filepara, true);
+				break;
+		case F_WEBP:	webp_load(m_filepara, true);
 				break;
 	}
 	//eDebug("[ePicLoad] getThumb picture loaded %s", m_filepara->file);
@@ -1803,11 +1858,12 @@ RESULT ePicLoad::setPara(int width, int height, double aspectRatio, int as, bool
 
 int ePicLoad::getFileType(const char * file)
 {
-	unsigned char id[10];
+	unsigned char id[12];
 	int fd = ::open(file, O_RDONLY);
 	if (fd == -1)
 		return -1;
-	if (::read(fd, id, 10) != 10)
+	ssize_t len = ::read(fd, id, sizeof(id));
+	if (len < 10)
 	{
 		eDebug("[ePicLoad] getFileType failed to read magic num");
 		close(fd);
@@ -1820,6 +1876,7 @@ int ePicLoad::getFileType(const char * file)
 	else if (id[0] == 0xff && id[1] == 0xd8 && id[2] == 0xff)			return F_JPEG;
 	else if (id[0] == 'B'  && id[1] == 'M' )					return F_BMP;
 	else if (id[0] == 'G'  && id[1] == 'I'  && id[2] == 'F')			return F_GIF;
+	else if (len == 12 && !memcmp(id, "RIFF", 4) && !memcmp(id + 8, "WEBP", 4))	return F_WEBP;
 	else if (id[0] == '<'  && id[1] == 's'  && id[2] == 'v' && id[3] == 'g')	return F_SVG;
 	else if (endsWith(file, ".svg"))						return F_SVG;
 	return -1;
