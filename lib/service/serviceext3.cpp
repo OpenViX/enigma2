@@ -535,6 +535,13 @@ void eExt3Teardown(GThread *thread, std::shared_ptr<eExt3ThreadState> state, std
 
 /* ------------------------------------------------------------------ factory */
 
+/* for Python (SystemInfo["Ext3Service"]): the 5002 service can play, its player process and module are installed */
+bool ext3ServiceAvailable()
+{
+	return access(eEnv::resolve("${bindir}/enigma2_ext3host").c_str(), X_OK) == 0 &&
+		access(eEnv::resolve("${libdir}/enigma2/libenigma2_ext3player.so").c_str(), R_OK) == 0;
+}
+
 eServiceFactoryExt3::eServiceFactoryExt3()
 {
 	ePtr<eServiceCenter> sc;
