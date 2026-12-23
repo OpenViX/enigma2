@@ -269,7 +269,7 @@ class ChannelsImporter():
 	def processFiles(self):
 		allFiles = self.workList + self.alternatives + ["bouquets.tv", "bouquets.radio"]
 		print("[ChannelsImporter][processFiles] Removing current channel list...")
-		for target in ["lamedb", "bouquets.", "userbouquet."]:
+		for target in ["lamedb", "bouquets.", "userbouquet.", "subbouquet."]:
 			self.removeFiles(self.DIR_ENIGMA2, target)
 		print("[ChannelsImporter][processFiles] Loading new channel list...")
 		for filename in allFiles:
