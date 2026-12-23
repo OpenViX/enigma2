@@ -1721,7 +1721,7 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 	def setCurrentRef(self, path):
 		self.current_ref = eServiceReference.fromDirectory(path)
 		# Magic: this sets extra things to show
-		self.current_ref.setName('16384:jpg 16384:jpeg 16384:png 16384:gif 16384:bmp 16384:svg')
+		self.current_ref.setName('16384:jpg 16384:jpeg 16384:png 16384:gif 16384:bmp 16384:svg 16384:webp')
 
 	def reloadList(self, sel=None, home=False):
 		self.reload_sel = sel
