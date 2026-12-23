@@ -21,6 +21,10 @@
 #include <lib/service/ext3/include/ext3player.h>
 #include <lib/service/sharedstream.h>
 #include <glib.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
 #include <deque>
 #include <map>
 #include <memory>
@@ -45,8 +49,47 @@ private:
 struct eExt3ThreadState
 {
 	volatile gint done;
-	volatile int stop; /* recordings */
-	eExt3ThreadState(): done(0), stop(0) {}
+	volatile int stop;
+	GMutex lock;
+	pid_t pid; /* playbacks: the process of the player (enigma2_ext3host), 0 before it is started and after it ended */
+	int cmd_fd; /* its stdin, -1 none */
+	eExt3ThreadState(): done(0), stop(0), pid(0), cmd_fd(-1) { g_mutex_init(&lock); }
+	~eExt3ThreadState() { g_mutex_clear(&lock); }
+	void setProcess(pid_t p, int fd)
+	{
+		g_mutex_lock(&lock);
+		pid = p;
+		cmd_fd = fd;
+		g_mutex_unlock(&lock);
+	}
+	pid_t getPid()
+	{
+		g_mutex_lock(&lock);
+		pid_t p = pid;
+		g_mutex_unlock(&lock);
+		return p;
+	}
+	void clearProcess()
+	{
+		g_mutex_lock(&lock);
+		pid = 0;
+		if (cmd_fd >= 0)
+			close(cmd_fd);
+		cmd_fd = -1;
+		g_mutex_unlock(&lock);
+	}
+	/* a command line for the player, if its process is there */
+	void command(const char *cmd)
+	{
+		g_mutex_lock(&lock);
+		if (cmd_fd >= 0)
+		{
+			size_t n = strlen(cmd);
+			if (write(cmd_fd, cmd, n) < 0 && errno != EAGAIN && errno != EINTR)
+				;
+		}
+		g_mutex_unlock(&lock);
+	}
 };
 
 /* what the threads of the module hand over to the main thread */
@@ -102,7 +145,7 @@ public:
 	int getInfo(const eServiceReference &ref, int w) { return 0; }
 	int isPlayable(const eServiceReference &ref, const eServiceReference &ignore, bool simulate) { return 1; }
 	long long getFileSize(const eServiceReference &ref);
-	RESULT getEvent(const eServiceReference &ref, ePtr<eServiceEvent> &ptr, time_t start_time) { ptr = 0; return -1; }
+	RESULT getEvent(const eServiceReference &ref, ePtr<eServiceEvent> &ptr, time_t start_time);
 };
 
 class eServiceFactoryExt3: public iServiceHandler
@@ -243,6 +286,8 @@ private:
 	static std::string cleanCodec(const std::string &e);
 	static std::string audioDescription(const AudioStream &a);
 	void setGamma(int gamma);
+	void passthroughFix();
+	void schedulePassthroughFix();
 	void updateLiveAudio(const AudioStream &live);
 
 	eServiceReference m_ref;
@@ -250,13 +295,12 @@ private:
 	std::string m_suburi;
 	sigc::signal<void(iPlayableService*,int)> m_event;
 
-	std::shared_ptr<eExt3Module> m_module;
 	eFixedMessagePump<eExt3Msg> m_pump;
 	eExt3Link *m_link;
 	GThread *m_thread;
 	std::shared_ptr<eExt3ThreadState> m_state;
 	bool m_started, m_playing, m_paused, m_stopped, m_eof_sent;
-	ePtr<eTimer> m_poll_timer, m_sub_timer, m_gfx_timer, m_gfx_hide_timer;
+	ePtr<eTimer> m_poll_timer, m_sub_timer, m_gfx_timer, m_gfx_hide_timer, m_passthrough_fix_timer;
 
 	int m_width, m_height, m_framerate, m_progressive, m_gamma;
 	bool m_osd_gamma_set;
@@ -270,6 +314,11 @@ private:
 	std::vector<AudioStream> m_audio;
 	std::map<int, AudioStream> m_live_audio; /* channels and codec name the player reported for the track that plays, by id */
 	int m_audio_current_id;
+	int m_audio_pending_id; /* a switch the user asked for that the player has not confirmed yet, -1 none */
+	gint64 m_audio_pending_until_us;
+	/* live bitrate from the byte counters of the player (BR), kbit/s, -1 unknown */
+	gint64 m_br_v_prev, m_br_a_prev, m_br_prev_us;
+	int m_br_video_kbps, m_br_audio_kbps;
 	int m_stored_audio; /* index of the audio track remembered for this service, -1 auto */
 	bool m_audio_restored, m_subs_ready; /* the remembered audio track was applied; the list of the player is known */
 	std::vector<SubStream> m_subs;
@@ -312,10 +361,10 @@ private:
 	std::string m_filename;
 	int m_state, m_error;
 	bool m_simulate;
-	std::shared_ptr<eExt3Module> m_module;
 	eFixedMessagePump<eExt3Msg> m_pump;
 	eExt3Link *m_link;
 	GThread *m_thread;
+	std::shared_ptr<eExt3Module> m_module;
 	std::shared_ptr<eExt3ThreadState> m_tstate;
 	std::shared_ptr<eSharedStream> m_stream; /* the connection of this recording is served to playback */
 	std::string m_url, m_useragent, m_headers;

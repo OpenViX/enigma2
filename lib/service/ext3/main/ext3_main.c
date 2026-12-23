@@ -1110,6 +1110,7 @@ static void StdinLine(char *line, size_t len)
     }
     if ('q' == line[0])
     {
+        Ext3StopLog("q received");
         /* The command loop may wait for the container lock, which the
          * reading thread holds while it waits for the network. abortRequested
          * makes the interrupt callback end that wait, so the loop gets to the
@@ -2520,12 +2521,135 @@ void Ext3PlayerCleanup(void)
     if (g_openDonePfd[1] >= 0) { close(g_openDonePfd[1]); g_openDonePfd[1] = -1; }
 }
 
+/* A player that does not end after q, for the thread that waits for it: no more reading, the decoders stopped and their
+ * devices released at once. The threads of the player that are stuck stay where they are (their descriptors point to
+ * /dev/null now); the module is not unloaded while they run. */
+void Ext3PlayerForceStop(void)
+{
+    PlaybackDieNow(1);
+    int result = LinuxDvbFallbackStop();
+    printf("forced stop, DVB cleanup result %d\n", result);
+    fflush(stdout);
+}
+
+/* ---- the threads of the module, to be cancelled when a playback does not end ---- */
+
+#define EXT3_MAX_THREADS 32
+static pthread_mutex_t g_thrMtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_thrId[EXT3_MAX_THREADS];
+static int g_thrUsed[EXT3_MAX_THREADS];
+
+typedef struct
+{
+    void *(*fn)(void *);
+    void *arg;
+} Ext3ThreadStart;
+
+static void Ext3ThreadUnregister(void *p)
+{
+    pthread_mutex_lock(&g_thrMtx);
+    g_thrUsed[(int)(intptr_t)p] = 0;
+    pthread_mutex_unlock(&g_thrMtx);
+}
+
+static void *Ext3ThreadTrampoline(void *p)
+{
+    Ext3ThreadStart start = *(Ext3ThreadStart *)p;
+    int i, slot = -1;
+    void *ret;
+
+    free(p);
+    pthread_mutex_lock(&g_thrMtx);
+    for (i = 0; i < EXT3_MAX_THREADS; i++)
+    {
+        if (!g_thrUsed[i])
+        {
+            g_thrUsed[i] = 1;
+            g_thrId[i] = pthread_self();
+            slot = i;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_thrMtx);
+    if (slot < 0)
+        return start.fn(start.arg);
+    /* also when the thread is cancelled or calls pthread_exit */
+    pthread_cleanup_push(Ext3ThreadUnregister, (void *)(intptr_t)slot);
+    ret = start.fn(start.arg);
+    pthread_cleanup_pop(1);
+    return ret;
+}
+
+int Ext3ThreadCreate(void *thread, const void *attr, void *(*fn)(void *), void *arg)
+{
+    int ret;
+    Ext3ThreadStart *start = malloc(sizeof(*start));
+
+    if (!start)
+        return EAGAIN;
+    start->fn = fn;
+    start->arg = arg;
+    ret = pthread_create((pthread_t *)thread, (const pthread_attr_t *)attr, Ext3ThreadTrampoline, start);
+    if (ret)
+        free(start);
+    return ret;
+}
+
+static void (*g_gateCb)(void *) = NULL;
+static void *g_gateCtx = NULL;
+
+void Ext3PlayerSetGateCallback(void (*cb)(void *), void *context)
+{
+    g_gateCtx = context;
+    g_gateCb = cb;
+}
+
+void Ext3StopLog(const char *what)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    printf("[ext3 stop %ld.%03ld] %s\n", (long)(ts.tv_sec % 100000), (long)(ts.tv_nsec / 1000000), what);
+    fflush(stdout);
+}
+
+void Ext3PlayerKillThreads(void)
+{
+    int i;
+    pthread_t self = pthread_self();
+
+    pthread_mutex_lock(&g_thrMtx);
+    for (i = 0; i < EXT3_MAX_THREADS; i++)
+    {
+        if (g_thrUsed[i] && !pthread_equal(g_thrId[i], self))
+            pthread_cancel(g_thrId[i]);
+    }
+    pthread_mutex_unlock(&g_thrMtx);
+    printf("threads of the player cancelled\n");
+    fflush(stdout);
+}
+
+int Ext3PlayerThreadsAlive(void)
+{
+    int i, n = 0;
+
+    pthread_mutex_lock(&g_thrMtx);
+    for (i = 0; i < EXT3_MAX_THREADS; i++)
+        n += g_thrUsed[i] ? 1 : 0;
+    pthread_mutex_unlock(&g_thrMtx);
+    return n;
+}
+
 static const Ext3PlayerApi g_ext3Api = {
     Ext3PlayerRun,
     Ext3PlayerCommand,
     Ext3PlayerSetMessageCallback,
     Ext3PlayerSetGraphicCallback,
     Ext3RecordRun,
+    Ext3PlayerForceStop,
+    Ext3PlayerKillThreads,
+    Ext3PlayerThreadsAlive,
+    Ext3PlayerSetGateCallback,
 };
 
 EXT3_EXPORT const Ext3PlayerApi *Ext3PlayerGetApi(void)
@@ -2757,7 +2881,7 @@ int Ext3PlayerRun(int argc, char* argv[])
         }
     	pthread_attr_init(&tattr);
     	pthread_attr_setdetachstate(&tattr, 1);
-    	pthread_create(&itid, &tattr, (void * (*)(void *)) PlaybackInitThread, (void *) &params);
+    	Ext3ThreadCreate(&itid, &tattr, (void * (*)(void *)) PlaybackInitThread, (void *) &params);
 
     	while( __atomic_load_n(&params.init_finished, __ATOMIC_ACQUIRE) == 0 )
     	{
@@ -2845,7 +2969,11 @@ int Ext3PlayerRun(int argc, char* argv[])
         pthread_mutex_lock(&playbackStartMtx);
         isPlaybackStarted = 1;
         pthread_mutex_unlock(&playbackStartMtx);
-        
+
+        /* the decoders are still held by the playback before this one: wait for it here, the open of the source was
+         * done beside its end */
+        if (g_gateCb)
+            g_gateCb(g_gateCtx);
         commandRetVal = g_player->output->Command(g_player, OUTPUT_OPEN, NULL);
         E2iSendMsg("{\"OUTPUT_OPEN\":{\"sts\":%d}}\n", commandRetVal);
         commandRetVal = g_player->playback->Command(g_player, PLAYBACK_PLAY, NULL);
@@ -3010,7 +3138,9 @@ int Ext3PlayerRun(int argc, char* argv[])
             }
             case 'q':
             {
+                Ext3StopLog("PLAYBACK_STOP");
                 commandRetVal = g_player->playback->Command(g_player, PLAYBACK_STOP, NULL);
+                Ext3StopLog("PLAYBACK_STOP done");
                 E2iSendMsg("{\"PLAYBACK_STOP\":{\"sts\":%d}}\n", commandRetVal);
                 break;
             }
@@ -3268,7 +3398,9 @@ int Ext3PlayerRun(int argc, char* argv[])
             }
         }
 
+        Ext3StopLog("OUTPUT_CLOSE");
         g_player->output->Command(g_player, OUTPUT_CLOSE, NULL);
+        Ext3StopLog("OUTPUT_CLOSE done");
     }
     
     if(NULL != g_player)

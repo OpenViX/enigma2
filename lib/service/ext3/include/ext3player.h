@@ -55,6 +55,16 @@ typedef struct
     int (*record)(const char *url, const char *user_agent, const char *headers, const char *filename,
                   volatile int *stop, Ext3RecordCallback cb, void *context,
                   Ext3RecordFeed feed, void *feed_context);
+    /* from another thread, for a player that does not end after its stop: the decoders are stopped and their devices
+     * released (what the end of the process did for the standalone player), without waiting for its threads */
+    void (*force_stop)(void);
+    /* a player that does not end after force_stop: every thread of the module is cancelled (not the caller's); the
+     * count of the threads that are still there is polled with threads_alive */
+    void (*kill_threads)(void);
+    int (*threads_alive)(void);
+    /* called by the player thread right before it opens the decoders: the front end holds it there while an earlier
+     * playback still has them, so the open of the source of a zap goes on beside the end of the old one */
+    void (*set_gate_callback)(void (*cb)(void *), void *context);
 } Ext3PlayerApi;
 
 #define EXT3_API_SYMBOL "Ext3PlayerGetApi"
@@ -67,6 +77,10 @@ void Ext3PlayerCommand(const char *line);
 void Ext3PlayerSetMessageCallback(Ext3MessageCallback cb, void *context);
 void Ext3PlayerSetGraphicCallback(Ext3GraphicCallback cb, void *context);
 void Ext3PlayerCleanup(void);
+void Ext3PlayerForceStop(void);
+void Ext3PlayerKillThreads(void);
+void Ext3PlayerSetGateCallback(void (*cb)(void *), void *context);
+int Ext3PlayerThreadsAlive(void);
 int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, const char *filename,
                   volatile int *stop, Ext3RecordCallback cb, void *context,
                   Ext3RecordFeed feed, void *feed_context);

@@ -25,8 +25,8 @@
 
 #include "debug.h"
 
-#define LIVE_PREROLL_MS       2000
-#define LIVE_PREROLL_WAIT_MS   5000
+#define LIVE_PREROLL_MS       500
+#define LIVE_PREROLL_WAIT_MS   1500
 #define LIVE_PREROLL_MAX_BYTES (32 * 1024 * 1024)
 #define LIVE_PREROLL_MAX_PKTS  8192
 /* a timestamp step larger than this ends the buffer: a new clock */
