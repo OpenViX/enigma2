@@ -1580,7 +1580,7 @@ class ChannelSelectionBase(Screen, HelpableScreen):
 		if not config.usage.multibouquet.value:
 			return 0
 		offset = 0
-		if 'userbouquet.' in bouquet.toCompareString():
+		if 'userbouquet.' in bouquet.toCompareString() or 'subbouquet.' in bouquet.toCompareString():
 			serviceHandler = eServiceCenter.getInstance()
 			servicelist = serviceHandler.list(bouquet)
 			if servicelist is not None:
