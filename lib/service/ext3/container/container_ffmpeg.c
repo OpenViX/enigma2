@@ -3393,6 +3393,17 @@ static int64_t context_duration_ms(AVFormatContext *av)
     return av->duration > 0 && av->duration != AV_NOPTS_VALUE ? av->duration / 1000 : 0;
 }
 
+/* 1 when the input has a length (a file or a stream on demand), 0 for a live
+ * input: no duration, or played in live TS mode (-v) */
+int container_ffmpeg_has_length(Context_t *context)
+{
+    AVFormatContext *av = avContextTab[0];
+
+    if (!av || (context && context->playback && context->playback->isTSLiveMode))
+        return 0;
+    return context_duration_ms(av) > 0;
+}
+
 static int64_t ts_seek_position(int64_t time_us, int64_t duration_us,
                                 int64_t bytes, int packet_size)
 {
