@@ -25,6 +25,8 @@ extern "C" {
 #include <nanosvg.h>
 #include <nanosvgrast.h>
 
+#include <webp/decode.h>
+
 // Thread-safe half of loadPNG(): read and convert the file into plain memory (`out.ok` tells whether it worked).
 void pngDecodeToBuffer(const char *filename, PngDecoded &out)
 {
@@ -714,6 +716,55 @@ ePtr<gPixmap> svgBufferToCachedPixmap(const char *filename, const std::vector<un
 	return result;
 }
 
+int loadWEBP(ePtr<gPixmap> &result, const char *filename, int cached)
+{
+	if (cached && (result = PixmapCache::Get(filename)))
+		return 0;
+
+	result = 0;
+	CFile infile(filename, "rb");
+	if (!infile)
+		return -1;
+	std::vector<uint8_t> data;
+	uint8_t chunk[16384];
+	size_t n;
+	while ((n = fread(chunk, 1, sizeof(chunk), infile)) > 0)
+		data.insert(data.end(), chunk, chunk + n);
+
+	WebPBitstreamFeatures features;
+	if (WebPGetFeatures(data.data(), data.size(), &features) != VP8_STATUS_OK || features.width <= 0 || features.height <= 0)
+	{
+		eWarning("[loadWEBP] not a valid WebP image %s", filename);
+		return -1;
+	}
+	if (features.has_animation)
+	{
+		eWarning("[loadWEBP] animated WebP is not supported %s", filename);
+		return -1;
+	}
+
+	// WebP files are mostly posters and photos, so the same accel rule as loadJPG()
+#ifdef HAVE_EGL
+	int webp_accel = gPixmap::accelNever;
+#else
+	int webp_accel = gPixmap::accelAuto;
+#endif
+	ePtr<gPixmap> pixmap = new gPixmap(features.width, features.height, 32, cached ? PixmapCache::PixmapDisposed : NULL, webp_accel);
+	gUnmanagedSurface *surface = pixmap->surface;
+	// straight into the surface, which is B, G, R, A in memory like loadJPG() writes it
+	if (!WebPDecodeBGRAInto(data.data(), data.size(), (uint8_t *)surface->data, (size_t)surface->stride * surface->y, surface->stride))
+	{
+		eWarning("[loadWEBP] decode failed %s", filename);
+		return -1;
+	}
+	surface->transparent = features.has_alpha;
+	result = pixmap;
+
+	if (cached)
+		PixmapCache::Set(filename, result);
+	return 0;
+}
+
 int loadImage(ePtr<gPixmap> &result, const char *filename, int accel, int width, int height, int cached, float scale, int keepAspect, int align)
 {
 	if (endsWith(filename, ".png"))
@@ -722,6 +773,8 @@ int loadImage(ePtr<gPixmap> &result, const char *filename, int accel, int width,
 		return loadSVG(result, filename, cached == -1 ? 1 : cached, width, height, scale, keepAspect, align);
 	else if (endsWith(filename, ".jpg"))
 		return loadJPG(result, filename, cached == -1 ? 0 : cached);
+	else if (endsWith(filename, ".webp"))
+		return loadWEBP(result, filename, cached == -1 ? 0 : cached);
 	return 0;
 }
 
