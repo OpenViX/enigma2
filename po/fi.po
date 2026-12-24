@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 16:18+0200\n"
-"PO-Revision-Date: 2026-12-22 17:25+0200\n"
+"POT-Creation-Date: 2026-12-24 14:49+0200\n"
+"PO-Revision-Date: 2026-12-24 15:38+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -3570,6 +3570,9 @@ msgstr "Valitse, muunnetaanko DTS / DTS-HD -ääniraidat Dolby Digital -muotoon.
 msgid "Choose whether Dolby TrueHD sound tracks should be transcoded to Dolby Digital."
 msgstr "Valitse, muunnetaanko Dolby TrueHD -ääniraidat Dolby Digital -muotoon."
 
+msgid "Choose whether HE-AAC sound tracks should be transcoded to AAC-LC in the FFPlayer."
+msgstr "Valitse, muunnetaanko HE-AAC-ääniraidat AAC-LC-muotoon FFPlayerillä."
+
 msgid "Choose whether WMA Pro sound tracks should be downmixed."
 msgstr "Valitse muunnetaanko WMA Pro-ääniraidat stereoksi."
 
@@ -4846,6 +4849,12 @@ msgstr "Debug tiedostoon"
 msgid "Debug+ Logs"
 msgstr "Debug+ lokit"
 
+msgid "Decode MP3 in software in the FFPlayer instead of using the box decoder."
+msgstr "Pura MP3-ääni ohjelmallisesti FFPlayer:llä laitteen oman purun sijaan."
+
+msgid "Decode WMA in software in the FFPlayer instead of using the box decoder."
+msgstr "Pura WMA-ääni ohjelmallisesti FFPlayer:llä laitteen oman purun sijaan."
+
 msgid "Decoder start delay"
 msgstr "Dekooderin käynnistysviive"
 
@@ -5217,6 +5226,9 @@ msgstr "Estä nopea kanavanvaihto tallennusten aikana"
 msgid "Disable Fast Channel Change"
 msgstr "Poista nopea kanavanvaihto käytöstä"
 
+msgid "Disable PCM resampling (FFPlayer)"
+msgstr "Poista PCM-uudelleennäytteistys käytöstä (FFPlayer)"
+
 msgid "Disable Picture in Picture"
 msgstr "Sulje PiP-kuva"
 
@@ -5288,6 +5300,9 @@ msgstr "Ei muutosta"
 
 msgid "Do not record"
 msgstr "Älä tallenna"
+
+msgid "Do not resample PCM audio in the FFPlayer."
+msgstr "Älä uudelleennäytteistä PCM-ääntä FFPlayer:llä."
 
 msgid "Do nothing"
 msgstr "Älä tee mitään"
@@ -7394,9 +7409,6 @@ msgstr "Kiintolevyn automaattinen sammutus"
 msgid "Harddisk setup"
 msgstr "Kiintolevyn asetukset"
 
-msgid "Hardware"
-msgstr "Laitteisto"
-
 #, python-format
 msgid "Hardware Version:\t%s\n"
 msgstr "Laitteistoversio:\t%s\n"
@@ -8506,6 +8518,9 @@ msgstr "LISTA"
 msgid "LNB"
 msgstr "LNB"
 
+msgid "LPCM injection (FFPlayer)"
+msgstr "LPCM-injektio (FFPlayer)"
+
 msgid "Label not defined"
 msgstr "Etumerkkiä ei ole määritetty"
 
@@ -8864,6 +8879,9 @@ msgstr "KK-PP-VVVV"
 
 msgid "MMA"
 msgstr "MMA"
+
+msgid "MP3 software decoding (FFPlayer)"
+msgstr "MP3-äänen ohjelmallinen purku (FFPlayer)"
 
 msgid "MUTE"
 msgstr "VAIMENNA"
@@ -13491,6 +13509,9 @@ msgstr "Lähetä DiSEqC"
 msgid "Send DiSEqC only on satellite change"
 msgstr "Lähetä DiSEqC vain satelliitin vaihdossa"
 
+msgid "Send LPCM audio to the box as injected PCM in the FFPlayer."
+msgstr "Lähetä LPCM-ääni laitteelle injektoituna PCM-äänenä FFPlayer:ssä."
+
 msgid "Senegal"
 msgstr "Senegal"
 
@@ -14626,12 +14647,6 @@ msgstr "SoftcamScript käynnissä"
 msgid "SoftcamScript select camscript"
 msgstr "Softcam komentosarja, valitse cam-komentosarja"
 
-msgid "Software (LATM/ADTS)"
-msgstr "Ohjelmisto (LATM/ADTS)"
-
-msgid "Software (all AAC)"
-msgstr "Ohjelmisto (kaikki AAC:t)"
-
 #, python-format
 msgid "Software Descrambling:\t%s\n"
 msgstr "Ohjelmistopohjainen purku:\t%s\n"
@@ -15392,7 +15407,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 22.12.2026 ---\n"
+"--- 24.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -16372,6 +16387,9 @@ msgstr "Käännös"
 msgid "Transmission mode"
 msgstr "Lähetystapa"
 
+msgid "Transode HE-AAC (FFPlayer)"
+msgstr "Muunna HE-AAC-ääni (FFPlayer)"
+
 msgid "Transparent"
 msgstr "Läpinäkyvä"
 
@@ -17311,6 +17329,9 @@ msgstr "WLAN-yhteys"
 msgid "WMA Pro Downmix"
 msgstr "WMA Pro stereoksi"
 
+msgid "WMA software decoding (FFPlayer)"
+msgstr "WMA-äänen ohjelmallinen purku (FFPlayer)"
+
 msgid "WPA"
 msgstr "WPA"
 
@@ -17851,6 +17872,12 @@ msgstr ""
 
 msgid "Write failed!"
 msgstr "Kirjoitus epäonnistui!"
+
+msgid "Write player log (FFPlayer)"
+msgstr "Kirjoita soittimen loki (FFPlayer)"
+
+msgid "Write the timeline of the FFPlayer to /tmp/ffplayer.log."
+msgstr "Tallenna FFPlayer:n aikajana tiedostoon /tmp/ffplayer.log."
 
 msgid "Write to /tmp/positionersetup.log"
 msgstr "Kirjoita /tmp/positionersetup.log:iin"
