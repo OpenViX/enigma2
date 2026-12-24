@@ -143,8 +143,16 @@ service_enigma2_ext3host_SOURCES = service/ext3/main/ext3_host.c
 service_enigma2_ext3host_CPPFLAGS = -I$(srcdir)/service/ext3/include
 service_enigma2_ext3host_LDADD = -lpthread $(LIBDL_LIBS)
 
+# exteplayer3 for the plugins that start the binary: a script that runs the host (enigma2 links /usr/bin/exteplayer3 to
+# it when there is no exteplayer3, see eServiceFactoryExt3)
+bin_SCRIPTS = service/enigma2_exteplayer3
+CLEANFILES += service/enigma2_exteplayer3
+service/enigma2_exteplayer3: $(srcdir)/service/ext3/main/enigma2_exteplayer3.in Makefile
+	$(AM_V_GEN)$(MKDIR_P) service && sed -e 's|@bindir@|$(bindir)|' -e 's|@libdir@|$(libdir)|' $(srcdir)/service/ext3/main/enigma2_exteplayer3.in > $@ && chmod +x $@
+
 EXTRA_DIST += \
 	service/ext3/LICENSE \
+	service/ext3/main/enigma2_exteplayer3.in \
 	service/ext3/include/ext3_host_wire.h \
 	service/ext3/container/buff_ffmpeg.c \
 	service/ext3/container/cc_data.c \

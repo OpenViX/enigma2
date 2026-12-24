@@ -16,25 +16,13 @@ def InitRecordingConfig():
 		(("5002",), _("5002 only"))])
 	config.recording.iptv_single_connection = ConfigYesNo(default=False)
 	# built in 5002 (ffmpeg) player, software decoding of audio formats the box cannot decode itself
-	config.misc.ext3_aac_swdec = ConfigSelection(default=0, choices=[(0, _("Hardware")), (1, _("Software (LATM/ADTS)")), (2, _("Software (all AAC)"))])
-	config.misc.ext3_ac3_swdec = ConfigYesNo(default=False)
-	config.misc.ext3_eac3_swdec = ConfigYesNo(default=False)
-	config.misc.ext3_dts_swdec = ConfigYesNo(default=False)
 	config.misc.ext3_mp3_swdec = ConfigYesNo(default=False)
 	config.misc.ext3_wma_swdec = ConfigYesNo(default=False)
-	config.misc.ext3_downmix = ConfigYesNo(default=False)
 	config.misc.ext3_lpcm_injection = ConfigYesNo(default=False)
 	config.misc.ext3_no_pcm_resampling = ConfigYesNo(default=False)
 	# HD audio the box can neither pass through nor decode: transcoded to Dolby Digital (+)
-	config.misc.ext3_dts_ac3 = ConfigYesNo(default=False)
-	config.misc.ext3_truehd_ac3 = ConfigYesNo(default=False)
-	config.misc.ext3_dts_eac3 = ConfigYesNo(default=False)
-	config.misc.ext3_truehd_eac3 = ConfigYesNo(default=False)
 	config.misc.ext3_heaac_aaclc = ConfigYesNo(default=False)
-	# Vu+ Ultimo4K / Duo4KSE: AC3+ passthrough fix (btaudio toggle after the start), as in serviceapp
-	config.misc.ext3_passthrough_fix = ConfigYesNo(default=False)
-	config.misc.ext3_passthrough_fix_delay = ConfigSelection(default=0, choices=[(i, "%d ms" % i) for i in range(0, 3100, 100)])
-	# writes the timeline of the built in player to /tmp/ext3player.log
+	# writes the timeline of the FFPlayer to /tmp/ffplayer.log
 	config.misc.ext3_debug = ConfigYesNo(default=False)
 	config.recording.margin_before = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=3, wraparound=True)
 	config.recording.margin_after = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=5, wraparound=True)

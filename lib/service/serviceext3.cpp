@@ -33,7 +33,7 @@
 
 extern char **environ;
 
-#define EXT3_TAG "[eServiceExt3] "
+#define EXT3_TAG "[FFPlayer] "
 
 DEFINE_REF(eStaticServiceExt3Info)
 DEFINE_REF(eServiceFactoryExt3)
@@ -599,7 +599,7 @@ void eExt3Teardown(GThread *thread, std::shared_ptr<eExt3ThreadState> state, std
 	j->link = link;
 	j->stream = stream;
 	j->player = player;
-	GThread *t = g_thread_new("ext3teardown", teardownThread, j);
+	GThread *t = g_thread_new("ffplayer-teardown", teardownThread, j);
 	g_thread_unref(t);
 }
 
@@ -627,6 +627,24 @@ bool ext3ServiceAvailable()
 		access(eEnv::resolve("${libdir}/enigma2/libenigma2_ext3player.so").c_str(), R_OK) == 0;
 }
 
+/* Plugins start /usr/bin/exteplayer3 themselves (E2iPlayer and others). Without that binary the script that runs the
+ * player of enigma2 in its place (enigma2_exteplayer3) is linked there. A binary or a link that is already there is left
+ * alone, so an installed exteplayer3 is always the one that is used. */
+static void provideExteplayer3()
+{
+	static const char *const path = "/usr/bin/exteplayer3";
+	struct stat st;
+	if (lstat(path, &st) == 0)
+		return;
+	const std::string script = eEnv::resolve("${bindir}/enigma2_exteplayer3");
+	if (access(script.c_str(), X_OK) != 0 || !ext3ServiceAvailable())
+		return;
+	if (symlink(script.c_str(), path) == 0)
+		eDebug(EXT3_TAG "exteplayer3 for plugins: %s -> %s", path, script.c_str());
+	else
+		eDebug(EXT3_TAG "cannot link %s: %m", path);
+}
+
 eServiceFactoryExt3::eServiceFactoryExt3()
 {
 	ePtr<eServiceCenter> sc;
@@ -636,6 +654,7 @@ eServiceFactoryExt3::eServiceFactoryExt3()
 		std::list<std::string> extensions; /* 5002 is only ever used by reference type */
 		sc->addServiceFactory(eServiceFactoryExt3::id, this, extensions);
 	}
+	provideExteplayer3();
 	m_service_info = new eStaticServiceExt3Info();
 }
 
@@ -717,7 +736,7 @@ struct PlayerThreadArgs
 }
 
 eServiceExt3::eServiceExt3(const eServiceReference &ref)
-	: m_ref(ref), m_pump(eApp, 1, "ext3player"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
+	: m_ref(ref), m_pump(eApp, 1, "ffplayer"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
 	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_pip_decoder(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
 	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1)
@@ -942,10 +961,10 @@ void eServiceExt3::launch()
 		args.push_back("-L");
 		args.push_back("EXT3_VERBOSE:1");
 	}
-	if (eConfigManager::getConfigBoolValue("config.misc.ext3_debug", false) || access("/tmp/ext3_debug", F_OK) == 0)
+	if (eConfigManager::getConfigBoolValue("config.misc.ext3_debug", false) || access("/tmp/ffplayer_debug", F_OK) == 0)
 	{
 		static const char *debug[] = {
-			"--log", "/tmp/ext3player.log", "-L", "LOG_TIME:1", "-L", "LINUXDVB_DEBUG_LEVEL:10", "-L", "PLAYBACK_DEBUG_LEVEL:10",
+			"--log", "/tmp/ffplayer.log", "-L", "LOG_TIME:1", "-L", "LINUXDVB_DEBUG_LEVEL:10", "-L", "PLAYBACK_DEBUG_LEVEL:10",
 			"-L", "OUTPUT_DEBUG_LEVEL:10", "-L", "VIDEO_MGR_DEBUG_LEVEL:10", "-L", "FFMPEG_DEBUG_LEVEL:10", "-L", "CONTAINER_DEBUG_LEVEL:10",
 		};
 		/* --log and its time stamps always, the levels (they print to the console too) at the trace level only */
@@ -965,7 +984,7 @@ void eServiceExt3::launch()
 	ta->args = args;
 	ta->link = m_link;
 	ta->state = m_state;
-	m_thread = g_thread_new("ext3player", playerThread, ta);
+	m_thread = g_thread_new("ffplayer", playerThread, ta);
 	m_poll_timer->start(200, false);
 }
 
@@ -2342,7 +2361,7 @@ void eServiceExt3::showGraphicCue(const GraphicCue &cue)
 /* ------------------------------------------------------------------ eServiceExt3Record */
 
 eServiceExt3Record::eServiceExt3Record(const eServiceReference &ref)
-	: m_ref(ref), m_state(stateIdle), m_error(0), m_simulate(false), m_pump(eApp, 1, "ext3record"),
+	: m_ref(ref), m_state(stateIdle), m_error(0), m_simulate(false), m_pump(eApp, 1, "ffrecord"),
 	  m_link(NULL), m_thread(NULL), m_tstate(new eExt3ThreadState())
 {
 	std::vector<std::string> playerArgs;
@@ -2454,7 +2473,7 @@ RESULT eServiceExt3Record::start(bool simulate)
 	ta->feed = m_stream ? feedCallback : NULL;
 	ta->feed_context = m_stream.get();
 	m_state = stateRecording;
-	m_thread = g_thread_new("ext3record", recordThread, ta);
+	m_thread = g_thread_new("ffrecord", recordThread, ta);
 	return 0;
 }
 
