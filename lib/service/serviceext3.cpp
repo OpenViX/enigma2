@@ -40,6 +40,17 @@ DEFINE_REF(eServiceFactoryExt3)
 DEFINE_REF(eServiceExt3)
 DEFINE_REF(eServiceExt3Record)
 
+/* a number tag (gain, peak, beats per minute) for getInfoObject, as the container of servicemp3 */
+class eExt3InfoContainer: public iServiceInfoContainer
+{
+	DECLARE_REF(eExt3InfoContainer);
+	double m_value;
+public:
+	eExt3InfoContainer(double value = 0): m_value(value) {}
+	double getDouble(unsigned int) const { return m_value; }
+};
+DEFINE_REF(eExt3InfoContainer)
+
 namespace {
 
 /* ------------------------------------------------------------------ minimal json (the output of the player) */
@@ -708,7 +719,7 @@ struct PlayerThreadArgs
 eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	: m_ref(ref), m_pump(eApp, 1, "ext3player"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
-	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
+	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_pip_decoder(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
 	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1)
 {
 	size_t pos = ref.path.find("&suburi=");
@@ -782,6 +793,28 @@ void eServiceExt3::emit(int event)
 	m_event((iPlayableService*)this, event);
 }
 
+/* PiP: PictureInPicture calls setTarget(1, true) before start(). The player then runs video only on /dev/dvb/adapter0/videoN
+ * and leaves the audio device, the HDR state of the OSD and the proc nodes of the main picture alone. */
+RESULT eServiceExt3::setTarget(int target, bool noaudio)
+{
+	if (m_started || m_stopped)
+		return -1;
+	if (target == 0)
+	{
+		m_pip_decoder = -1;
+		return 0;
+	}
+	char dev[40];
+	snprintf(dev, sizeof(dev), "/dev/dvb/adapter0/video%d", target);
+	if (target < 1 || target > 9 || access(dev, F_OK))
+	{
+		eDebug(EXT3_TAG "setTarget: %s does not exist, PiP unsupported", dev);
+		return -1;
+	}
+	m_pip_decoder = target;
+	return 0;
+}
+
 RESULT eServiceExt3::start()
 {
 	if (m_started || m_stopped)
@@ -835,6 +868,14 @@ void eServiceExt3::launch()
 		args.push_back("-x");
 		args.push_back(m_suburi);
 	}
+	if (m_pip_decoder >= 0)
+	{
+		/* video only: no subtitles, no audio options (the player drops the audio streams) */
+		args.push_back("--pip");
+		args.push_back(std::to_string(m_pip_decoder));
+	}
+	else
+	{
 	/* bitmap subtitles (DVB, PGS) are decoded by the player and come back as bitmaps, the directory only turns them on */
 	args.push_back("-G");
 	args.push_back("/tmp");
@@ -842,6 +883,7 @@ void eServiceExt3::launch()
 	args.push_back("1920");
 	args.push_back("-H");
 	args.push_back("1080");
+	}
 	static const struct { const char *key; const char *flag; bool integer; } options[] = {
 		{ "config.misc.ext3_aac_swdec", "-a", true },
 		{ "config.misc.ext3_ac3_swdec", "-3", false },
@@ -1309,7 +1351,7 @@ void eServiceExt3::passthroughFix()
 
 void eServiceExt3::schedulePassthroughFix()
 {
-	if (!eConfigManager::getConfigBoolValue("config.misc.ext3_passthrough_fix", false))
+	if (m_pip_decoder >= 0 || !eConfigManager::getConfigBoolValue("config.misc.ext3_passthrough_fix", false))
 		return;
 	std::string pass = CFile::read("/proc/stb/audio/ac3");
 	if (replace_all(replace_all(pass, "\r", ""), "\n", "") != "passthrough")
@@ -1322,6 +1364,8 @@ void eServiceExt3::schedulePassthroughFix()
 /* decoder gamma (as iServiceInformation::sGamma): 0 SDR, 1 HDR, 2 HDR10, 3 HLG; the EGL OSD tone maps while it is HDR10 */
 void eServiceExt3::setGamma(int gamma)
 {
+	if (m_pip_decoder >= 0) /* the OSD follows the main picture */
+		return;
 #ifdef HAVE_EGL
 	gEGLDC::setVideoGamma(gamma > 0 ? gamma : 0);
 #endif
@@ -1605,6 +1649,33 @@ void eServiceExt3::handleLine(const std::string &line)
 		m_pos_stamp_us = g_get_monotonic_time();
 		m_pos_valid = true;
 	}
+	else if (key == "m_t")
+	{
+		/* radio text / ICY title of the stream: rt, t (title), a (artist) */
+		std::string rt = v.getStr("rt"), t = v.getStr("t"), a = v.getStr("a");
+		if (t != m_tag_title || a != m_tag_artist || rt != m_tag_comment)
+		{
+			m_tag_title = t;
+			m_tag_artist = a;
+			m_tag_comment = rt;
+			emit(evUpdatedInfo);
+		}
+	}
+	else if (key == "tags")
+	{
+		for (size_t i = 0; i < v.obj.size(); ++i)
+			if (v.obj[i].second.type == Json::tStr)
+				m_file_tags[v.obj[i].first] = v.obj[i].second.str;
+		emit(evUpdatedInfo);
+	}
+	else if (key == "log")
+	{
+		/* "ffmpeg: HTTP error 404 Not Found (last opened: ...)": the last one is the error message of the service */
+		std::string t = v.type == Json::tStr ? v.str : std::string();
+		if (t.compare(0, 8, "ffmpeg: ") == 0)
+			m_error_message = t.substr(8);
+		eTrace(EXT3_TAG "%s", text.c_str());
+	}
 	else if (key == "PLAYBACK_PAUSE")
 	{
 		if (!v.getInt("sts"))
@@ -1621,7 +1692,7 @@ void eServiceExt3::handleLine(const std::string &line)
 	else if (key == "PLAYBACK_OPEN" || key == "OUTPUT_OPEN")
 		eTrace(EXT3_TAG "%s", text.c_str());
 	else if (key == "PLAYBACK_STOP" || key == "PLAYBACK_SEEK" || key == "PLAYBACK_SEEK_ABS" || key == "s_c" || key == "s_s" || key == "BR" ||
-		key == "EXTENDED" || key == "log" || key == "c_l" || key == "a_m")
+		key == "EXTENDED" || key == "c_l" || key == "a_m")
 	{
 	}
 }
@@ -1818,8 +1889,27 @@ int eServiceExt3::getInfo(int w)
 	case sTimeCreate:
 	case sIsCrypted:
 		return 0;
-	case sVideoPID: case sAudioPID: case sPCRPID: case sPMTPID: case sTXTPID: case sSID: case sONID: case sTSID: case sNamespace:
+	case sSID: return m_ref.getData(1);
+	case sVideoPID: case sAudioPID: case sPCRPID: case sPMTPID: case sTXTPID: case sONID: case sTSID: case sNamespace:
 		return -1;
+	/* the kinds of the answers, as servicemp3 and serviceapp give them: strings come from getInfoString, objects from getInfoObject */
+	case sTagTitle: case sTagArtist: case sTagAlbum: case sTagTitleSortname: case sTagArtistSortname: case sTagAlbumSortname:
+	case sTagDate: case sTagComposer: case sTagGenre: case sTagComment: case sTagExtendedComment: case sTagLocation:
+	case sTagHomepage: case sTagDescription: case sTagVersion: case sTagISRC: case sTagOrganization: case sTagCopyright:
+	case sTagCopyrightURI: case sTagContact: case sTagLicense: case sTagLicenseURI: case sTagCodec: case sTagAudioCodec:
+	case sTagVideoCodec: case sTagEncoder: case sTagLanguageCode: case sTagKeywords: case sTagChannelMode: case sUser+12:
+		return resIsString;
+	case sTagTrackGain: case sTagTrackPeak: case sTagAlbumGain: case sTagAlbumPeak: case sTagReferenceLevel:
+	case sTagBeatsPerMinute: case sTagImage: case sTagPreviewImage: case sTagAttachment:
+		return resIsPyObject;
+	case sTagTrackNumber: return fileTagNumber("track", 0);
+	case sTagTrackCount: return fileTagNumber("track", 1);
+	case sTagAlbumVolumeNumber: return fileTagNumber("disc", 0);
+	case sTagAlbumVolumeCount: return fileTagNumber("disc", 1);
+	case sTagBitrate: case sTagNominalBitrate: return fileTagNumber("bitrate", 0);
+	case sTagMinimumBitrate: case sTagMaximumBitrate: case sTagSerial: case sTagEncoderVersion: case sTagCRC:
+		return 0;
+	case sBuffer: return resNA;
 	}
 	return iServiceInformation::getInfo(w);
 }
@@ -1829,7 +1919,34 @@ std::string eServiceExt3::getInfoString(int w)
 	switch (w)
 	{
 	case sServiceref: return m_ref.toString();
-	case sProvider: return "ffmpeg";
+	case sProvider:
+		if (m_ref.path.find("://") != std::string::npos)
+			return m_ref.prov.empty() ? "IPTV" : m_ref.prov;
+		return "FILE";
+	/* what the stream says now (radio text, ICY) comes before the tags of the file */
+	case sTagTitle: return m_tag_title.empty() ? fileTag("title") : m_tag_title;
+	case sTagArtist: return m_tag_artist.empty() ? fileTag("artist") : m_tag_artist;
+	case sTagComment: return m_tag_comment.empty() ? fileTag("comment") : m_tag_comment;
+	case sTagAlbum: return fileTag("album");
+	case sTagTitleSortname: return fileTag("title-sort");
+	case sTagArtistSortname: return fileTag("artist-sort");
+	case sTagAlbumSortname: return fileTag("album-sort");
+	case sTagDate:
+	{
+		/* the year, as servicemp3 */
+		std::string d = fileTag("date");
+		return d.size() > 4 ? d.substr(0, 4) : d;
+	}
+	case sTagComposer: return fileTag("composer");
+	case sTagGenre: return fileTag("genre");
+	case sTagCopyright: return fileTag("copyright");
+	case sTagEncoder: return fileTag("encoder");
+	case sTagLanguageCode: return fileTag("language");
+	case sTagDescription: return fileTag("description");
+	case sTagOrganization: return fileTag("publisher");
+	case sTagISRC: return fileTag("isrc");
+	case sTagKeywords: return fileTag("keywords");
+	case sUser+12: return m_error_message;
 	case sVideoInfo:
 	{
 		char buff[100];
@@ -1869,6 +1986,41 @@ std::string eServiceExt3::getInfoString(int w)
 	}
 	}
 	return iServiceInformation::getInfoString(w);
+}
+
+std::string eServiceExt3::fileTag(const char *key) const
+{
+	std::map<std::string, std::string>::const_iterator i = m_file_tags.find(key);
+	return i == m_file_tags.end() ? std::string() : i->second;
+}
+
+/* "3/12": part 0 is the 3, part 1 the 12; a plain number has only part 0 */
+int eServiceExt3::fileTagNumber(const char *key, int part) const
+{
+	std::string t = fileTag(key);
+	if (t.empty())
+		return 0;
+	if (!part)
+		return atoi(t.c_str());
+	size_t slash = t.find('/');
+	return slash == std::string::npos ? 0 : atoi(t.c_str() + slash + 1);
+}
+
+ePtr<iServiceInfoContainer> eServiceExt3::getInfoObject(int w)
+{
+	const char *key = NULL;
+	switch (w)
+	{
+	case sTagTrackGain: key = "rg_track_gain"; break;
+	case sTagTrackPeak: key = "rg_track_peak"; break;
+	case sTagAlbumGain: key = "rg_album_gain"; break;
+	case sTagAlbumPeak: key = "rg_album_peak"; break;
+	case sTagBeatsPerMinute: key = "bpm"; break;
+	}
+	/* "-6.5 dB" and "0.98" are both read by atof */
+	double value = key ? atof(fileTag(key).c_str()) : 0.0;
+	ePtr<iServiceInfoContainer> container = new eExt3InfoContainer(value);
+	return container;
 }
 
 /* ---- audio */

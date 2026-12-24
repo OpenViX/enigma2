@@ -50,6 +50,7 @@
 #include <libswresample/swresample.h>
 #include <libavutil/opt.h>
 #include <libavutil/avstring.h>
+#include <libavutil/bprint.h>
 //#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 0, 100)
 #include <libavcodec/bsf.h>
 #include <libavcodec/avcodec.h>
@@ -1500,6 +1501,14 @@ void vorbis_software_decoder_set(const int32_t val)
 void opus_software_decoder_set(const int32_t val)
 {
     opus_software_decode = val;
+}
+
+/* picture in picture (--pip N): the number of the second video decoder, 0 for the main picture */
+static int32_t pip_decoder = 0;
+
+void pip_mode_set(const int32_t decoder)
+{
+    pip_decoder = decoder;
 }
 
 void stereo_software_decoder_set(const int32_t val)
@@ -3650,6 +3659,66 @@ static void radio_metadata_update(AVFormatContext *av, AVStream *stream,
     }
     else
         av_free(message);
+}
+
+/* The file tags of the container (ID3, Vorbis comments, MP4 atoms) as one {"tags":{...}} line, for the front end's
+ * title, artist, album ... info. A key is looked up under the names the formats use for it; case does not matter. */
+static void send_file_tags(AVFormatContext *av)
+{
+    static const char *const map[][5] = {
+        {"title", "title", "TIT2", NULL, NULL},
+        {"artist", "artist", "TPE1", NULL, NULL},
+        {"album", "album", "TALB", NULL, NULL},
+        {"title-sort", "title-sort", "sort_name", "TSOT", NULL},
+        {"artist-sort", "artist-sort", "sort_artist", "TSOP", NULL},
+        {"album-sort", "album-sort", "sort_album", "TSOA", NULL},
+        {"date", "date", "year", "TDRC", "TYER"},
+        {"composer", "composer", "TCOM", NULL, NULL},
+        {"genre", "genre", "TCON", NULL, NULL},
+        {"comment", "comment", "COMM", NULL, NULL},
+        {"track", "track", "TRCK", NULL, NULL},
+        {"disc", "disc", "TPOS", NULL, NULL},
+        {"copyright", "copyright", "TCOP", NULL, NULL},
+        {"encoder", "encoder", "encoded_by", "TSSE", NULL},
+        {"language", "language", "TLAN", NULL, NULL},
+        {"description", "description", "synopsis", NULL, NULL},
+        {"publisher", "publisher", "TPUB", NULL, NULL},
+        {"isrc", "isrc", "TSRC", NULL, NULL},
+        {"keywords", "keywords", NULL, NULL, NULL},
+        {"bpm", "bpm", "TBPM", NULL, NULL},
+        {"rg_track_gain", "replaygain_track_gain", NULL, NULL, NULL},
+        {"rg_track_peak", "replaygain_track_peak", NULL, NULL, NULL},
+        {"rg_album_gain", "replaygain_album_gain", NULL, NULL, NULL},
+        {"rg_album_peak", "replaygain_album_peak", NULL, NULL, NULL},
+    };
+    AVBPrint out;
+    unsigned i, j;
+    int count = 0;
+
+    if (!av)
+        return;
+    av_bprint_init(&out, 0, AV_BPRINT_SIZE_UNLIMITED);
+    av_bprintf(&out, "{\"tags\":{");
+    for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+    {
+        AVDictionaryEntry *e = NULL;
+        char *value;
+        for (j = 1; j < 5 && map[i][j] && !e; j++)
+            e = av_dict_get(av->metadata, map[i][j], NULL, 0);
+        if (!e || !e->value[0])
+            continue;
+        value = json_escape_metadata(e->value);
+        if (!value)
+            continue;
+        av_bprintf(&out, "%s\"%s\":\"%s\"", count++ ? "," : "", map[i][0], value);
+        av_free(value);
+    }
+    if (av->bit_rate > 0)
+        av_bprintf(&out, "%s\"bitrate\":\"%lld\"", count++ ? "," : "", (long long)av->bit_rate);
+    av_bprintf(&out, "}}\n");
+    if (count && av_bprint_is_complete(&out))
+        E2iSendMsg("%s", out.str);
+    av_bprint_finalize(&out, NULL);
 }
 
 /* DreamOS live A/V start sync: in live TS audio can trail video by >1 s and
@@ -7175,6 +7244,7 @@ int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uin
     read_stall_disarm();
 
     mpegts_latm_codec_fix(avContextTab[AVIdx]);
+    send_file_tags(avContextTab[AVIdx]);
 
 #ifdef USE_CUSTOM_IO
     /* opened: from here on the plain read function, as without the wait */
@@ -7881,6 +7951,12 @@ static int32_t update_tracks(Context_t *context, char *filename, int32_t initial
                 ffmpeg_printf(10, "CODEC_TYPE_AUDIO %d\n",get_codecpar(stream)->codec_type);
                 // do not discard any stream from second context
                 stream->discard = 0 == cAVIdx ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
+                /* picture in picture: video only, the audio device belongs to the main picture */
+                if (pip_decoder > 0)
+                {
+                    stream->discard = AVDISCARD_ALL;
+                    break;
+                }
                 if (encoding != NULL)
                 {
                     AVDictionaryEntry *lang;
