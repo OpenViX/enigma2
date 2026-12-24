@@ -4,6 +4,7 @@
  * "HH:MM:SS.mmm "; -L LOG_TIME:2 with the seconds since the start of the system, as the kernel log (dmesg)
  * "[ 1234.567890] "; log_time_prefix() is "" without it */
 extern int LOG_TIME;
+extern int EXT3_VERBOSE;
 const char *log_time_prefix(void);
 /* One log line, formatted once: kept in the ring of the last lines and returned (a buffer of the calling
  * thread, valid until its next call) */

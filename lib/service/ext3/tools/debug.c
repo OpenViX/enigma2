@@ -12,6 +12,8 @@
 #include <unistd.h>
 
 int LOG_TIME = 0;
+/* the console lines of the player that are not a module level (stop steps, parsing of -L): -L EXT3_VERBOSE:1 */
+int EXT3_VERBOSE = 0;
 
 const char *log_time_prefix(void)
 {
@@ -361,6 +363,7 @@ struct log_map
 	{ "MJPEG_SILENT", &MJPEG_SILENT },
 	{ "BCMA_DEBUG_LEVEL", &BCMA_DEBUG_LEVEL },
 	{ "BCMA_SILENT", &BCMA_SILENT },
+	{ "EXT3_VERBOSE", &EXT3_VERBOSE },
 	{ "PLUGIN_DEBUG_LEVEL", &PLUGIN_DEBUG_LEVEL },
 	{ "PLUGIN_SILENT", &PLUGIN_SILENT },
 	{ NULL, NULL },
@@ -370,7 +373,6 @@ int set_log_level(const char *level_str)
 {
 	const char *p;
 
-	printf("Parsing debug level: %s\n", level_str);
 
 	if( (p = strchr(level_str, ':')) == NULL)
 	{
@@ -380,18 +382,14 @@ int set_log_level(const char *level_str)
 
 	size_t level_name_len = p - level_str;
 	p++;
-	printf("converting level: \"%s\"\n", p);
 	int level = atoi(p);
 	struct log_map *m;
 
-	printf("level prefix len: %ld, level: %d\n", (long) level_name_len, level);
 
 	for( m = log_mapping; m->name; m++ )
 	{
-		printf("comparing %s with %.*s\n", m->name, (int) level_name_len, level_str );
 		if (strlen(m->name) == level_name_len && strncmp(m->name, level_str, level_name_len) == 0)
 		{
-			printf("match\n");
 			*m->level = level;
 			break;
 		}
