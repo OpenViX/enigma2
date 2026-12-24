@@ -105,6 +105,8 @@ extern void start_position_set(int64_t us);
 extern void cover_path_set(const char *path);
 
 extern void pcm_resampling_set(int32_t val);
+extern void pip_mode_set(int32_t decoder); /* container_ffmpeg.c: no audio tracks */
+extern void LinuxDvbPipSet(int32_t decoder); /* linuxdvb_mipsel.c: video device of the decoder, no global proc writes */
 extern void stereo_software_decoder_set(int32_t val);
 extern void pcm_audio_channel_set(int32_t val);
 extern void insert_pcm_as_lpcm_set(int32_t val);
@@ -1920,6 +1922,7 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
         OPT_FORCED_ONLY = 0x201, /* --forced-only, neither */
         OPT_COVER = 0x202, /* --cover, neither */
         OPT_LOG = 0x203, /* --log, neither */
+        OPT_PIP = 0x204, /* --pip N, neither: video only on the hardware decoder N (picture in picture) */
         OPT_DTS_AC3 = 0x100,
         OPT_TRUEHD_AC3,
         OPT_DTS_EAC3,
@@ -1936,6 +1939,7 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
         {"forced-only", no_argument, NULL, OPT_FORCED_ONLY},
         {"cover",       required_argument, NULL, OPT_COVER},
         {"log",         required_argument, NULL, OPT_LOG},
+        {"pip",         required_argument, NULL, OPT_PIP},
         {"dts-ac3",     no_argument, NULL, OPT_DTS_AC3},
         {"truehd-ac3",  no_argument, NULL, OPT_TRUEHD_AC3},
         {"dts-eac3",    no_argument, NULL, OPT_DTS_EAC3},
@@ -2016,6 +2020,22 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
             if (log_file_open(optarg) < 0)
                 printf("--log: cannot write to %s\n", optarg);
             break;
+        case OPT_PIP:
+        {
+            int decoder = atoi(optarg);
+            if (decoder < 1 || decoder > 9)
+            {
+                printf("--pip: the number of a second decoder (1..9), not \"%s\"\n", optarg);
+                ret = -1;
+            }
+            else
+            {
+                /* the audio of the streams is not played and nothing global of the main picture is touched */
+                pip_mode_set(decoder);
+                LinuxDvbPipSet(decoder);
+            }
+            break;
+        }
         case 'G':
             g_graphic_sub_path = optarg;
             break;

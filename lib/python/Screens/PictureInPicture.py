@@ -248,6 +248,21 @@ class PictureInPicture(Screen):
 					if not config.usage.hide_zap_errors.value:
 						Tools.Notifications.AddPopup(text="PiP...\n" + _("Connected transcoding, limit - no PiP!"), type=MessageBox.TYPE_ERROR, timeout=5, id="ZapPipError")
 					return 0
+				if service.toString().startswith("5002") and SystemInfo["Ext3Service"]:
+					# The built in ffmpeg player (serviceext3): video only on the second decoder.
+					# If it refuses the PiP target (no video1 device) the service is not played as PiP.
+					ext3pip = eServiceCenter.getInstance().play(service)
+					if ext3pip and not ext3pip.setTarget(1, True):
+						self.session.nav.pnav.setPiPService(service)
+						self.pipservice = ext3pip
+						self.pipservice.start()
+						self.currentService = ref
+						self.currentServiceReference = service
+						return 1
+					ext3pip = None
+					if not config.usage.hide_zap_errors.value:
+						Tools.Notifications.AddPopup(text="PiP...\n" + _("Incorrect service type for PiP!"), type=MessageBox.TYPE_ERROR, timeout=5, id="ZapPipError")
+					return 0
 				if service.toString().startswith("4097"):
 					# Try servicemp3 first (needs a dvbvideosink with the "decoder" property and a driver
 					# that accepts memory writes on the PiP video device).

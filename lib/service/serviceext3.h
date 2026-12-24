@@ -177,7 +177,7 @@ public:
 	RESULT connectEvent(const sigc::slot<void(iPlayableService*,int)> &event, ePtr<eConnection> &connection);
 	RESULT start();
 	RESULT stop();
-	RESULT setTarget(int target, bool noaudio = false) { return -1; }
+	RESULT setTarget(int target, bool noaudio = false);
 	RESULT seek(ePtr<iSeekableService> &ptr) { ptr = this; return 0; }
 	RESULT pause(ePtr<iPauseableService> &ptr) { ptr = this; return 0; }
 	RESULT info(ePtr<iServiceInformation> &ptr) { ptr = this; return 0; }
@@ -214,6 +214,7 @@ public:
 	RESULT getName(std::string &name);
 	int getInfo(int w);
 	std::string getInfoString(int w);
+	ePtr<iServiceInfoContainer> getInfoObject(int w);
 
 		// iAudioTrackSelection
 	int getNumberOfTracks();
@@ -305,6 +306,7 @@ private:
 
 	int m_width, m_height, m_framerate, m_progressive, m_gamma;
 	bool m_osd_gamma_set;
+	int m_pip_decoder; /* picture in picture: video only on this decoder (see setTarget), -1 for the main picture */
 	VideoInfo m_video;
 	int m_length_ms;
 	int m_pos_ms;
@@ -331,6 +333,11 @@ private:
 	std::multimap<int, TextPage> m_text_pages; /* by end_ms */
 	int m_text_shown_start;
 	std::deque<GraphicCue> m_gfx_cues;
+	std::string m_tag_title, m_tag_artist, m_tag_comment; /* stream metadata the player reports (radio text, ICY) */
+	std::map<std::string, std::string> m_file_tags; /* file tags of the container, by the keys of the player ("album", "track" ...) */
+	std::string m_error_message; /* the last error line of ffmpeg */
+	std::string fileTag(const char *key) const;
+	int fileTagNumber(const char *key, int part) const;
 };
 
 /* Records a stream with ffmpeg: the tracks of the source are copied to an MPEG-TS file as they are. */

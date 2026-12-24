@@ -57,7 +57,18 @@
 #define cERR_LINUXDVB_NO_ERROR      0
 #define cERR_LINUXDVB_ERROR        -1
 
-static const char VIDEODEV[] = "/dev/dvb/adapter0/video0";
+/* picture in picture (--pip N): the video decoder is /dev/dvb/adapter0/videoN and the /proc/stb/vmpeg/0 nodes, which
+ * are those of the main picture, are neither written nor read */
+static char VIDEODEV[] = "/dev/dvb/adapter0/video0";
+static int pipDecoder = 0;
+
+void LinuxDvbPipSet(int32_t decoder)
+{
+    if (decoder < 1 || decoder > 9)
+        return;
+    pipDecoder = decoder;
+    VIDEODEV[sizeof(VIDEODEV) - 2] = (char)('0' + decoder);
+}
 #ifdef HAVE_DREAMNEXTGEN
 /* the audio decoder of the dreamaudiod service */
 static const char AUDIODEV[] = "/dev/dvb/adapter0/dreamaudio0";
@@ -1092,7 +1103,7 @@ static void LinuxDvbSetFallbackFramerate(Context_t *context)
     uint32_t best = rates[0], i;
     FILE *f;
 
-    if (getenv("EXT3_NO_FALLBACK_FRAMERATE") != NULL)
+    if (getenv("EXT3_NO_FALLBACK_FRAMERATE") != NULL || pipDecoder)
         return;
     if (context->manager->video->Command(context, MANAGER_GET_TRACK, &track) < 0 ||
         track == NULL || track->frame_rate == 0)
@@ -1262,7 +1273,7 @@ static Context_t   *videoKickContext = NULL;
 static int LinuxDvbPublishedWidth(void)
 {
     char buf[32] = {0};
-    FILE *f = fopen("/proc/stb/vmpeg/0/xres", "r");
+    FILE *f = pipDecoder ? NULL : fopen("/proc/stb/vmpeg/0/xres", "r");
     if (!f)
         return -1;
     if (!fgets(buf, sizeof(buf), f))
@@ -2353,7 +2364,7 @@ static void LinuxDvbAskVideoInfo(void)
 
     if (videoInfo.progressive == -1)
     {
-        FILE *file = fopen(VIDEO_PROGRESSIVE_FILE, "r");
+        FILE *file = pipDecoder ? NULL : fopen(VIDEO_PROGRESSIVE_FILE, "r");
         if (file)
         {
             unsigned int progressive = 0;
