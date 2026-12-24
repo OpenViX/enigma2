@@ -1,0 +1,8 @@
+#!/bin/sh
+# exteplayer3 as the process of the built-in player (enigma2_ext3host), for the plugins that start /usr/bin/exteplayer3
+# themselves (E2iPlayer and others): the same command line, the same commands on stdin and the same json lines on
+# stderr. The host sends its json lines on fd 3, they go back to stderr here. The graphic subtitles it sends on fd 4
+# (RGBA, for enigma2) are dropped: the -G directory of exteplayer3 is not written by this one.
+BINDIR=@bindir@
+LIBDIR=@libdir@
+exec "$BINDIR/enigma2_ext3host" "$LIBDIR/enigma2/libenigma2_ext3player.so" exteplayer3 "$@" 3>&2 4>/dev/null

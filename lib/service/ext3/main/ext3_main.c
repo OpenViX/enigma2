@@ -2631,7 +2631,7 @@ void Ext3StopLog(const char *what)
     if (!EXT3_VERBOSE)
         return;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    printf("[ext3 stop %ld.%03ld] %s\n", (long)(ts.tv_sec % 100000), (long)(ts.tv_nsec / 1000000), what);
+    printf("[ffplayer stop %ld.%03ld] %s\n", (long)(ts.tv_sec % 100000), (long)(ts.tv_nsec / 1000000), what);
     fflush(stdout);
 }
 

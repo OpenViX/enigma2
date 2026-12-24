@@ -209,13 +209,13 @@ int main(int argc, char *argv[])
     handle = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!handle)
     {
-        fprintf(stderr, "[ext3host] cannot load %s: %s\n", argv[1], dlerror());
+        fprintf(stderr, "[ffplayer-host] cannot load %s: %s\n", argv[1], dlerror());
         return 3;
     }
     fn = (Ext3PlayerGetApiFn)dlsym(handle, EXT3_API_SYMBOL);
     if (!fn)
     {
-        fprintf(stderr, "[ext3host] %s has no player api\n", argv[1]);
+        fprintf(stderr, "[ffplayer-host] %s has no player api\n", argv[1]);
         return 3;
     }
     g_api = fn();
@@ -223,7 +223,7 @@ int main(int argc, char *argv[])
     g_api->set_graphic_callback(GraphicCallback, NULL);
     if (pthread_create(&tid, NULL, SignalThread, NULL) || pthread_create(&tid, NULL, StdinThread, NULL))
     {
-        fprintf(stderr, "[ext3host] cannot start threads\n");
+        fprintf(stderr, "[ffplayer-host] cannot start threads\n");
         return 3;
     }
     ret = g_api->run(argc - 2, argv + 2);
