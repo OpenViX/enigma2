@@ -26,6 +26,7 @@
 
 #include "ext3player.h"
 #include "ca_bundle.h"
+#include "drm_key16.h"
 
 #define REC_MAX_STREAMS 64
 #define REC_MAX_ATTEMPTS 12
@@ -51,6 +52,82 @@ static int InterruptCb(void *opaque)
 {
     RecCtx *ctx = opaque;
     return __atomic_load_n(ctx->stop, __ATOMIC_ACQUIRE) ? 1 : 0;
+}
+
+static int IsDash(AVFormatContext *ic)
+{
+    return ic->iformat && ic->iformat->name && strstr(ic->iformat->name, "dash");
+}
+
+static int64_t VariantBitrate(AVStream *st)
+{
+    AVDictionaryEntry *tag = av_dict_get(st->metadata, "variant_bitrate", NULL, 0);
+    return tag ? strtoll(tag->value, NULL, 10) : 0;
+}
+
+/* "name=value\n" lines to the options of the demuxer; the key options take every form of a key (UUID, base64..) */
+static void ApplyOptions(AVDictionary **opts, const char *lines)
+{
+    const char *p = lines;
+    while (p && *p)
+    {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        const char *eq = memchr(p, '=', len);
+        if (eq && eq > p && len < 512)
+        {
+            char name[128], value[512], key[33];
+            size_t nlen = (size_t)(eq - p), vlen = len - nlen - 1;
+            if (nlen < sizeof(name))
+            {
+                memcpy(name, p, nlen);
+                name[nlen] = 0;
+                memcpy(value, eq + 1, vlen);
+                value[vlen] = 0;
+                if (strstr(name, "decryption_") && drm_key16(key, value, vlen))
+                    av_dict_set(opts, name, key, 0);
+                else
+                    av_dict_set(opts, name, value, 0);
+            }
+        }
+        p = nl ? nl + 1 : p + len;
+    }
+}
+
+/* the representations of a DASH manifest are all streams of the demuxer: the best video and audio one is recorded and
+ * the others are not even downloaded (the demuxer reads only the streams that are not discarded) */
+static void SelectDashStreams(AVFormatContext *ic)
+{
+    int best[AVMEDIA_TYPE_NB];
+    int64_t score[AVMEDIA_TYPE_NB];
+    unsigned int i;
+    int t;
+
+    for (t = 0; t < AVMEDIA_TYPE_NB; t++)
+    {
+        best[t] = -1;
+        score[t] = -1;
+    }
+    for (i = 0; i < ic->nb_streams; i++)
+    {
+        AVStream *st = ic->streams[i];
+        enum AVMediaType type = st->codecpar->codec_type;
+        int64_t s;
+        if (type != AVMEDIA_TYPE_VIDEO && type != AVMEDIA_TYPE_AUDIO)
+            continue;
+        s = VariantBitrate(st) * 4096 + (type == AVMEDIA_TYPE_VIDEO ? (int64_t)st->codecpar->width * st->codecpar->height / 1024 : 0);
+        if (s > score[type])
+        {
+            score[type] = s;
+            best[type] = (int)i;
+        }
+    }
+    for (i = 0; i < ic->nb_streams; i++)
+    {
+        enum AVMediaType type = ic->streams[i]->codecpar->codec_type;
+        if ((type == AVMEDIA_TYPE_VIDEO || type == AVMEDIA_TYPE_AUDIO) && best[type] >= 0 && best[type] != (int)i)
+            ic->streams[i]->discard = AVDISCARD_ALL;
+    }
 }
 
 static int KeepType(enum AVMediaType type)
@@ -81,7 +158,7 @@ static void CloseInput(RecCtx *ctx, AVFormatContext **ic)
         avio_closep(&ctx->feed_src);
 }
 
-static int OpenInput(RecCtx *ctx, const char *url, const char *ua, const char *headers, AVFormatContext **out)
+static int OpenInput(RecCtx *ctx, const char *url, const char *ua, const char *headers, const char *options, AVFormatContext **out)
 {
     AVDictionary *opts = NULL;
     AVFormatContext *ic = avformat_alloc_context();
@@ -104,6 +181,7 @@ static int OpenInput(RecCtx *ctx, const char *url, const char *ua, const char *h
     /* the audio, video and subtitle tracks of a broadcast stream are found within the first seconds */
     av_dict_set(&opts, "analyzeduration", "5000000", 0);
     av_dict_set(&opts, "probesize", "5000000", 0);
+    ApplyOptions(&opts, options);
     if (ctx->feed)
     {
         AVIOInterruptCB icb;
@@ -144,6 +222,8 @@ static int OpenInput(RecCtx *ctx, const char *url, const char *ua, const char *h
         CloseInput(ctx, &ic);
         return ret;
     }
+    if (IsDash(ic))
+        SelectDashStreams(ic);
     *out = ic;
     return 0;
 }
@@ -162,7 +242,7 @@ static void MapStreams(AVFormatContext *ic, AVFormatContext *oc, int *map, int c
         int n;
 
         map[i] = -1;
-        if (!KeepType(type))
+        if (!KeepType(type) || in->discard == AVDISCARD_ALL)
             continue;
         n = counts[type]++;
         if (create)
@@ -199,7 +279,7 @@ static void MapStreams(AVFormatContext *ic, AVFormatContext *oc, int *map, int c
         map[i] = -1;
 }
 
-int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, const char *filename,
+int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, const char *options, const char *filename,
                   volatile int *stop, Ext3RecordCallback cb, void *context,
                   Ext3RecordFeed feed, void *feed_context)
 {
@@ -225,7 +305,7 @@ int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, 
     avformat_network_init();
     ca_bundle_setup(NULL);
 
-    ret = OpenInput(&ctx, url, user_agent, headers, &ic);
+    ret = OpenInput(&ctx, url, user_agent, headers, options, &ic);
     if (ret < 0)
     {
         cb(EXT3_REC_FAILED, ret, context);
@@ -312,7 +392,7 @@ int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, 
                     usleep(100000 * (attempts > 3 ? 5 : 1));
                 if (__atomic_load_n(stop, __ATOMIC_ACQUIRE))
                     break;
-                ret = OpenInput(&ctx, url, user_agent, headers, &ic);
+                ret = OpenInput(&ctx, url, user_agent, headers, options, &ic);
                 if (ret >= 0)
                     break;
             }

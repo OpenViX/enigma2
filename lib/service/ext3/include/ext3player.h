@@ -51,8 +51,10 @@ typedef struct
     void (*command)(const char *line);
     void (*set_message_callback)(Ext3MessageCallback cb, void *context);
     void (*set_graphic_callback)(Ext3GraphicCallback cb, void *context);
-    /* blocks until *stop is set or the recording ends; headers as "Name: value\r\n" lines */
-    int (*record)(const char *url, const char *user_agent, const char *headers, const char *filename,
+    /* blocks until *stop is set or the recording ends; headers as "Name: value\r\n" lines; options: input options of
+     * ffmpeg as "name=value\n" lines (DASH keys as cenc_decryption_key, any form of drm_key16.h, and the
+     * representations as video_rep_index / audio_rep_index), NULL or empty for none */
+    int (*record)(const char *url, const char *user_agent, const char *headers, const char *options, const char *filename,
                   volatile int *stop, Ext3RecordCallback cb, void *context,
                   Ext3RecordFeed feed, void *feed_context);
     /* from another thread, for a player that does not end after its stop: the decoders are stopped and their devices
@@ -81,7 +83,7 @@ void Ext3PlayerForceStop(void);
 void Ext3PlayerKillThreads(void);
 void Ext3PlayerSetGateCallback(void (*cb)(void *), void *context);
 int Ext3PlayerThreadsAlive(void);
-int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, const char *filename,
+int Ext3RecordRun(const char *url, const char *user_agent, const char *headers, const char *options, const char *filename,
                   volatile int *stop, Ext3RecordCallback cb, void *context,
                   Ext3RecordFeed feed, void *feed_context);
 extern Ext3GraphicCallback g_ext3GraphicCallback;

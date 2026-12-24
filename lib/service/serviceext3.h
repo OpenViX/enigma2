@@ -368,7 +368,7 @@ private:
 	std::shared_ptr<eExt3Module> m_module;
 	std::shared_ptr<eExt3ThreadState> m_tstate;
 	std::shared_ptr<eSharedStream> m_stream; /* the connection of this recording is served to playback */
-	std::string m_url, m_useragent, m_headers;
+	std::string m_url, m_useragent, m_headers, m_options; /* m_options: input options of the recorder (DASH keys) */
 	sigc::signal<void(iRecordableService*,int)> m_event;
 };
 
