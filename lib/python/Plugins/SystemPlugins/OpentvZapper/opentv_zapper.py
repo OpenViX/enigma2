@@ -17,7 +17,6 @@ from time import localtime, time, strftime, mktime
 # for pip
 from Screens.PictureInPicture import PictureInPicture
 from Components.SystemInfo import SystemInfo
-from enigma import ePoint, eSize
 
 debug_name = "opentv_zapper"
 download_interval = config.plugins.opentvzapper.update_interval.value * 60 * 60  # 6 hours
@@ -89,23 +88,12 @@ class RecordAdapter:
 
 
 class PipAdapter:
-	def __init__(self, session, hide=True):
-		self.hide = hide
+	def __init__(self, session):
 		self.session = session
 
-	def __hidePiP(self):
-		# set pip size to 1 pixel
-		x = y = 0
-		w = 1
-		self.session.pip.instance.move(ePoint(x, y))
-		self.session.pip.instance.resize(eSize(w, y))
-		self.session.pip["video"].instance.resize(eSize(w, y))
-
 	def __initPiP(self):
-		self.session.pip = self.session.instantiateDialog(PictureInPicture)
+		self.session.pip = self.session.instantiateDialog(PictureInPicture, background=True)  # hidden, leaves the main picture alone
 		self.session.pip.show()
-		if self.hide:
-			self.__hidePiP()
 		self.session.pipshown = True  # Always pretends it's shown (since the ressources are present)
 		newservice = self.session.nav.getCurrentlyPlayingServiceReference()
 		if self.session.pip.playService(newservice):

@@ -45,9 +45,13 @@ def closePip():
 	return False
 
 
+def isBackgroundPip(session):
+	return getattr(getattr(session, "pip", None), "background", False)
+
+
 def timedStopPipPigMode():
 	from Screens.InfoBar import InfoBar
-	if InfoBar.instance and InfoBar.instance.session:
+	if InfoBar.instance and InfoBar.instance.session and not isBackgroundPip(InfoBar.instance.session):
 		if SystemInfo["hasPIPVisibleProc"]:
 			open(SystemInfo["hasPIPVisibleProc"], "w").write("1")
 		elif hasattr(InfoBar.instance.session, "pip"):
@@ -61,7 +65,7 @@ PipPigModeTimer.callback.append(timedStopPipPigMode)
 
 def PipPigMode(value):
 	from Screens.InfoBar import InfoBar
-	if InfoBar.instance and InfoBar.instance.session and hasattr(InfoBar.instance.session, "pip") and config.av.pip_mode.value != "external":
+	if InfoBar.instance and InfoBar.instance.session and hasattr(InfoBar.instance.session, "pip") and not isBackgroundPip(InfoBar.instance.session) and config.av.pip_mode.value != "external":
 		if value:
 			PipPigModeTimer.stop()
 			global PipPigModeEnabled
@@ -91,9 +95,11 @@ class PictureInPictureZapping(Screen):
 class PictureInPicture(Screen):
 	playServiceExtensions = []
 
-	def __init__(self, session):
+	def __init__(self, session, background=False):
 		global pip_config_initialized
 		Screen.__init__(self, session)
+		# background: PiP used for a download (OpenTV zapper), hidden, and the main picture and the external PiP are left alone
+		self.background = background
 		self["video"] = VideoWindow()
 		self.pipActive = session.instantiateDialog(PictureInPictureZapping)
 		self.dishpipActive = session.instantiateDialog(Dishpip)
@@ -124,12 +130,15 @@ class PictureInPicture(Screen):
 	def __del__(self):
 		if self.pipservice:
 			del self.pipservice
-		self.setExternalPiP(False)
-		self.setSizePosMainWindow()
+		if not self.background:
+			self.setExternalPiP(False)
+			self.setSizePosMainWindow()
 		if hasattr(self, "dishpipActive") and self.dishpipActive is not None:
 			self.dishpipActive.setHide()
 
 	def relocate(self):
+		if self.background:
+			return
 		x = config.av.pip.value[0]
 		y = config.av.pip.value[1]
 		w = config.av.pip.value[2]
@@ -139,6 +148,12 @@ class PictureInPicture(Screen):
 
 	def LayoutFinished(self):
 		self.onLayoutFinish.remove(self.LayoutFinished)
+		if self.background:
+			# a window of 1 x 0 pixels in the corner
+			self.instance.move(ePoint(0, 0))
+			self.instance.resize(eSize(1, 0))
+			self["video"].instance.resize(eSize(1, 0))
+			return
 		self.relocate()
 		self.setExternalPiP(config.av.pip_mode.value == "external")
 
