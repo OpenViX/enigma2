@@ -1451,11 +1451,24 @@ int LinuxDvbPlay(Context_t  *context, char *type) {
          * at its first picture is what gives it its sound at once on a zap */
         eac3NoVideoEvents = LinuxDvbEac3NeedsRestart() && container_ffmpeg_has_length(context);
         linuxdvb_printf(10, "DD+ video events: %s\n", eac3NoVideoEvents ? "off (input with a length)" : "on");
-        if (writer && AUDIOTYPE_AC3_PLUS == writer->caps->dvbStreamType && LinuxDvbEac3NeedsRestart())
+        /* A live input gets no start restart either: the driver's DD+
+         * reconnect at the first picture redoes the routing itself, as a zap
+         * does. The restart routed DD+ again after it whenever the first
+         * picture came before the restart (the first zap from live TV to a
+         * 5002 service), and with no second picture to reconnect it the
+         * audio stayed silent. */
+        if (writer && AUDIOTYPE_AC3_PLUS == writer->caps->dvbStreamType && eac3NoVideoEvents)
         {
             linuxdvb_printf(10, "DD+ passthrough start, audio restart armed\n");
             clock_gettime(CLOCK_MONOTONIC, &eac3PlayTime);
             eac3Restart = 1;
+        }
+        else if (writer && AUDIOTYPE_AC3_PLUS == writer->caps->dvbStreamType && LinuxDvbEac3NeedsRestart())
+        {
+            /* live: settled as after the restart, so that a DD+ -> DD+ track
+             * switch only flushes */
+            linuxdvb_printf(10, "DD+ passthrough start of a live input, no audio restart\n");
+            eac3Settled = 1;
         }
         audioRunning = true;
         {

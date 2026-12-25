@@ -222,6 +222,84 @@ std::string extensionOf(const std::string &path)
 std::string fileDirName(const std::string &p) { size_t s = p.rfind('/'); return s == std::string::npos ? "." : p.substr(0, s); }
 std::string fileBaseName(const std::string &p) { size_t s = p.rfind('/'); return s == std::string::npos ? p : p.substr(s + 1); }
 
+int hexDigit(char c)
+{
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+	return -1;
+}
+
+bool isHex32(const std::string &s)
+{
+	if (s.size() != 32)
+		return false;
+	for (size_t i = 0; i < s.size(); ++i)
+		if (hexDigit(s[i]) < 0)
+			return false;
+	return true;
+}
+
+/* %xx decoding of one query value ('+' stays a '+'); false on a bad escape or a control character */
+bool percentDecode(const std::string &in, std::string &out)
+{
+	out.clear();
+	for (size_t i = 0; i < in.size(); ++i)
+	{
+		unsigned char c = in[i];
+		if (c == '%')
+		{
+			if (i + 2 >= in.size() || hexDigit(in[i + 1]) < 0 || hexDigit(in[i + 2]) < 0)
+				return false;
+			c = (unsigned char)(hexDigit(in[i + 1]) << 4 | hexDigit(in[i + 2]));
+			i += 2;
+		}
+		if (c < 0x20 || c == 0x7f)
+			return false;
+		out += (char)c;
+	}
+	return true;
+}
+
+/* ClearKey keys as: "KID:KEY" or "KID=KEY" pairs (32 hex digits each) separated by ',' ';' or blanks,
+ * or a bare KEY for every KID. Every pair is a --key kid:key of the player (CENC key per KID for DASH, HLS fMP4 and
+ * MP4), a bare key -5 (cenc_decryption_key). False, and nothing added, if any part of it is not a key. */
+bool clearKeysToArgs(const std::string &keys, std::vector<std::string> &args)
+{
+	std::vector<std::string> out;
+	size_t i = 0;
+	while (i < keys.size())
+	{
+		size_t e = keys.find_first_of(",; \t\r\n", i);
+		std::string tok = keys.substr(i, e == std::string::npos ? std::string::npos : e - i);
+		i = e == std::string::npos ? keys.size() : e + 1;
+		if (tok.empty())
+			continue;
+		size_t sep = tok.find(':');
+		if (sep == std::string::npos)
+			sep = tok.find('=');
+		if (sep != std::string::npos)
+		{
+			std::string kid = tok.substr(0, sep), key = tok.substr(sep + 1);
+			if (!isHex32(kid) || !isHex32(key))
+				return false;
+			out.push_back("--key");
+			out.push_back(lower(kid) + ":" + lower(key));
+		}
+		else if (isHex32(tok))
+		{
+			out.push_back("-5");
+			out.push_back(lower(tok));
+		}
+		else
+			return false;
+	}
+	if (out.empty())
+		return false;
+	args.insert(args.end(), out.begin(), out.end());
+	return true;
+}
+
 /* path of a 5002 reference: the url, an optional "#User-Agent=..&Name=Value" of request headers, "&suburi=" */
 /* a parameter that is for the player and not for the server (as serviceapp takes them): the decryption keys of DASH and
  * the representations to start with. Returns the option of the player for it, or NULL if it is no such parameter. */
@@ -262,6 +340,50 @@ void extractUrlPlayerOptions(std::string &url, std::vector<std::string> &extra)
 			break;
 		}
 	}
+	/* ClearKey keys in the url, "...mpd&keys=KID=KEY,KID=KEY[&manifest=dash]" every
+	 * pair a --key kid:key of the player. Left to the server unless the whole value
+	 * is keys; with keys, manifest=dash|mpd|hls goes as well (the demuxer finds the
+	 * format itself).
+	 */
+	bool haveKeys = false;
+	for (int sep = 0; sep < 2 && !haveKeys; ++sep)
+	{
+		std::string key = std::string(sep ? "?" : "&") + "keys=";
+		size_t pos = url.find(key);
+		if (pos == std::string::npos)
+			continue;
+		size_t vstart = pos + key.size();
+		size_t vend = url.find('&', vstart);
+		std::string value, raw = url.substr(vstart, vend == std::string::npos ? std::string::npos : vend - vstart);
+		if (!percentDecode(raw, value) || !clearKeysToArgs(value, extra))
+			continue;
+		haveKeys = true;
+		if (vend == std::string::npos)
+			url.erase(pos);
+		else if (sep)
+			url.replace(pos, vend - pos + 1, "?");
+		else
+			url.erase(pos, vend - pos);
+	}
+	for (int sep = 0; sep < 2 && haveKeys; ++sep)
+	{
+		std::string key = std::string(sep ? "?" : "&") + "manifest=";
+		size_t pos = url.find(key);
+		if (pos == std::string::npos)
+			continue;
+		size_t vstart = pos + key.size();
+		size_t vend = url.find('&', vstart);
+		std::string value = lower(url.substr(vstart, vend == std::string::npos ? std::string::npos : vend - vstart));
+		if (value != "dash" && value != "mpd" && value != "hls")
+			continue;
+		if (vend == std::string::npos)
+			url.erase(pos);
+		else if (sep)
+			url.replace(pos, vend - pos + 1, "?");
+		else
+			url.erase(pos, vend - pos);
+		break;
+	}
 }
 
 void parsePath(const std::string &path, std::string &url, std::string &useragent, std::string &headers, std::vector<std::string> *playerArgs = NULL)
@@ -296,6 +418,8 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 		std::string name = item.substr(0, eq), value = item.substr(eq + 1);
 		if (name == "User-Agent")
 			useragent = value;
+		else if (name == "keys" && playerArgs && clearKeysToArgs(value, *playerArgs))
+			; /* ClearKey keys, see clearKeysToArgs() */
 		else if (const char *opt = playerOptionFor(name))
 		{
 			if (playerArgs)
@@ -2374,6 +2498,26 @@ eServiceExt3Record::eServiceExt3Record(const eServiceReference &ref)
 			f == "-7" ? "cenc_decryption_audio_key" : f == "-0" ? "video_rep_index" : f == "-1" ? "audio_rep_index" : NULL;
 		if (name && playerArgs[i + 1].find('\n') == std::string::npos)
 			m_options += std::string(name) + "=" + playerArgs[i + 1] + "\n";
+	}
+	/* the ClearKey keys per KID (--key kid:key of the player): kid=key:kid=key for the DASH (cenc_decryption_keys) and
+	 * MP4 (decryption_keys) demuxers, and for the fMP4 segments of HLS */
+	{
+		std::string list, seg;
+		for (size_t i = 0; i + 1 < playerArgs.size(); i += 2)
+		{
+			if (playerArgs[i] != "--key")
+				continue;
+			std::string pair = playerArgs[i + 1];
+			size_t c = pair.find(':');
+			list += (list.empty() ? "" : ":") + pair.substr(0, c) + "=" + pair.substr(c + 1);
+			seg += (seg.empty() ? "" : "\\:") + pair.substr(0, c) + "\\=" + pair.substr(c + 1);
+		}
+		if (!list.empty())
+		{
+			m_options += "cenc_decryption_keys=" + list + "\n";
+			m_options += "decryption_keys=" + list + "\n";
+			m_options += "seg_format_options=decryption_keys=" + seg + "\n";
+		}
 	}
 	CONNECT(m_pump.recv_msg, eServiceExt3Record::gotMessage);
 }
