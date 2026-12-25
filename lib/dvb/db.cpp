@@ -2743,6 +2743,7 @@ RESULT eDVBDB::removeBouquet(const std::string &filename_regex)
 	ePtr<eDVBResourceManager> res;
 	eDVBResourceManager::getInstance(res);
 	res->getChannelList(db);
+	const std::regex expression(filename_regex);
 	std::string p = eEnv::resolve("${sysconfdir}/enigma2/");
 	DIR *dir = opendir(p.c_str());
 	if (!dir)
@@ -2756,7 +2757,7 @@ RESULT eDVBDB::removeBouquet(const std::string &filename_regex)
 		{
 			std::string path = entry->d_name;
 			eTrace("[eDVBDB] Processing bouquet '%s' for deletion.", path.c_str());
-			if (std::regex_search(path, std::regex(filename_regex)))
+			if (std::regex_search(path, expression))
 			{
 				eDebug("[eDVBDB] Found match with expression '%s' in path: '%s'", filename_regex.c_str(), (p+path).c_str());
 				if (path.find("subbouquet.") != std::string::npos) {
