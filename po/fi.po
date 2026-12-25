@@ -16387,7 +16387,7 @@ msgstr "Käännös"
 msgid "Transmission mode"
 msgstr "Lähetystapa"
 
-msgid "Transode HE-AAC (FFPlayer)"
+msgid "Transcode HE-AAC (FFPlayer)"
 msgstr "Muunna HE-AAC-ääni (FFPlayer)"
 
 msgid "Transparent"
