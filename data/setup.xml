@@ -263,7 +263,7 @@
 		<item level="2" text="WMA software decoding (FFPlayer)" description="Decode WMA in software in the FFPlayer instead of using the box decoder." requires="Ext3Service">config.misc.ext3_wma_swdec</item>
 		<item level="2" text="LPCM injection (FFPlayer)" description="Send LPCM audio to the box as injected PCM in the FFPlayer." requires="Ext3Service">config.misc.ext3_lpcm_injection</item>
 		<item level="2" text="Disable PCM resampling (FFPlayer)" description="Do not resample PCM audio in the FFPlayer." requires="Ext3Service">config.misc.ext3_no_pcm_resampling</item>
-		<item level="2" text="Transode HE-AAC (FFPlayer)" description="Choose whether HE-AAC sound tracks should be transcoded to AAC-LC in the FFPlayer." requires="Ext3Service">config.misc.ext3_heaac_aaclc</item>
+		<item level="2" text="Transcode HE-AAC (FFPlayer)" description="Choose whether HE-AAC sound tracks should be transcoded to AAC-LC in the FFPlayer." requires="Ext3Service">config.misc.ext3_heaac_aaclc</item>
 		<item level="2" text="Write player log (FFPlayer)" description="Write the timeline of the FFPlayer to /tmp/ffplayer.log." requires="Ext3Service">config.misc.ext3_debug</item>
 	</setup>
 	<setup key="HDMIRecord" title="HDMI Recording Settings" showOpenWebif="1">
