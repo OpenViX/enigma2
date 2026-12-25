@@ -1766,8 +1766,8 @@ class ImageManagerDownload(Screen):
 			selectedimage = currentSelected[0][0]
 			headers, fileurl = self.processAuthLogin(currentSelected[0][1])
 			fileloc = self.BackupDirectory + selectedimage
-			Tools.CopyFiles.downloadFile(fileurl, fileloc, selectedimage.replace("_usb", ""), headers=headers)
-			job = findPendingJob(_("Downloading"))
+			Tools.CopyFiles.downloadFile(fileurl, fileloc, selectedimage, headers=headers)
+			job = findPendingJob(selectedimage)
 			if job:
 				self.showJobView(job)
 			self.close()
