@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 21:49+0000\n"
+"POT-Creation-Date: 2026-12-25 13:30+0000\n"
 "PO-Revision-Date: 2026-02-07 11:44+0200\n"
 "Last-Translator: xcentaurix\n"
 "Language-Team: AndyBlacburn, j-ot, Trial, xcentaurix\n"
@@ -3570,6 +3570,9 @@ msgstr "Sollen DTS / DTS-HD Tonspuren zu Dolby Digital transkodiert werden?"
 msgid "Choose whether Dolby TrueHD sound tracks should be transcoded to Dolby Digital."
 msgstr "Sollen Dolby TrueHD Tonspuren zu Dolby Digital transkodiert werden?"
 
+msgid "Choose whether HE-AAC sound tracks should be transcoded to AAC-LC in the FFPlayer."
+msgstr "Sollen HE-AAC Tonspuren im FFPlayer zu AAC-LC transkodiert werden?"
+
 msgid "Choose whether WMA Pro sound tracks should be downmixed."
 msgstr "Soll WMA Pro Mehrkanalton zu Stereo heruntergemischt werden?"
 
@@ -4849,6 +4852,12 @@ msgstr "Debug in Datei"
 msgid "Debug+ Logs"
 msgstr "Debug+ Logs"
 
+msgid "Decode MP3 in software in the FFPlayer instead of using the box decoder."
+msgstr "MP3 im FFPlayer per Software dekodieren, statt den Dekoder des Receivers zu verwenden."
+
+msgid "Decode WMA in software in the FFPlayer instead of using the box decoder."
+msgstr "WMA im FFPlayer per Software dekodieren, statt den Dekoder des Receivers zu verwenden."
+
 msgid "Decoder start delay"
 msgstr "Dekoder-Startverzögerung"
 
@@ -5220,6 +5229,9 @@ msgstr "Deaktiviere FCC während Aufnahmen"
 msgid "Disable Fast Channel Change"
 msgstr "Deaktiviere schnellen Senderwechsel (FCC)"
 
+msgid "Disable PCM resampling (FFPlayer)"
+msgstr "PCM-Resampling deaktivieren (FFPlayer)"
+
 msgid "Disable Picture in Picture"
 msgstr "Bild-in-Bild ausschalten"
 
@@ -5291,6 +5303,9 @@ msgstr "Nicht ändern"
 
 msgid "Do not record"
 msgstr "Nicht aufnehmen"
+
+msgid "Do not resample PCM audio in the FFPlayer."
+msgstr "Die Abtastrate von PCM-Ton im FFPlayer nicht umrechnen."
 
 msgid "Do nothing"
 msgstr "Nichts machen"
@@ -8501,6 +8516,9 @@ msgstr ""
 msgid "LNB"
 msgstr "LNB"
 
+msgid "LPCM injection (FFPlayer)"
+msgstr "LPCM-Injektion (FFPlayer)"
+
 msgid "Label not defined"
 msgstr "Label nicht definiert"
 
@@ -8859,6 +8877,9 @@ msgstr ""
 
 msgid "MMA"
 msgstr ""
+
+msgid "MP3 software decoding (FFPlayer)"
+msgstr "MP3-Software-Dekodierung (FFPlayer)"
 
 msgid "MUTE"
 msgstr ""
@@ -10834,6 +10855,9 @@ msgstr "Gewählte Aufnahme wiedergeben"
 
 msgid "Play the selected recording"
 msgstr "Gewählte Aufnahme wiedergeben"
+
+msgid "Play with ffmpeg (5002)"
+msgstr "Mit ffmpeg wiedergeben (5002)"
 
 msgid "Playback"
 msgstr "Wiedergabe"
@@ -13462,6 +13486,9 @@ msgstr "DiSEqC senden"
 
 msgid "Send DiSEqC only on satellite change"
 msgstr "DiSEqC nur bei Sat-Wechsel senden"
+
+msgid "Send LPCM audio to the box as injected PCM in the FFPlayer."
+msgstr "LPCM-Ton im FFPlayer als injiziertes PCM an den Receiver senden."
 
 msgid "Senegal"
 msgstr "Senegal"
@@ -16327,6 +16354,9 @@ msgstr "Übersetzungen"
 msgid "Transmission mode"
 msgstr "Übertragungstyp"
 
+msgid "Transode HE-AAC (FFPlayer)"
+msgstr "HE-AAC transkodieren (FFPlayer)"
+
 msgid "Transparent"
 msgstr ""
 
@@ -17264,6 +17294,9 @@ msgstr "WLAN-Verbindung"
 msgid "WMA Pro Downmix"
 msgstr "WMA Pro Downmix"
 
+msgid "WMA software decoding (FFPlayer)"
+msgstr "WMA-Software-Dekodierung (FFPlayer)"
+
 msgid "WPA"
 msgstr ""
 
@@ -17804,6 +17837,12 @@ msgstr ""
 
 msgid "Write failed!"
 msgstr "Schreiben fehlgeschlagen."
+
+msgid "Write player log (FFPlayer)"
+msgstr "Player-Log schreiben (FFPlayer)"
+
+msgid "Write the timeline of the FFPlayer to /tmp/ffplayer.log."
+msgstr "Den zeitlichen Ablauf des FFPlayers nach /tmp/ffplayer.log schreiben."
 
 msgid "Write to /tmp/positionersetup.log"
 msgstr "Nach /tmp/positionersetup.log schreiben"
