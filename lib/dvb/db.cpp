@@ -2658,11 +2658,11 @@ RESULT eDVBDB::addOrUpdateBouquet(const std::string &name, const std::string &fi
 			return -1;
 		}
 		const char *tmpstr = PyUnicode_AsUTF8(refstr);
-		eDebug("[eDVBDB] ParsedReference: %s", tmpstr);
+		eTrace("[eDVBDB] ParsedReference: %s", tmpstr);
 		eServiceReference ref(tmpstr);
 		if (ref.valid())
 		{
-			eDebug("eDVBDB::appendServicesToBouquet push ref %s", tmpstr);
+			eTrace("eDVBDB::appendServicesToBouquet push ref %s", tmpstr);
 			bouquet->m_services.push_front(ref);
 		}
 		else
@@ -2715,7 +2715,7 @@ RESULT eDVBDB::appendServicesToBouquet(const std::string &filename, ePyObject se
 			eServiceReference ref(tmpstr);
 			if (ref.valid())
 			{
-				eDebug("eDVBDB::appendServicesToBouquet push ref %s", tmpstr);
+				eTrace("eDVBDB::appendServicesToBouquet push ref %s", tmpstr);
 				bouquet->m_services.push_front(ref);
 			}
 			else
@@ -2755,7 +2755,7 @@ RESULT eDVBDB::removeBouquet(const std::string &filename_regex)
 		if (entry->d_type == DT_REG)
 		{
 			std::string path = entry->d_name;
-			eDebug("[eDVBDB] Processing bouquet '%s' for deletion.", path.c_str());
+			eTrace("[eDVBDB] Processing bouquet '%s' for deletion.", path.c_str());
 			if (std::regex_search(path, std::regex(filename_regex)))
 			{
 				eDebug("[eDVBDB] Found match with expression '%s' in path: '%s'", filename_regex.c_str(), (p+path).c_str());
