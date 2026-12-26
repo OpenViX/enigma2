@@ -167,7 +167,7 @@ private:
 
 class eServiceExt3: public iPlayableService, public iPauseableService, public iSeekableService,
 	public iServiceInformation, public iAudioTrackSelection, public iAudioChannelSelection,
-	public iSubtitleOutput, public sigc::trackable
+	public iSubtitleOutput, public iAudioDelay, public iCueSheet, public sigc::trackable
 {
 	DECLARE_REF(eServiceExt3);
 public:
@@ -187,9 +187,9 @@ public:
 	RESULT frontendInfo(ePtr<iFrontendInformation> &ptr) { ptr = 0; return -1; }
 	RESULT timeshift(ePtr<iTimeshiftService> &ptr) { ptr = 0; return -1; }
 	RESULT tap(ePtr<iTapService> &ptr) { ptr = nullptr; return -1; }
-	RESULT cueSheet(ePtr<iCueSheet> &ptr) { ptr = 0; return -1; }
+	RESULT cueSheet(ePtr<iCueSheet> &ptr) { ptr = this; return 0; }
 	RESULT subtitle(ePtr<iSubtitleOutput> &ptr) { ptr = this; return 0; }
-	RESULT audioDelay(ePtr<iAudioDelay> &ptr) { ptr = 0; return -1; }
+	RESULT audioDelay(ePtr<iAudioDelay> &ptr) { ptr = this; return 0; }
 	RESULT rdsDecoder(ePtr<iRdsDecoder> &ptr) { ptr = 0; return -1; }
 	RESULT stream(ePtr<iStreamableService> &ptr) { ptr = 0; return -1; }
 	RESULT streamed(ePtr<iStreamedService> &ptr) { ptr = 0; return -1; }
@@ -231,6 +231,17 @@ public:
 	RESULT disableSubtitles();
 	RESULT getCachedSubtitle(SubtitleTrack &track);
 	RESULT getSubtitleList(std::vector<SubtitleTrack> &subtitlelist);
+
+		// iAudioDelay (ms)
+	int getAC3Delay() { return m_ac3_delay; }
+	int getPCMDelay() { return m_pcm_delay; }
+	void setAC3Delay(int delay);
+	void setPCMDelay(int delay);
+
+		// iCueSheet
+	PyObject *getCutList();
+	void setCutList(SWIG_PYOBJECT(ePyObject) list);
+	void setCutListEnable(int enable) { } /* the cuts are not skipped here, as in eServiceMP3 */
 
 private:
 	friend class eServiceFactoryExt3; 
@@ -284,6 +295,9 @@ private:
 	int positionMs();
 	void emit(int event);
 	void setCacheEntry(bool isAudio, int index);
+	std::string cutsFile() const; /* empty: not a local file, the cuts are kept in memory only */
+	void loadCuesheet();
+	void saveCuesheet();
 	static std::string cleanCodec(const std::string &e);
 	static std::string audioDescription(const AudioStream &a);
 	void setGamma(int gamma);
@@ -336,6 +350,9 @@ private:
 	std::string m_tag_title, m_tag_artist, m_tag_comment; /* stream metadata the player reports (radio text, ICY) */
 	std::map<std::string, std::string> m_file_tags; /* file tags of the container, by the keys of the player ("album", "track" ...) */
 	std::string m_error_message; /* the last error line of ffmpeg */
+	int m_ac3_delay, m_pcm_delay; /* of this service, on top of the general delays of the settings */
+	std::multimap<pts_t, unsigned int> m_cue_entries; /* position -> iCueSheet type, or 3: last position */
+	bool m_cuesheet_changed;
 	std::string fileTag(const char *key) const;
 	int fileTagNumber(const char *key, int part) const;
 };

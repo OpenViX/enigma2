@@ -7,6 +7,7 @@
 #include <lib/base/cfile.h>
 #include <lib/base/estring.h>
 #include <lib/dvb/db.h>
+#include <lib/dvb/decoder.h>
 #include <lib/dvb/epgcache.h>
 #include <lib/dvb/metaparser.h>
 #include <lib/gdi/gpixmap.h>
@@ -17,6 +18,8 @@
 #include <lib/service/ext3/include/ext3_host_wire.h>
 
 #include <algorithm>
+#include <arpa/inet.h>
+#include <endian.h>
 #include <fstream>
 #include <sstream>
 #include <dirent.h>
@@ -751,6 +754,18 @@ bool ext3ServiceAvailable()
 		access(eEnv::resolve("${libdir}/enigma2/libenigma2_ext3player.so").c_str(), R_OK) == 0;
 }
 
+/* for HiSilicon receivers: the 4097 services (servicemp3, servicehisilicon) are played and recorded by this player */
+void ext3TakeOverServiceMP3()
+{
+	ePtr<eServiceCenter> sc;
+	eServiceCenter::getPrivInstance(sc);
+	if (sc && ext3ServiceAvailable())
+	{
+		sc->redirectPlayback(0x1001 /* 4097 */, eServiceFactoryExt3::id);
+		eDebug(EXT3_TAG "4097 services are played by the 5002 player");
+	}
+}
+
 /* Plugins start /usr/bin/exteplayer3 themselves (E2iPlayer and others). Without that binary the script that runs the
  * player of enigma2 in its place (enigma2_exteplayer3) is linked there. A binary or a link that is already there is left
  * alone, so an installed exteplayer3 is always the one that is used. */
@@ -863,7 +878,8 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	: m_ref(ref), m_pump(eApp, 1, "ffplayer"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
 	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_pip_decoder(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
-	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1)
+	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1),
+	  m_ac3_delay(0), m_pcm_delay(0), m_cuesheet_changed(false)
 {
 	size_t pos = ref.path.find("&suburi=");
 	if (pos != std::string::npos)
@@ -963,8 +979,10 @@ RESULT eServiceExt3::start()
 	if (m_started || m_stopped)
 		return -1;
 	m_started = true;
+	loadCuesheet(); /* before evStart: the movie list reads the cuts on it */
 	emit(evUpdatedEventInfo);
 	emit(evStart);
+	emit(evCuesheetChanged);
 	findExternalSubtitles();
 	rebuildSubtitleList();
 	launch();
@@ -1341,6 +1359,7 @@ RESULT eServiceExt3::stop()
 	if (m_stopped)
 		return 0;
 	m_stopped = true;
+	saveCuesheet();
 	/* the next service may be SDR: the OSD must not stay in HDR mode */
 	if (m_osd_gamma_set)
 		setGamma(0);
@@ -1553,6 +1572,9 @@ void eServiceExt3::handleLine(const std::string &line)
 		{
 			m_playing = true;
 			m_paused = false;
+			/* the audio device is open now */
+			setAC3Delay(m_ac3_delay);
+			setPCMDelay(m_pcm_delay);
 			send("l\nal\nac\nvc\nsl\nsc\n");
 			emit(evUpdatedInfo);
 			/* serviceapp does it with the first info update, one second after the start of the player */
@@ -1884,6 +1906,117 @@ void eServiceExt3::poll()
 	}
 }
 
+/* ---- audio delay: the delay of the audio decoder of the box, as eServiceMP3 sets it */
+
+void eServiceExt3::setAC3Delay(int delay)
+{
+	m_ac3_delay = delay;
+	if (m_playing && !m_stopped && m_pip_decoder < 0)
+		eTSMPEGDecoder::setHwAC3Delay(delay + eConfigManager::getConfigIntValue("config.av.generalAC3delay"));
+}
+
+void eServiceExt3::setPCMDelay(int delay)
+{
+	m_pcm_delay = delay;
+	if (m_playing && !m_stopped && m_pip_decoder < 0)
+		eTSMPEGDecoder::setHwPCMDelay(delay + eConfigManager::getConfigIntValue("config.av.generalPCMdelay"));
+}
+
+/* ---- cue sheet: the ".cuts" file next to a recording or media file, records of big endian 64 bit pts and 32 bit type */
+
+std::string eServiceExt3::cutsFile() const
+{
+	std::string path = startsWith(m_url, "file://") ? m_url.substr(7) : m_url;
+	if (path.empty() || path.find("://") != std::string::npos)
+		return std::string();
+	return path + ".cuts";
+}
+
+void eServiceExt3::loadCuesheet()
+{
+	std::string filename = cutsFile();
+	if (filename.empty() || m_pip_decoder >= 0)
+		return;
+	FILE *f = fopen(filename.c_str(), "rb");
+	if (!f)
+		return;
+	unsigned long long where;
+	unsigned int what;
+	while (fread(&where, sizeof(where), 1, f) == 1 && fread(&what, sizeof(what), 1, f) == 1)
+	{
+		what = ntohl(what);
+		if (what > 3)
+			break;
+		m_cue_entries.insert(std::make_pair((pts_t)be64toh(where), what));
+	}
+	fclose(f);
+	eTrace(EXT3_TAG "%s: %zu entries", filename.c_str(), m_cue_entries.size());
+}
+
+/* only what was changed with setCutList: a file that was merely read is left as it is */
+void eServiceExt3::saveCuesheet()
+{
+	if (!m_cuesheet_changed)
+		return;
+	m_cuesheet_changed = false;
+	std::string filename = cutsFile();
+	/* not for a file that is gone (deleted while it played) */
+	if (filename.empty() || ::access(filename.substr(0, filename.size() - 5).c_str(), R_OK))
+		return;
+	if (m_cue_entries.empty())
+	{
+		::unlink(filename.c_str());
+		return;
+	}
+	FILE *f = fopen(filename.c_str(), "wb");
+	if (!f)
+	{
+		eDebug(EXT3_TAG "cannot write %s: %m", filename.c_str());
+		return;
+	}
+	for (std::multimap<pts_t, unsigned int>::const_iterator i = m_cue_entries.begin(); i != m_cue_entries.end(); ++i)
+	{
+		unsigned long long where = htobe64(i->first);
+		unsigned int what = htonl(i->second);
+		fwrite(&where, sizeof(where), 1, f);
+		fwrite(&what, sizeof(what), 1, f);
+	}
+	fclose(f);
+}
+
+PyObject *eServiceExt3::getCutList()
+{
+	ePyObject list = PyList_New(0);
+	for (std::multimap<pts_t, unsigned int>::const_iterator i = m_cue_entries.begin(); i != m_cue_entries.end(); ++i)
+	{
+		ePyObject tuple = PyTuple_New(2);
+		PyTuple_SET_ITEM(tuple, 0, PyLong_FromLongLong(i->first));
+		PyTuple_SET_ITEM(tuple, 1, PyLong_FromLong(i->second));
+		PyList_Append(list, tuple);
+		Py_DECREF(tuple);
+	}
+	return list;
+}
+
+void eServiceExt3::setCutList(ePyObject list)
+{
+	if (!PyList_Check(list))
+		return;
+	m_cue_entries.clear();
+	int size = PyList_Size(list);
+	for (int i = 0; i < size; ++i)
+	{
+		ePyObject tuple = PyList_GET_ITEM(list, i);
+		if (!PyTuple_Check(tuple) || PyTuple_Size(tuple) != 2)
+			continue;
+		ePyObject pts = PyTuple_GET_ITEM(tuple, 0), type = PyTuple_GET_ITEM(tuple, 1);
+		if (PyLong_Check(pts) && PyLong_Check(type))
+			m_cue_entries.insert(std::make_pair((pts_t)PyLong_AsLongLong(pts), (unsigned int)PyLong_AsLong(type)));
+	}
+	m_cuesheet_changed = true;
+	emit(evCuesheetChanged);
+}
+
 /* ---- position, seek, pause */
 
 int eServiceExt3::positionMs()
@@ -1917,7 +2050,9 @@ RESULT eServiceExt3::getLength(pts_t &pts)
 
 RESULT eServiceExt3::isCurrentlySeekable()
 {
-	return (m_playing && m_length_ms > 0) ? 1 : 0;
+	/* also without a length (catchup, live), as eServiceMP3: without it the skins and plugins do not ask for the play
+	 * position. A seek in such a stream still fails in seekTo() / seekRelative() */
+	return m_playing ? 1 : 0;
 }
 
 RESULT eServiceExt3::seekTo(pts_t to)

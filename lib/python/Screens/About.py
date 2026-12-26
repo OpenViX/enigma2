@@ -315,7 +315,7 @@ class About(AboutBase):
 		if isPluginInstalled("ServiceApp") and config.plugins.serviceapp.servicemp3.replace.value:
 			AboutText += _("4097 iptv player:\t%s\n") % config.plugins.serviceapp.servicemp3.player.value
 		else:
-			AboutText += _("4097 iptv player:\tDefault player\n")
+			AboutText += _("4097 iptv player:\t%s\n") % ("FFPlayer" if SystemInfo["FFPlayerFor4097"] else _("Default player"))
 		AboutText += _("Python:\t%s.%s.%s\n") % (version_info.major, version_info.minor, version_info.micro)
 		skinWidth = getDesktop(0).size().width()
 		skinHeight = getDesktop(0).size().height()

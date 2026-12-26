@@ -3,7 +3,7 @@ from hashlib import md5
 from os import listdir, access, R_OK
 from os.path import exists, isfile, join as pathjoin
 from re import split
-from enigma import Misc_Options, eDVBCIInterfaces, eDVBResourceManager, getEnigmaLastCommitHash, getOARev, eglOsdRectSupported, ext3ServiceAvailable
+from enigma import Misc_Options, eDVBCIInterfaces, eDVBResourceManager, getEnigmaLastCommitHash, getOARev, eglOsdRectSupported, ext3ServiceAvailable, ext3TakeOverServiceMP3
 
 from Components.RcModel import rc_model
 from Tools.Directories import fileCheck, fileExists, fileHas, pathExists, resolveFilename, SCOPE_LIBDIR, SCOPE_SKIN, fileReadLine, fileReadLines
@@ -193,6 +193,10 @@ def hasInitCam():
 SystemInfo["CanChangeOsdAlpha"] = access('/proc/stb/video/alpha', R_OK) and True or False
 # the built in 5002 (ffmpeg) service: the player process and its module are installed
 SystemInfo["Ext3Service"] = ext3ServiceAvailable()
+# HiSilicon: 4097 is played and recorded by the built in 5002 player (servicehisilicon is being removed)
+SystemInfo["FFPlayerFor4097"] = SOC_BRAND == "hisi" and SystemInfo["Ext3Service"]
+if SystemInfo["FFPlayerFor4097"]:
+	ext3TakeOverServiceMP3()
 SystemInfo["CanChangeOsdPosition"] = (access('/proc/stb/fb/dst_left', R_OK) or access('/proc/stb/vmpeg/0/dst_left', R_OK) or eglOsdRectSupported()) and True or False
 SystemInfo["OsdSetup"] = SystemInfo["CanChangeOsdPosition"]
 SystemInfo["HasUsbhdd"] = {}

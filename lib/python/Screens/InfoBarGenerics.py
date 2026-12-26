@@ -3871,6 +3871,7 @@ class InfoBarCueSheetSupport:
 		self.is_closing = False
 		self.resume_point = None
 		self.force_next_resume = False
+		self.resume_retries = 0
 		self.__event_tracker = ServiceEventTracker(screen=self,
 		eventmap={
 			iPlayableService.evStart: self.__serviceStarted,
@@ -3934,6 +3935,13 @@ class InfoBarCueSheetSupport:
 			seekable = self.__getSeekable()
 			if seekable is None:
 				return  # Should not happen?
+			# No play position yet: the source (slow disk or server) is still opening, so try again, up to 15 seconds.
+			# Do not wait for isCurrentlySeekable(), some services (catchup) never are.
+			if seekable.getPlayPosition()[0] and self.resume_retries < 30:
+				self.resume_retries += 1
+				self.force_next_resume = force_resume
+				self.resumeTimer.start(500, True)
+				return
 			length = seekable.getLength() or (None, 0)
 			# Hmm, this implies we don't resume if the length is unknown...
 			if (last > 900000) and (not length[1] or (last < length[1] - 900000)):
@@ -3966,6 +3974,7 @@ class InfoBarCueSheetSupport:
 
 	def __serviceStarted(self):
 		self.resumeTimer.stop()
+		self.resume_retries = 0
 		self.resumeTimer.start(1000, True)
 
 	def __findRecording(self):

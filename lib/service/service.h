@@ -16,6 +16,8 @@ class eServiceCenter: public iServiceHandler
 	DECLARE_REF(eServiceCenter);
 	std::map<int,ePtr<iServiceHandler> > handler;
 	std::map<std::string, int> extensions_r;
+	std::map<int, int> playback_redirect;
+	iServiceHandler *playbackHandler(int type);
 	static eServiceCenter *instance;
 #ifdef SWIG
 	eServiceCenter();
@@ -40,6 +42,8 @@ public:
 	static RESULT getPrivInstance(ePtr<eServiceCenter> &ptr) { ptr = instance; return 0; }
 	RESULT addServiceFactory(int id, iServiceHandler *hnd, std::list<std::string> &extensions);
 	RESULT removeServiceFactory(int id);
+	/* play and record of type 'from' are done by the factory of type 'to'; references, info and offline operations stay with 'from' */
+	void redirectPlayback(int from, int to) { playback_redirect[from] = to; }
 	RESULT addFactoryExtension(int id, const char *extension);
 	RESULT removeFactoryExtension(int id, const char *extension);
 #endif
