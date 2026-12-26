@@ -956,10 +956,13 @@ class AttributeParser:
 				"orBottomToTop": (self.guiObject.orVertical, True),
 				"orHorizontal": (self.guiObject.orHorizontal, False),
 				"orLeftToRight": (self.guiObject.orHorizontal, False),
-				"orRightToLeft": (self.guiObject.orHorizontal, True)
+				"orRightToLeft": (self.guiObject.orHorizontal, True),
+				"orCircular": (self.guiObject.orCircular, False),
+				"orClockwise": (self.guiObject.orCircular, False),
+				"orCounterClockwise": (self.guiObject.orCircular, True)
 			}[value])
 		except KeyError:
-			print("[Skin] Error: Invalid orientation '%s'!  Must be one of 'orVertical', 'orTopToBottom', 'orBottomToTop', 'orHorizontal', 'orLeftToRight', 'orRightToLeft' or 'orGrid'." % value)
+			print("[Skin] Error: Invalid orientation '%s'!  Must be one of 'orVertical', 'orTopToBottom', 'orBottomToTop', 'orHorizontal', 'orLeftToRight', 'orRightToLeft', 'orCircular', 'orClockwise' or 'orCounterClockwise'." % value)
 
 	def valign(self, value):
 		try:
@@ -1110,6 +1113,12 @@ class AttributeParser:
 
 	def borderColor(self, value):
 		self.guiObject.setBorderColor(parseColor(value))
+
+	def ringWidth(self, value):  # Used by eSlider.
+		self.guiObject.setRingWidth(self.applyVerticalScale(parseScale(value)))
+
+	def ringStart(self, value):  # Used by eSlider.
+		self.guiObject.setRingStart(int(value))
 
 	def borderWidth(self, value):
 		self.guiObject.setBorderWidth(self.applyVerticalScale(parseScale(value)))

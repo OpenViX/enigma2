@@ -10,8 +10,10 @@ public:
 	void setValue(int val);
 	void setStartEnd(int start, int end, bool pixel = false);
 	void setRange(int min, int max);
-	enum { orHorizontal, orVertical };
+	enum { orHorizontal, orVertical, orCircular };
 	void setOrientation(int orientation, int swapped = 0);
+	void setRingWidth(int pixel);
+	void setRingStart(int degrees);
 	void setBorderWidth(int pixel);
 	void setBorderColor(const gRGB &color);
 	void setForegroundColor(const gRGB &color);
@@ -37,6 +39,11 @@ private:
 
 	gRegion m_currently_filled;
 	gRGB m_border_color, m_foreground_color, m_background_color;
+
+	int m_ring_width = 0, m_ring_start = 0;
+	bool m_have_start = false;
+	ePtr<gPixmap> m_ring;
+	void paintRing(gPainter &painter, ePtr<eWindowStyle> &style);
 
 	uint8_t gradientDirection(uint8_t direction) const;
 	bool m_background_gradient_set = false;

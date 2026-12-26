@@ -1,4 +1,6 @@
 #include <lib/gui/eslider.h>
+#include <algorithm>
+#include <cmath>
 
 eSlider::eSlider(eWidget *parent)
 	:eWidget(parent), m_have_border_color(false), m_have_foreground_color(false), m_have_background_color(false), m_pixel_mode(false),
@@ -29,6 +31,20 @@ void eSlider::setBackgroundPixmap(gPixmap *pixmap)
 	invalidate();
 }
 
+void eSlider::setRingWidth(int pixel)
+{
+	m_ring_width = pixel;
+	m_ring = nullptr;
+	invalidate();
+}
+
+void eSlider::setRingStart(int degrees)
+{
+	m_ring_start = degrees;
+	m_ring = nullptr;
+	invalidate();
+}
+
 void eSlider::setBorderWidth(int pixel)
 {
 	m_border_width=pixel;
@@ -39,6 +55,7 @@ void eSlider::setBorderColor(const gRGB &color)
 {
 	m_border_color=color;
 	m_have_border_color=true;
+	m_ring = nullptr;
 	invalidate();
 }
 
@@ -46,6 +63,7 @@ void eSlider::setForegroundColor(const gRGB &color)
 {
 	m_foreground_color = color;
 	m_have_foreground_color = true;
+	m_ring = nullptr;
 	invalidate();
 }
 
@@ -64,6 +82,59 @@ uint8_t eSlider::gradientDirection(uint8_t direction) const
 	return m_orientation == orHorizontal ? 2 : 1;
 }
 
+void eSlider::paintRing(gPainter &painter, ePtr<eWindowStyle> &style)
+{
+	const eSize s = size();
+	if (!m_ring || m_ring->size() != s)
+	{
+		m_ring = new gPixmap(s, 32, gPixmap::accelNever);
+
+		auto clamp = [](float v) { return std::max(0.0f, std::min(1.0f, v)); };
+		auto fraction = [&](int v) { return m_min < m_max ? clamp(((double)v - m_min) / ((double)m_max - m_min)) : 0.0f; };
+		const int diameter = std::min(s.width(), s.height());
+		const float circle = 2 * (float)M_PI, cx = s.width() / 2.0f, cy = s.height() / 2.0f, outer = diameter / 2.0f;
+		const float width = std::min((float)(m_ring_width > 0 ? m_ring_width : std::max(1, diameter / 10)), outer);
+		const float inner = outer - width, mid = outer - width / 2;
+		const bool round = inner >= width / 2;
+		const float dir = m_orientation_swapped ? -1 : 1;
+		const float from = fraction(m_have_start ? m_start : m_min), fill = fraction(m_value) - from;
+		const float a0 = dir * m_ring_start * circle / 360 + from * circle, a1 = a0 + fill * circle;
+		const float x0 = sinf(a0), y0 = -cosf(a0), x1 = sinf(a1), y1 = -cosf(a1);
+
+		const gRGB fg = m_have_foreground_color ? m_foreground_color : style->getColor(eWindowStyle::styleLabel);
+		const gRGB track = m_have_border_color ? m_border_color : gRGB(0, 0, 0, 255);
+
+		for (int y = 0; y < s.height(); ++y)
+		{
+			gRGB *dst = (gRGB*)((uint8_t*)m_ring->surface->data + y * m_ring->surface->stride);
+			for (int x = 0; x < s.width(); ++x, ++dst)
+			{
+				const float dx = dir * (x + 0.5f - cx), dy = y + 0.5f - cy, r = hypotf(dx, dy);
+				const float ring = clamp(std::min(outer + 0.5f - r, inner > 0 ? r - inner + 0.5f : 1.0f));
+				float arc = fill >= 1 ? ring : 0;
+				if (ring > 0 && fill > 0 && fill < 1)
+				{
+					const float angle = (atan2f(dx, -dy) - a0) / circle;
+					const bool inside = angle - floorf(angle) <= fill;
+					auto distance = [&](float ex, float ey) { return round ? hypotf(dx - mid * ex, dy - mid * ey) : dx * ex + dy * ey > 0 ? fabsf(dx * ey - dy * ex) : r; };
+					const float d = std::min(distance(x0, y0), distance(x1, y1));
+					if (round)
+						arc = inside ? ring : clamp(width / 2 + 0.5f - d);
+					else
+						arc = ring * clamp(inside ? 0.5f + d : 0.5f - d);
+				}
+				const float a = arc * (255 - fg.a) / 255;
+				const float b = std::max(0.0f, ring - a) * (255 - track.a) / 255;
+				if (a + b > 0)
+					*dst = gRGB((fg.r * a + track.r * b) / (a + b) + 0.5f, (fg.g * a + track.g * b) / (a + b) + 0.5f, (fg.b * a + track.b * b) / (a + b) + 0.5f, (a + b) * 255 + 0.5f);
+				else
+					*dst = 0;
+			}
+		}
+	}
+	painter.blit(m_ring, ePoint(0, 0), eRect(), gPainter::BT_ALPHABLEND);
+}
+
 int eSlider::event(int event, void *data, void *data2)
 {
 	switch (event)
@@ -74,6 +145,16 @@ int eSlider::event(int event, void *data, void *data2)
 
 		eSize s(size());
 		getStyle(style);
+
+		if (m_orientation == orCircular)
+		{
+			eWidget::m_have_background_color = m_have_background_color;
+			eWidget::m_background_color = m_background_color;
+			eWidget::event(evtPaint, data, data2);
+			paintRing(*(gPainter*)data2, style);
+			return 0;
+		}
+
 		/* paint background */
 		int cornerRadius = getCornerRadius();
 		// an alphablended slider with its own background colour must not
@@ -211,6 +292,13 @@ int eSlider::event(int event, void *data, void *data2)
 	}
 	case evtChangedSlider:
 	{
+		if (m_orientation == orCircular)
+		{
+			m_ring = nullptr;
+			invalidate();
+			return 0;
+		}
+
 		int num_pix = 0, start_pix = 0;
 		gRegion old_currently_filled = m_currently_filled;
 
@@ -272,11 +360,14 @@ void eSlider::setStartEnd(int start, int end, bool pixel)
 {
 	m_value = end;
 	m_start = start;
+	m_have_start = true;
 	event(evtChangedSlider);
 }
 
 void eSlider::setOrientation(int orientation, int swapped)
 {
+	if (m_orientation != orientation)
+		invalidate();
 	m_orientation = orientation;
 	m_orientation_swapped = swapped;
 	event(evtChangedSlider);
