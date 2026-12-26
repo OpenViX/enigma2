@@ -63,6 +63,12 @@ FLAG_SERVICE_NEW_FOUND = 64
 FLAG_CENTER_DVB_SUBS = 2048  # define in lib/dvb/idvb.h as dxNewFound = 64
 
 
+def isIptvBouquetPath(path):
+	# bouquet references look like: FROM BOUQUET "userbouquet.name.iptv" ORDER BY bouquet
+	return '.iptv"' in path
+
+
+
 class InsertService(Setup):
 	def __init__(self, session):
 		self.createConfig()
@@ -315,6 +321,8 @@ class ChannelContextMenu(Screen):
 		current_sel_flags = current.flags
 		self.inBouquetRootList = current_root and 'FROM BOUQUET "bouquets.' in current_root.getPath()  # FIXME HACK
 		inAlternativeList = current_root and 'FROM BOUQUET "alternatives' in current_root.getPath()
+		inIptvList = current_root and isIptvBouquetPath(current_root.getPath())
+		isIptvEntry = bool(current_sel_flags & eServiceReference.isDirectory) and isIptvBouquetPath(current_sel_path)
 		self.inBouquet = csel.getMutableList() is not None
 		moveMode = csel.movemode and self.inBouquet  # move mode is for arranging the list, other entries are not needed
 		haveBouquets = config.usage.multibouquet.value
@@ -377,6 +385,10 @@ class ChannelContextMenu(Screen):
 						if self.parentalControlEnabled and not (self.inBouquet and current_root and not (current_root.flags & eServiceReference.isGroup)):  # in an editable bouquet these entries are added below
 							addParentalEntries()
 				else:
+					if haveBouquets and isIptvEntry and (not self.inBouquet or inIptvList):  # a whole iptv provider with its subbouquets, linked into a bouquet
+						add(_("Add provider with subbouquets to a bouquet"), self.addServiceToBouquetSelected, 0, "4")
+						self.addFunction = self.addServiceToBouquetSelected
+						add(_("Add provider to bouquet list as a new bouquet"), self.copyIptvProviderToBouquetList, 0, "5")
 					if 'FROM SATELLITES' in current_root.getPath() and (info := eServiceCenter.getInstance().info(current)) and _("Services") in info.getName(current):
 						unsigned_orbpos = current.getUnsignedData(4) >> 16
 						if unsigned_orbpos == 0xFFFF:
@@ -386,7 +398,7 @@ class ChannelContextMenu(Screen):
 						else:
 							add(_("Remove selected satellite"), self.removeSatelliteServices)
 					if haveBouquets:
-						if not self.inBouquet and "PROVIDERS" not in current_sel_path:
+						if not self.inBouquet and "PROVIDERS" not in current_sel_path and not isIptvEntry:
 							add(_("Copy to bouquets"), self.copyCurrentToBouquetList)
 					if ("flags == %d" % (FLAG_SERVICE_NEW_FOUND)) in current_sel_path:
 						add(_("Remove all new found flags"), self.removeAllNewFoundFlags)
@@ -401,6 +413,9 @@ class ChannelContextMenu(Screen):
 			else:
 				if self.parentalControlEnabled and not moveMode:
 					addParentalEntries(bouquet=True)
+				if haveBouquets and isIptvEntry:
+					add(_("Add provider with subbouquets to a bouquet"), self.addServiceToBouquetSelected, 0, "4")
+					self.addFunction = self.addServiceToBouquetSelected
 				addAlways(_("Add bouquet"), self.showBouquetInputBox, "5")
 				add(_("Rename entry"), self.renameEntry, 0, "6")
 				add(_("Remove entry"), self.removeEntry, 0, "7")
@@ -707,6 +722,10 @@ class ChannelContextMenu(Screen):
 
 	def copyCurrentToBouquetList(self):
 		self.csel.copyCurrentToBouquetList()
+		self.close()
+
+	def copyIptvProviderToBouquetList(self):
+		self.csel.copyIptvProviderToBouquetList()
 		self.close()
 
 	def showMarkerInputBox(self):
@@ -1219,6 +1238,37 @@ class ChannelSelectionEdit:
 		serviceHandler = eServiceCenter.getInstance()
 		services = serviceHandler.list(provider.ref)
 		self.addBouquet(providerName, services and services.getContent('R', True))
+
+	def copyIptvProviderToBouquetList(self):
+		# deep copy of an iptv provider into normal .tv bouquets: the provider becomes a userbouquet and
+		# its iptv subbouquets become subbouquet.*.tv files linked from it, nothing stays linked to the .iptv files
+		provider = self.getCurrentSelection()
+		name = ServiceReference(provider).getServiceName()
+		self.addBouquet(name, self.copyIptvServices(provider, name, set()))
+
+	def copyIptvServices(self, ref, name, visited):
+		services = []
+		path = ref.getPath()
+		if path in visited:  # guard against nesting loops
+			return services
+		visited.add(path)
+		content = eServiceCenter.getInstance().list(ref)
+		for item in (content and content.getContent("R", True)) or []:
+			if item.flags & eServiceReference.isDirectory and isIptvBouquetPath(item.getPath()):
+				subName = ServiceReference(item).getServiceName()
+				subServices = [x.toString() for x in self.copyIptvServices(item, subName, visited)]
+				base = sanitizeFilename(subName.replace(" ", "_")) or "iptv"
+				filename = "subbouquet.%s.tv" % base
+				count = 0
+				while os_path.isfile("/etc/enigma2/" + filename):
+					count += 1
+					filename = "subbouquet.%s_%d.tv" % (base, count)
+				eDVBDB.getInstance().addOrUpdateBouquet(subName, filename, subServices, False)
+				services.append(eServiceReference('1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "%s" ORDER BY bouquet' % filename))
+			else:
+				services.append(item)
+		visited.discard(path)
+		return services
 
 	def removeAlternativeServices(self):
 		cur_service = ServiceReference(self.getCurrentSelection())
@@ -2082,7 +2132,7 @@ class ChannelSelectionBase(Screen, HelpableScreen):
 					s = list.getNext()
 					if not s.valid():
 						break
-					if s.flags & eServiceReference.isDirectory and not s.flags & eServiceReference.isInvisible:
+					if s.flags & eServiceReference.isDirectory and not s.flags & eServiceReference.isInvisible and not isIptvBouquetPath(s.getPath()):  # iptv bouquets are managed by the iptv plugin, nothing is added to them
 						info = serviceHandler.info(s)
 						if info:
 							bouquets.append((info.getName(s), s))
