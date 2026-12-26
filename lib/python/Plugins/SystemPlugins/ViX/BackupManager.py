@@ -21,7 +21,6 @@ from Screens.PluginBrowser import PluginBrowserSummary
 from Screens.Screen import Screen
 from Screens.Setup import Setup
 from Screens.TextBox import TextBox
-from Tools.BoundFunction import boundFunction
 from Tools.Notifications import AddPopupWithCallback
 
 from . import getMountChoices, getMountDefault
@@ -93,58 +92,48 @@ class PluginInstaller:
 	def __init__(self, packages, callback):
 		self.packages = packages
 		self.callback = callback
-		self.index = 0
 		self.process = None
+		self.lastProgress = None
 		self.console = Console(binary=True)
 		self.timer = eTimer()
 
 	def start(self):
-		self.installNextPackage()
+		cmd = ["opkg", "opkg", "--continue-on-error", "install"] + self.packages
+		print(f"[BackupManager] Console command:{cmd}")
+		self.lastProgress = self.getProgress()
+		self.timer.callback.append(self.checkProgress)
+		self.timer.start(300000, True)
+		self.process = self.console.ePopen(cmd, self.packagesInstalled)
 
-	def installNextPackage(self):
-		cmd = ["opkg", "opkg", "install", self.packages[self.index]]
-		print(f"[BackupManager] Console command:{cmd} index:{self.index}")
-		self.startInstallTimer()
-		self.process = self.console.ePopen(cmd, self.packageInstalled, extra_args=[self.index])
+	def getProgress(self):
+		return stat("/var/lib/opkg/info").st_mtime_ns
 
-	def startInstallTimer(self):
-		self.timer.stop()
+	def checkProgress(self):
+		progress = self.getProgress()
+		if progress != self.lastProgress:
+			self.lastProgress = progress
+			self.timer.start(300000, True)  # 5 mins, if no package is installed in that time something is wrong, so abort
+			return
+		print("[BackupManager] timed out restoring plugins")
 		del self.timer.callback[:]
-		self.timer.callback.append(boundFunction(self.installTimedOut, self.index))
-		self.timer.start(300000, True)  # 5 mins, if no activity in that time something is wrong, so abort
-
-	def packageInstalled(self, result, retval, extra_args):
-		if extra_args[0] != self.index:
-			return  # avoid race possibility
-		self.timer.stop()
-		if result:
-			print("[BackupManager] opkg install result:\n", result.decode(errors="ignore"))
-		self.continuePackageInstall()
-
-	def continuePackageInstall(self):
-		self.process = None
-		self.index += 1
-		if self.index < len(self.packages):
-			self.installNextPackage()
-		else:
-			print("[BackupManager] Plugin restore finished")
-			self.callback()
-
-	def installTimedOut(self, index):
-		if index != self.index:
-			print("[BackupManager] ignoring stale timeout", index, self.index)
-			return  # avoid race possibility
-
-		self.timer.stop()
-		del self.timer.callback[:]
-
-		# kill the running opkg process
-		if self.process and self.process.container:
-			self.process.container.kill()
-		print("[BackupManager] timed out restoring", self.packages[index])
-
-		self.timer.callback.append(self.continuePackageInstall)
+		self.timer.callback.append(self.abort)
 		self.timer.start(30000, True)  # 30 secs for the process to exit
+		self.process.container.sendCtrlC()
+
+	def abort(self):
+		self.process.container.kill()
+		self.finished()
+
+	def packagesInstalled(self, result, retval, extra_args):
+		print(f"[BackupManager] opkg install retval:{retval} result:\n", result.decode(errors="ignore"))
+		self.finished()
+
+	def finished(self):
+		self.timer.stop()
+		del self.timer.callback[:]
+		self.process = None
+		print("[BackupManager] Plugin restore finished")
+		self.callback()
 
 
 def feedsStatus(result):  # result is the output of "opkg update"
