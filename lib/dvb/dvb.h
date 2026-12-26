@@ -308,6 +308,9 @@ public:
 	int releaseStreamUser() { return --m_stream_users; }
 	int getStreamUsers() { return m_stream_users; }
 	const std::string &getStreamUrl() { return m_stream_url; }
+		/* some drivers deliver the PAT only once per demux, so further users get its result from here */
+	void setStreamProgram(int pmtPid, const eServiceID &serviceId) { m_stream_pmt_pid = pmtPid; m_stream_service_id = serviceId; }
+	bool getStreamProgram(int &pmtPid, eServiceID &serviceId) { pmtPid = m_stream_pmt_pid; serviceId = m_stream_service_id; return m_stream_pmt_pid != -1; }
 
 	RESULT requestTsidOnid();
 	int reserveDemux();
@@ -336,6 +339,8 @@ private:
 	int m_pvr_fd_dst;
 	std::string m_stream_url;
 	int m_stream_users;
+	int m_stream_pmt_pid = -1;
+	eServiceID m_stream_service_id;
 	eSingleLock m_tstools_lock;
 	eDVBTSTools m_tstools;
 
