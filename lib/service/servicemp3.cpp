@@ -2185,6 +2185,486 @@ void eServiceMP3InfoContainer::setBuffer(GstBuffer *buffer)
 int eServiceMP3::ac3_delay = 0,
     eServiceMP3::pcm_delay = 0;
 
+/* Reduce an "&e2clearkeys=" / "&keys=" value to clean "kid=key[,kid=key...]" pairs (kid:key taken too).
+ * The value is whatever followed the parameter in the service path, and
+ * Enigma2 can leave stray text on the end of it (e.g. "<kid>=<key>:Virgin",
+ * the first word of the channel name), which cencdec rejects as an invalid
+ * entry - with a single key that leaves it with no key at all and every sample
+ * is dropped (no picture/sound). Keep only a 32-hex KID (dashes tolerated) and
+ * the first 32 hex digits of the key, drop everything else, and lowercase the
+ * hex since cencdec looks keys up by lowercase KID. */
+static inline bool ckIsHex(char ch)
+{
+	return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+
+static std::string sanitiseClearkeys(const std::string &in)
+{
+	std::string out;
+	size_t i = 0;
+	while (i <= in.size())
+	{
+		size_t e = in.find(',', i);
+		if (e == std::string::npos)
+			e = in.size();
+		size_t j = i;
+		while (j < e && (in[j] == ' ' || in[j] == '\t'))
+			++j;
+		std::string kid, key;
+		while (j < e && (ckIsHex(in[j]) || in[j] == '-'))
+		{
+			if (in[j] != '-')
+				kid += (char)((in[j] >= 'A' && in[j] <= 'F') ? in[j] + 32 : in[j]);
+			++j;
+		}
+		if (kid.size() == 32 && j < e && (in[j] == '=' || in[j] == ':'))
+		{
+			++j;
+			while (j < e && key.size() < 32 && ckIsHex(in[j]))
+			{
+				key += (char)((in[j] >= 'A' && in[j] <= 'F') ? in[j] + 32 : in[j]);
+				++j;
+			}
+			if (key.size() == 32)
+			{
+				if (!out.empty())
+					out += ',';
+				out += kid + "=" + key;
+			}
+		}
+		if (e >= in.size())
+			break;
+		i = e + 1;
+	}
+	return out;
+}
+
+/* ---- the fragments of the adaptive demuxers (dashdemux, hlsdemux) ----
+ * dashdemux/hlsdemux fetch the fragments with http sources of their own. Two things of the manifest request do not
+ * reach them on their own:
+ * - our User-Agent: they send GStreamer's;
+ * - the cookies the manifest response sets: the http sources keep them in the cookie jar of a session they share, but
+ *   the manifest source has a session of its own (timeout/ssl-strict set, see playbinNotifySource()), so the jar the
+ *   fragments use never sees them.
+ * CDNs that tie the fragments to the client and the cookie of the manifest answer them with 403. Both are handed
+ * over here: watchManifestCookies() on the manifest source keeps the cookies on it, setupFragmentSource() gives
+ * them and the User-Agent to every other http source in the pipeline. */
+static GstPadProbeReturn manifestCookiesProbe(GstPad *pad, GstPadProbeInfo *info, gpointer)
+{
+	GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+	if (!event || GST_EVENT_TYPE(event) != GST_EVENT_CUSTOM_DOWNSTREAM_STICKY)
+		return GST_PAD_PROBE_OK;
+	const GstStructure *st = gst_event_get_structure(event);
+	const GstStructure *response = NULL;
+	if (!st || !gst_structure_has_name(st, "http-headers")
+		|| !gst_structure_get(st, "response-headers", GST_TYPE_STRUCTURE, &response, NULL) || !response)
+		return GST_PAD_PROBE_OK;
+	std::vector<std::string> cookies;
+	const char *const names[] = { "Set-Cookie", "set-cookie" };
+	for (size_t n = 0; n < 2; ++n)
+	{
+		const GValue *v = gst_structure_get_value(response, names[n]);
+		if (!v)
+			continue;
+		std::vector<std::string> values;
+		if (G_VALUE_HOLDS_STRING(v))
+			values.push_back(g_value_get_string(v));
+		else if (GST_VALUE_HOLDS_ARRAY(v))
+			for (guint i = 0; i < gst_value_array_get_size(v); ++i)
+			{
+				const GValue *e = gst_value_array_get_value(v, i);
+				if (G_VALUE_HOLDS_STRING(e))
+					values.push_back(g_value_get_string(e));
+			}
+		for (size_t i = 0; i < values.size(); ++i)
+		{
+				/* "name=value; Path=/; ..." -> "name=value" */
+			std::string c = values[i].substr(0, values[i].find(';'));
+			size_t b = c.find_first_not_of(" \t");
+			if (b == std::string::npos || c.find('=') == std::string::npos)
+				continue;
+			cookies.push_back(c.substr(b));
+		}
+		break;
+	}
+	gst_structure_free((GstStructure*)response);
+	if (cookies.empty())
+		return GST_PAD_PROBE_OK;
+	gchar **strv = g_new0(gchar*, cookies.size() + 1);
+	for (size_t i = 0; i < cookies.size(); ++i)
+		strv[i] = g_strdup(cookies[i].c_str());
+	GstElement *source = gst_pad_get_parent_element(pad);
+	if (source)
+	{
+		eDebug("[eServiceMP3] the manifest response sets %zu cookie(s), handed to the fragment requests", cookies.size());
+		g_object_set_data_full(G_OBJECT(source), "e2-manifest-cookies", strv, (GDestroyNotify)g_strfreev);
+		gst_object_unref(source);
+	}
+	else
+		g_strfreev(strv);
+	return GST_PAD_PROBE_OK;
+}
+
+void watchManifestCookies(GstElement *source)
+{
+	GstElementFactory *factory = source ? gst_element_get_factory(source) : NULL;
+	if (!factory || strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "souphttpsrc") != 0)
+		return;
+	GstPad *srcpad = gst_element_get_static_pad(source, "src");
+	if (srcpad)
+	{
+		gst_pad_add_probe(srcpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, manifestCookiesProbe, NULL, NULL);
+		gst_object_unref(srcpad);
+	}
+}
+
+void setupFragmentSource(GstElement *top, GstElement *element, const std::string &useragent)
+{
+	GstElementFactory *factory = gst_element_get_factory(element);
+	if (!factory || strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "souphttpsrc") != 0)
+		return;
+	if (!useragent.empty() && g_object_class_find_property(G_OBJECT_GET_CLASS(element), "user-agent"))
+		g_object_set(G_OBJECT(element), "user-agent", useragent.c_str(), NULL);
+		/* the manifest source: playbin's / uridecodebin's "source" */
+	GstElement *manifest = NULL;
+	if (top && g_object_class_find_property(G_OBJECT_GET_CLASS(top), "source"))
+		g_object_get(G_OBJECT(top), "source", &manifest, NULL);
+	if (!manifest)
+		return;
+	gchar **cookies = manifest != element ? (gchar**)g_object_get_data(G_OBJECT(manifest), "e2-manifest-cookies") : NULL;
+	if (cookies && cookies[0] && g_object_class_find_property(G_OBJECT_GET_CLASS(element), "cookies"))
+		g_object_set(G_OBJECT(element), "cookies", cookies, NULL);
+	gst_object_unref(manifest);
+}
+
+/* The "kid=key" pairs of an "&e2clearkeys=" / "&keys=" in the url, see the comment inside. */
+static bool takeUrlClearkeys(std::string &path, std::string &keys)
+{
+	keys.clear();
+	/* "&e2clearkeys=<kid>=<key>[,<kid>=<key>...]" (hex) - ClearKey CENC keys
+	 * handed to the cencdec element via handleDeepElementAdded(). Stripped from
+	 * the path here, ahead of the extension/"#" parsing, so that neither
+	 * is thrown off by it (e.g. "x.mpd&e2clearkeys=..." must still be seen as
+	 * ".mpd") and it never reaches the source element.
+	 * The same keys as "&keys=" / "?keys=" then with "&manifest=dash|mpd|hls"
+	 * stripped as well; "keys=" is only taken when it holds at least one valid
+	 * pair, so a parameter of the server with that name stays. */
+	size_t pos = std::string::npos;
+	if (path.compare(0, 4, "http") == 0)
+	{
+		static const char *const names[] = { "&e2clearkeys=", "&keys=", "?keys=" };
+		for (size_t n = 0; n < sizeof(names) / sizeof(names[0]) && keys.empty(); ++n)
+		{
+			pos = path.find(names[n]);
+			if (pos == std::string::npos)
+				continue;
+			const bool e2 = n == 0, query = names[n][0] == '?';
+			size_t kstart = pos + strlen(names[n]);
+			size_t kend = path.find_first_of("&#", kstart);
+			std::string given = path.substr(kstart, kend == std::string::npos ? std::string::npos : kend - kstart);
+			const std::string cleaned = sanitiseClearkeys(given);
+			if (cleaned.empty() && !e2)
+				continue;
+			if (query && kend != std::string::npos && path[kend] == '&')
+				path.replace(pos, kend - pos + 1, "?"); /* the next parameter takes the place of keys= */
+			else
+				path.erase(pos, kend == std::string::npos ? std::string::npos : kend - pos);
+			eDebug("[eServiceMP3] %s supplied (%zu bytes)", names[n] + 1, given.size());
+			if (cleaned.empty())
+			{
+				eDebug("[eServiceMP3] e2clearkeys: no valid <32 hex kid>=<32 hex key> pair found, passing as given");
+				keys = given;
+			}
+			else
+			{
+				if (cleaned != given)
+					eDebug("[eServiceMP3] clearkeys cleaned (stray characters removed / hex lowercased): %zu -> %zu bytes", given.size(), cleaned.size());
+				keys = cleaned;
+			}
+			if (!e2)
+			{
+				static const char *const mnames[] = { "&manifest=", "?manifest=" };
+				for (size_t m = 0; m < 2; ++m)
+				{
+					size_t mpos = path.find(mnames[m]);
+					if (mpos == std::string::npos)
+						continue;
+					size_t mstart = mpos + strlen(mnames[m]);
+					size_t mend = path.find_first_of("&#", mstart);
+					std::string v = path.substr(mstart, mend == std::string::npos ? std::string::npos : mend - mstart);
+					for (size_t c = 0; c < v.size(); ++c)
+						if (v[c] >= 'A' && v[c] <= 'Z')
+							v[c] += 'a' - 'A';
+					/* the end of the path can carry stray text, see sanitiseClearkeys() */
+					if (v.compare(0, 4, "dash") != 0 && v.compare(0, 3, "mpd") != 0 && v.compare(0, 3, "hls") != 0)
+						continue;
+					if (m && mend != std::string::npos && path[mend] == '&')
+						path.replace(mpos, mend - mpos + 1, "?");
+					else
+						path.erase(mpos, mend == std::string::npos ? std::string::npos : mend - mpos);
+					break;
+				}
+			}
+		}
+	}
+	return !keys.empty();
+}
+
+/* a key of the 5002 player's forms: 32 hex digits, "0x" in front allowed; lowercase, empty if it is none */
+static std::string bareKey(const std::string &v)
+{
+	std::string k = v.compare(0, 2, "0x") == 0 || v.compare(0, 2, "0X") == 0 ? v.substr(2) : v;
+	if (k.size() != 32)
+		return std::string();
+	for (size_t i = 0; i < k.size(); ++i)
+	{
+		if (!ckIsHex(k[i]))
+			return std::string();
+		if (k[i] >= 'A' && k[i] <= 'F')
+			k[i] += 'a' - 'A';
+	}
+	return k;
+}
+
+/* A parameter of the 5002 player (as serviceapp takes them), not for the server: added to keys, true if it is one.
+ * The keys without KID (cenc_decryption_key, ..._video_key, ..._audio_key) go as "*=key", "v=key", "a=key", see
+ * setupCencdec(); the representations to start with (sapp_dash_video_id / sapp_dash_audio_id) are left to
+ * GStreamer (bandwidth, audio language settings). */
+static bool takePlayerOption(const std::string &name, const std::string &value, std::string &keys)
+{
+	const char *tag = name == "cenc_decryption_key" ? "*" : name == "cenc_decryption_video_key" ? "v" :
+		name == "cenc_decryption_audio_key" ? "a" : NULL;
+	if (tag)
+	{
+		std::string key = bareKey(value);
+		if (key.empty())
+			eDebug("[eServiceMP3] %s: not a 32 hex digit key, ignored", name.c_str());
+		else
+			keys += std::string(keys.empty() ? "" : ",") + tag + "=" + key;
+		return true;
+	}
+	if (name == "keys")
+	{
+		std::string pairs = sanitiseClearkeys(value);
+		if (pairs.empty())
+			return false;
+		keys += (keys.empty() ? "" : ",") + pairs;
+		return true;
+	}
+	if (name == "sapp_dash_video_id" || name == "sapp_dash_audio_id")
+	{
+		eDebug("[eServiceMP3] %s=%s: the stream is chosen by GStreamer, ignored", name.c_str(), value.c_str());
+		return true;
+	}
+	return false;
+}
+
+/* Takes the ClearKey keys and the other parameters of the 5002 player out of a service path, so that a 5002 reference
+ * plays as 4097 as it is:
+ * - in the url: "&e2clearkeys=" / "&keys=" / "?keys=" KID=KEY pairs (with "&manifest=dash|mpd|hls"), see
+ *   takeUrlClearkeys(), and "&cenc_decryption_key=", "&cenc_decryption_video_key=", "&cenc_decryption_audio_key=",
+ *   "&sapp_dash_video_id=", "&sapp_dash_audio_id=" (also as "?name=");
+ * - after the "#" (the request headers, "Name=Value&..."): the same as "name=value" items, "keys=KID=KEY,...";
+ *   several "#" are taken as "&", as the 5002 player has them.
+ * keys gets "kid=key,..." pairs and the keys without KID ("*=", "v=", "a=", see setupCencdec()), empty when there are
+ * none. Used by eServiceMP3 and eServiceMP3Record, so that both strip the same and their shared stream (eSharedStream)
+ * has the same url. True when keys were found. */
+bool takeClearkeys(std::string &path, std::string &keys)
+{
+	keys.clear();
+	if (path.compare(0, 4, "http") != 0)
+		return false;
+	size_t hash = path.find('#');
+	std::string url = path.substr(0, hash), frag = hash == std::string::npos ? std::string() : path.substr(hash + 1);
+	takeUrlClearkeys(url, keys);
+	static const char *const names[] = { "cenc_decryption_key", "cenc_decryption_video_key", "cenc_decryption_audio_key",
+		"sapp_dash_video_id", "sapp_dash_audio_id" };
+	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); ++n)
+	{
+		for (int sep = 0; sep < 2; ++sep)
+		{
+			std::string key = std::string(sep ? "?" : "&") + names[n] + "=";
+			size_t pos = url.find(key);
+			if (pos == std::string::npos)
+				continue;
+			size_t vstart = pos + key.size(), vend = url.find('&', vstart);
+			takePlayerOption(names[n], url.substr(vstart, vend == std::string::npos ? std::string::npos : vend - vstart), keys);
+			if (vend == std::string::npos)
+				url.erase(pos);
+			else if (sep) /* the next parameter takes the place of the first one */
+				url.replace(pos, vend - pos + 1, "?");
+			else
+				url.erase(pos, vend - pos);
+			break;
+		}
+	}
+	if (hash != std::string::npos)
+	{
+		std::string headers;
+		size_t i = 0;
+		while (i <= frag.size())
+		{
+			size_t e = frag.find_first_of("&#", i);
+			std::string item = frag.substr(i, e == std::string::npos ? std::string::npos : e - i);
+			i = e == std::string::npos ? frag.size() + 1 : e + 1;
+			size_t eq = item.find('=');
+			if (item.empty() || (eq != std::string::npos && eq > 0 && takePlayerOption(item.substr(0, eq), item.substr(eq + 1), keys)))
+				continue;
+			headers += (headers.empty() ? "" : "&") + item;
+		}
+		path = headers.empty() ? url : url + "#" + headers;
+	}
+	else
+		path = url;
+	if (!keys.empty())
+	{
+			/* "&manifest=dash" also with the keys of the 5002 player */
+		size_t h = path.find('#');
+		std::string u = path.substr(0, h), rest = h == std::string::npos ? std::string() : path.substr(h);
+		static const char *const mnames[] = { "&manifest=", "?manifest=" };
+		for (size_t m = 0; m < 2; ++m)
+		{
+			size_t mpos = u.find(mnames[m]);
+			if (mpos == std::string::npos)
+				continue;
+			size_t mend = u.find('&', mpos + 1);
+			std::string v = u.substr(mpos + strlen(mnames[m]), mend == std::string::npos ? std::string::npos : mend - mpos - strlen(mnames[m]));
+			for (size_t c = 0; c < v.size(); ++c)
+				if (v[c] >= 'A' && v[c] <= 'Z')
+					v[c] += 'a' - 'A';
+			if (v != "dash" && v != "mpd" && v != "hls")
+				continue;
+			if (m && mend != std::string::npos)
+				u.replace(mpos, mend - mpos + 1, "?");
+			else
+				u.erase(mpos, mend == std::string::npos ? std::string::npos : mend - mpos);
+			break;
+		}
+		path = u + rest;
+	}
+	return !keys.empty();
+}
+
+/* ---- the keys for cencdec ----
+ * keys: "kid=key" pairs, which cencdec takes as they are, and the keys of the 5002 player that come without KID
+ * ("*=key" for every stream, "v=key" / "a=key" for the video / audio streams). For those the KIDs are taken from the
+ * stream: each sample cencdec gets carries its KID (GstProtectionMeta of qtdemux); before cencdec sees a sample with a
+ * KID it has no key for, "kid=key" is added to its clearkeys. */
+struct CencdecAutoKeys
+{
+	std::string any, video, audio;
+	std::vector<std::string> known;
+	const char *tag;
+};
+
+static GstPadProbeReturn cencdecKidProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
+{
+	CencdecAutoKeys *k = (CencdecAutoKeys*)user_data;
+	GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+	GstProtectionMeta *meta = buffer ? gst_buffer_get_protection_meta(buffer) : NULL;
+	if (!meta || !meta->info)
+		return GST_PAD_PROBE_OK;
+	const GValue *v = gst_structure_get_value(meta->info, "kid");
+	GstBuffer *kidbuf = v && G_VALUE_HOLDS(v, GST_TYPE_BUFFER) ? gst_value_get_buffer(v) : NULL;
+	GstMapInfo map;
+	if (!kidbuf || !gst_buffer_map(kidbuf, &map, GST_MAP_READ))
+		return GST_PAD_PROBE_OK;
+	std::string kid;
+	static const char hex[] = "0123456789abcdef";
+	for (gsize i = 0; i < map.size && map.size == 16; ++i)
+	{
+		kid += hex[map.data[i] >> 4];
+		kid += hex[map.data[i] & 15];
+	}
+	gst_buffer_unmap(kidbuf, &map);
+	if (kid.size() != 32)
+		return GST_PAD_PROBE_OK;
+	for (size_t i = 0; i < k->known.size(); ++i)
+		if (k->known[i] == kid)
+			return GST_PAD_PROBE_OK;
+	k->known.push_back(kid);
+	bool video = false, audio = false;
+	GstCaps *caps = gst_pad_get_current_caps(pad);
+	if (caps && !gst_caps_is_empty(caps))
+	{
+		const gchar *type = gst_structure_get_string(gst_caps_get_structure(caps, 0), "original-media-type");
+		video = type && g_str_has_prefix(type, "video/");
+		audio = type && g_str_has_prefix(type, "audio/");
+	}
+	if (caps)
+		gst_caps_unref(caps);
+	const std::string &key = video && !k->video.empty() ? k->video : audio && !k->audio.empty() ? k->audio : k->any;
+	GstElement *cencdec = gst_pad_get_parent_element(pad);
+	if (key.empty() || !cencdec)
+	{
+		if (cencdec)
+			gst_object_unref(cencdec);
+		eDebug("[%s] KID %s of the %s stream: no key for it", k->tag, kid.c_str(), video ? "video" : audio ? "audio" : "");
+		return GST_PAD_PROBE_OK;
+	}
+	gchar *current = NULL;
+	g_object_get(G_OBJECT(cencdec), "clearkeys", &current, NULL);
+	std::string all = current ? current : "";
+	g_free(current);
+	if (all.find(kid + "=") == std::string::npos)
+	{
+		all += (all.empty() ? "" : ",") + kid + "=" + key;
+		eDebug("[%s] KID %s of the %s stream: the key of the reference given to cencdec", k->tag, kid.c_str(), video ? "video" : audio ? "audio" : "");
+		g_object_set(G_OBJECT(cencdec), "clearkeys", all.c_str(), NULL);
+	}
+	gst_object_unref(cencdec);
+	return GST_PAD_PROBE_OK;
+}
+
+static void cencdecAutoKeysFree(gpointer data)
+{
+	delete (CencdecAutoKeys*)data;
+}
+
+void setupCencdec(GstElement *element, const std::string &keys, const char *tag)
+{
+	GstElementFactory *factory = gst_element_get_factory(element);
+	if (keys.empty() || !factory || strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "cencdec") != 0)
+		return;
+	if (!g_object_class_find_property(G_OBJECT_GET_CLASS(element), "clearkeys"))
+	{
+		eDebug("[%s] cencdec has no 'clearkeys' property, installed plugin is not the patched build", tag);
+		return;
+	}
+	std::string pairs;
+	CencdecAutoKeys *k = new CencdecAutoKeys;
+	k->tag = tag;
+	size_t i = 0;
+	while (i < keys.size())
+	{
+		size_t e = keys.find(',', i);
+		std::string item = keys.substr(i, e == std::string::npos ? std::string::npos : e - i);
+		i = e == std::string::npos ? keys.size() : e + 1;
+		if (item.compare(0, 2, "*=") == 0)
+			k->any = item.substr(2);
+		else if (item.compare(0, 2, "v=") == 0)
+			k->video = item.substr(2);
+		else if (item.compare(0, 2, "a=") == 0)
+			k->audio = item.substr(2);
+		else if (!item.empty())
+			pairs += (pairs.empty() ? "" : ",") + item;
+	}
+	if (!pairs.empty())
+	{
+		eDebug("[%s] passing clearkeys to cencdec", tag);
+		g_object_set(G_OBJECT(element), "clearkeys", pairs.c_str(), NULL);
+	}
+	GstPad *sink = (k->any.empty() && k->video.empty() && k->audio.empty()) ? NULL : gst_element_get_static_pad(element, "sink");
+	if (sink)
+	{
+		eDebug("[%s] key(s) without KID: the KIDs are taken from the stream", tag);
+		gst_pad_add_probe(sink, GST_PAD_PROBE_TYPE_BUFFER, cencdecKidProbe, k, cencdecAutoKeysFree);
+		gst_object_unref(sink);
+	}
+	else
+		delete k;
+}
+
 eServiceMP3::eServiceMP3(eServiceReference ref):
 	m_nownext_timer(eTimer::create(eApp)),
 	m_cuesheet_changed(0),
@@ -2290,6 +2770,10 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 
 	const char *filename;
 	std::string filename_str;
+	/* the ClearKey keys for cencdec, handed over in handleDeepElementAdded(): "&e2clearkeys=" or "&keys=", see
+	 * takeClearkeys(). Stripped from the path ahead of the extension/"#" parsing below, so that neither is thrown off
+	 * by them and they never reach the source element. */
+	takeClearkeys(m_ref.path, m_clearkeys);
 	size_t pos = m_ref.path.find('#');
 	size_t pos_q = m_ref.path.find('?');
 	if (pos != std::string::npos && (m_ref.path.compare(0, 4, "http") == 0 || m_ref.path.compare(0, 4, "rtsp") == 0))
@@ -6585,6 +7069,7 @@ void eServiceMP3::playbinNotifySource(GObject *object, GParamSpec *unused, gpoin
 	g_object_get(object, "source", &source, NULL);
 	if (source)
 	{
+		watchManifestCookies(source);
 		if (!_this->m_play_shared && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false))
 		{
 			GstElementFactory *f = gst_element_get_factory(source);
@@ -6667,6 +7152,112 @@ void eServiceMP3::playbinNotifySource(GObject *object, GParamSpec *unused, gpoin
 		}
 		gst_object_unref(source);
 	}
+}
+
+/* ---- SCTE-35 / emsg ad-marker suppression -------------------------------
+ * We never act on ad markers, so anything that carries them is thrown away
+ * before it can reach an element that mishandles it (cencdec, the demuxers,
+ * the dvb sinks). */
+static bool isAdMarkerStructure(const GstStructure *s)
+{
+	const gchar *n = s ? gst_structure_get_name(s) : NULL;
+	return n && (strcasestr(n, "scte") || strcasestr(n, "emsg") ||
+		strcasestr(n, "splice") || strcasestr(n, "mpegts-section") ||
+		strcasestr(n, "cue-out") || strcasestr(n, "cue-in") || strcasestr(n, "daterange"));
+}
+
+static GstPadProbeReturn dropAdMarkerEventProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
+{
+	GstEvent *ev = GST_PAD_PROBE_INFO_EVENT(info);
+	if (!ev)
+		return GST_PAD_PROBE_OK;
+	switch (GST_EVENT_TYPE(ev))
+	{
+		case GST_EVENT_CUSTOM_DOWNSTREAM:
+		case GST_EVENT_CUSTOM_DOWNSTREAM_STICKY:
+		case GST_EVENT_CUSTOM_DOWNSTREAM_OOB:
+		case GST_EVENT_CUSTOM_BOTH:
+		case GST_EVENT_CUSTOM_BOTH_OOB:
+			if (isAdMarkerStructure(gst_event_get_structure(ev)))
+			{
+				eDebug("[eServiceMP3] dropped ad-marker event '%s' on %s:%s",
+					gst_structure_get_name(gst_event_get_structure(ev)),
+					GST_DEBUG_PAD_NAME(pad));
+				return GST_PAD_PROBE_DROP;
+			}
+			break;
+		default:
+			break;
+	}
+	return GST_PAD_PROBE_OK;
+}
+
+static void attachAdMarkerProbe(GstPad *pad)
+{
+	if (!pad)
+		return;
+	gst_pad_add_probe(pad, (GstPadProbeType)(GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_BOTH),
+		dropAdMarkerEventProbe, NULL, NULL);
+}
+
+static void adMarkerPadAdded(GstElement *element, GstPad *pad, gpointer user_data)
+{
+	attachAdMarkerProbe(pad);
+}
+
+static void stripAdMarkersFromElement(GstElement *element, const char *fname)
+{
+	static const char *const demuxers[] = {
+		"dashdemux", "dashdemux2", "hlsdemux", "hlsdemux2", "adaptivedemux",
+		"tsdemux", "qtdemux", "cencdec", NULL };
+	bool match = false;
+	for (int i = 0; demuxers[i]; i++)
+		if (!strcmp(fname, demuxers[i])) { match = true; break; }
+	if (!match)
+		return;
+
+	/* tsdemux can forward SCTE-35 sections downstream - make sure it doesn't */
+	if (!strcmp(fname, "tsdemux") &&
+		g_object_class_find_property(G_OBJECT_GET_CLASS(element), "send-scte35-events"))
+		g_object_set(G_OBJECT(element), "send-scte35-events", FALSE, NULL);
+
+	/* existing pads (cencdec/qtdemux/tsdemux have static ones) ... */
+	GstIterator *it = gst_element_iterate_pads(element);
+	GValue v = G_VALUE_INIT;
+	bool done = false;
+	while (!done)
+	{
+		switch (gst_iterator_next(it, &v))
+		{
+			case GST_ITERATOR_OK:
+				attachAdMarkerProbe(GST_PAD(g_value_get_object(&v)));
+				g_value_reset(&v);
+				break;
+			case GST_ITERATOR_RESYNC:
+				gst_iterator_resync(it);
+				break;
+			default:
+				done = true;
+				break;
+		}
+	}
+	g_value_unset(&v);
+	gst_iterator_free(it);
+	/* ... and the ones that appear later (dashdemux/hlsdemux/tsdemux src pads) */
+	g_signal_connect(element, "pad-added", G_CALLBACK(adMarkerPadAdded), NULL);
+	eDebug("[eServiceMP3] ad-marker (SCTE-35) filter installed on %s", fname);
+}
+
+void eServiceMP3::handleDeepElementAdded(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer user_data)
+{
+	eServiceMP3 *_this = (eServiceMP3*)user_data;
+	GstElementFactory *factory = gst_element_get_factory(element);
+	if (!_this || !factory)
+		return;
+	stripAdMarkersFromElement(element, gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)));
+	/* the fragment sources of dashdemux/hlsdemux: User-Agent and cookies of the manifest request */
+	setupFragmentSource(_this->m_gst_playbin, element, _this->m_useragent);
+	setupCencdec(element, _this->m_clearkeys, "eServiceMP3");
 }
 
 void eServiceMP3::handleElementAdded(GstBin *bin, GstElement *element, gpointer user_data)

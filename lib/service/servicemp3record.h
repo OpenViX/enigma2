@@ -11,6 +11,16 @@
 #include <string>
 #include <lib/service/sharedstream.h>
 
+/* one stream of a decrypted ClearKey recording: queue and parser in front of the MPEG-TS muxer */
+struct eMP3RecBranch
+{
+	GstElement *queue;
+	std::string parser; /* factory name of its parser, the kind of stream it takes again after a source restart */
+	bool eac3;          /* E-AC-3, muxed as AC-3 (ac3parse takes both) */
+	int vres;           /* video: width*height of the chosen representation; 0 for audio/text */
+	gulong eos_probe;   /* on the sink pad of the queue */
+};
+
 class eServiceMP3Record:
 	public iRecordableService,
 	public sigc::trackable
@@ -66,6 +76,11 @@ private:
 	static gboolean handleAutoPlugCont(GstElement *bin, GstPad *pad, GstCaps *caps, gpointer user_data);
 	static GstPadProbeReturn handleRecordProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
 	static GstPadProbeReturn handleEventProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+	static void handleDeepElementAdded(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer user_data);
+	static GstPadProbeReturn handlePmtProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+	static void handleNoMorePads(GstElement *element, gpointer user_data);
+	void selectBestVideo();
+	void recordBuffer(GstBuffer *buffer);
 
 	/* .ap/.sc generation. eServiceMP3Record's pipeline is a raw GStreamer
 	 * passthrough (uridecodebin -> filesink, see doPrepare()) with no PMT
@@ -104,6 +119,25 @@ private:
 		 * (restartSource()). The queue and the file sink stay as they are; the end of stream the source sends on the
 		 * way is dropped (handleEventProbe()), so the file sink never ends. */
 	GstElement *m_rec_queue; /* between the source and the file sink, owned by the pipeline */
+
+		/* ClearKey keys in the path ("&keys=" / "&e2clearkeys=", see takeClearkeys()): the streams are not written as
+		 * they come but demuxed, decrypted by cencdec (it gets the keys in handleDeepElementAdded()) and remuxed to
+		 * MPEG-TS by m_mux, one eMP3RecBranch per stream. The branches, the muxer and the file sink stay across a
+		 * source restart; the new pads go to the branches of their kind again. */
+	std::string m_path;      /* m_ref.path without the keys: the url, and the url of the shared stream */
+	std::string m_clearkeys; /* see takeClearkeys(), empty: the recording is written as it comes */
+	GstElement *m_mux;       /* mpegtsmux, owned by the pipeline; NULL without keys */
+	std::vector<eMP3RecBranch> m_branches;
+	std::vector<int> m_eac3_pids; /* E-AC-3 streams, their PMT entries are fixed by handlePmtProbe() */
+	gulong m_pmt_probe_id;
+		/* a DASH/HLS stream can expose several video streams (bitrate alternatives in their own AdaptationSets, a
+		 * trick-play i-frame track): they are held blocked until no-more-pads, then only the highest resolution is
+		 * recorded (selectBestVideo()), the rest go to a fakesink. Without this every video stream is muxed and the
+		 * box plays the first, i.e. the lowest. */
+	std::vector<GstPad*> m_pending_video;
+	std::vector<gulong> m_pending_block;
+	bool m_video_chosen;
+	GMutex m_branch_lock;    /* the pads come from the streaming threads */
 	gulong m_eos_probe_id;
 	gint m_last_data_ms; /* atomic: time of the last buffer from the source, in ms (wraps) */
 	gint m_restart_pending; /* atomic: a restart is scheduled or the old source is still being stopped */

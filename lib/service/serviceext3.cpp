@@ -206,6 +206,22 @@ bool isHttp(const std::string &p)
 	return startsWith(p, "http://") || startsWith(p, "https://");
 }
 
+/* a local proxy url: the proxy itself takes the keys and the other options and serves plain TS, so
+ * ext3 must leave its url exactly as it is - not strip "&keys=" / "&cenc_decryption_key=" / "&manifest=" out of it,
+ * nor turn a "keys=" after the "#" into player arguments. Host 127.0.0.0/8, ::1 or localhost. */
+bool isLoopbackUrl(const std::string &url)
+{
+	size_t s = url.find("://");
+	if (s == std::string::npos)
+		return false;
+	s += 3;
+	size_t e = url.find_first_of("/:?#", s);
+	std::string host = url.substr(s, e == std::string::npos ? std::string::npos : e - s);
+	if (host == "localhost" || host == "::1" || host == "[::1]")
+		return true;
+	return host.compare(0, 4, "127.") == 0;
+}
+
 std::string lower(std::string s)
 {
 	std::transform(s.begin(), s.end(), s.begin(), ::tolower);
@@ -401,12 +417,13 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 	if (pos == std::string::npos || !isHttp(p))
 	{
 		url = p;
-		if (playerArgs && isHttp(url))
+		if (playerArgs && isHttp(url) && !isLoopbackUrl(url))
 			extractUrlPlayerOptions(url, *playerArgs);
 		return;
 	}
 	url = p.substr(0, pos);
-	if (playerArgs)
+	const bool proxy = isLoopbackUrl(url); /* a local proxy: pass it everything untouched */
+	if (playerArgs && !proxy)
 		extractUrlPlayerOptions(url, *playerArgs);
 	std::string extra = p.substr(pos + 1);
 	size_t i = 0;
@@ -421,9 +438,9 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 		std::string name = item.substr(0, eq), value = item.substr(eq + 1);
 		if (name == "User-Agent")
 			useragent = value;
-		else if (name == "keys" && playerArgs && clearKeysToArgs(value, *playerArgs))
+		else if (!proxy && name == "keys" && playerArgs && clearKeysToArgs(value, *playerArgs))
 			; /* ClearKey keys, see clearKeysToArgs() */
-		else if (const char *opt = playerOptionFor(name))
+		else if (const char *opt = !proxy ? playerOptionFor(name) : NULL)
 		{
 			if (playerArgs)
 			{

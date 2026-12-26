@@ -9,6 +9,8 @@
 
 #include <gst/gst.h>
 #include <gst/pbutils/missing-plugins.h>
+#include <cstdio>
+#include <cstring>
 
 #include <algorithm>
 #include <fstream>
@@ -150,12 +152,370 @@ GstPadProbeReturn appendSegmentProbe(GstPad *pad, GstPadProbeInfo *info, gpointe
 	return GST_PAD_PROBE_OK;
 }
 
+/* ---- ClearKey recordings: decrypted, remuxed to MPEG-TS ----
+ * What uridecodebin hands out once the streams are demuxed and decrypted (it stops at these caps, nothing is decoded),
+ * and the parser of each in front of mpegtsmux (it wants H.264/H.265 as byte-stream, the parsers convert). */
+const char *const DECRYPT_CAPS =
+	"video/x-h264;video/x-h265;video/mpeg, mpegversion=(int){1,2};audio/mpeg;audio/x-ac3;audio/x-eac3;audio/x-dts;"
+	"text/x-raw;text/x-pango-markup;application/x-subtitle-vtt;application/ttml+xml;subpicture/x-dvb";
+
+const char *recordParserFor(GstCaps *caps)
+{
+	if (!caps || gst_caps_is_empty(caps))
+		return NULL;
+	const GstStructure *st = gst_caps_get_structure(caps, 0);
+	const char *name = gst_structure_get_name(st);
+	if (!strcmp(name, "video/x-h264"))
+		return "h264parse";
+	if (!strcmp(name, "video/x-h265"))
+		return "h265parse";
+	if (!strcmp(name, "video/mpeg"))
+		return "mpegvideoparse";
+	if (!strcmp(name, "audio/mpeg"))
+	{
+		int version = 1;
+		gst_structure_get_int(st, "mpegversion", &version);
+		return version == 1 ? "mpegaudioparse" : "aacparse";
+	}
+	if (!strcmp(name, "audio/x-ac3") || !strcmp(name, "audio/x-eac3"))
+		return "ac3parse";
+	if (!strcmp(name, "audio/x-dts"))
+		return "dcaparse";
+	return NULL; /* subtitles and anything else: not recorded */
+}
+
+/* The muxer and its way to the file sink (the queue gives the disk its own thread, as without keys). The mux src pad
+ * is where the recorded bytes are seen. NULL if an element is missing. */
+GstElement *buildDecryptMux(GstElement *pipeline, GstElement *sink, GstPad **mux_src)
+{
+	GstElement *mux = gst_element_factory_make("mpegtsmux", "recmux");
+	GstElement *queue = gst_element_factory_make("queue", "recmuxqueue");
+	*mux_src = NULL;
+	if (!mux || !queue)
+	{
+		if (mux)
+			gst_object_unref(mux);
+		if (queue)
+			gst_object_unref(queue);
+		return NULL;
+	}
+	g_object_set(G_OBJECT(queue), "max-size-buffers", 0, "max-size-time", (guint64)0, "max-size-bytes", (guint)(64 * 1024 * 1024), NULL);
+	gst_bin_add_many(GST_BIN(pipeline), mux, queue, NULL);
+	if (!gst_element_link_many(mux, queue, sink, NULL))
+		return NULL;
+	*mux_src = gst_element_get_static_pad(mux, "src");
+	gst_object_unref(*mux_src); /* the pad lives as long as the muxer, which the pipeline owns */
+	return mux;
+}
+
+/* mpegtsmux has no E-AC-3 (not even upstream): it gets it as AC-3, the frames are left as they are, and the AC-3
+ * descriptor its PMT has for that pid is turned into the E-AC-3 one by fixEac3Pmt() - the same length, so only the tag
+ * and the CRC change. Without it a box would decode DD+ as AC-3, i.e. not at all. */
+GstPadProbeReturn eac3AsAc3Probe(GstPad *pad, GstPadProbeInfo *info, gpointer)
+{
+	if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_QUERY_DOWNSTREAM)
+	{
+			/* the muxer would say no to E-AC-3, and the parser and the queue in front pass that up to the demuxer */
+		GstQuery *query = GST_PAD_PROBE_INFO_QUERY(info);
+		if (GST_QUERY_TYPE(query) == GST_QUERY_ACCEPT_CAPS)
+		{
+			gst_query_set_accept_caps_result(query, TRUE);
+			return GST_PAD_PROBE_HANDLED;
+		}
+		if (GST_QUERY_TYPE(query) == GST_QUERY_CAPS)
+		{
+			GstCaps *filter = NULL, *caps = gst_caps_from_string("audio/x-eac3, framed=(boolean)true; audio/x-ac3, framed=(boolean)true");
+			gst_query_parse_caps(query, &filter);
+			if (filter)
+			{
+				GstCaps *res = gst_caps_intersect_full(filter, caps, GST_CAPS_INTERSECT_FIRST);
+				gst_caps_unref(caps);
+				caps = res;
+			}
+			gst_query_set_caps_result(query, caps);
+			gst_caps_unref(caps);
+			return GST_PAD_PROBE_HANDLED;
+		}
+		return GST_PAD_PROBE_OK;
+	}
+	GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+	if (!event || GST_EVENT_TYPE(event) != GST_EVENT_CAPS)
+		return GST_PAD_PROBE_OK;
+	GstCaps *caps = NULL;
+	gst_event_parse_caps(event, &caps);
+	if (!caps || gst_caps_is_empty(caps) || !gst_structure_has_name(gst_caps_get_structure(caps, 0), "audio/x-eac3"))
+		return GST_PAD_PROBE_OK;
+	GstCaps *ac3 = gst_caps_copy(caps);
+	GstStructure *st = gst_caps_get_structure(ac3, 0);
+	gst_structure_set_name(st, "audio/x-ac3");
+	gst_structure_remove_field(st, "alignment");
+	gst_structure_set(st, "framed", G_TYPE_BOOLEAN, TRUE, NULL);
+	GST_PAD_PROBE_INFO_DATA(info) = gst_event_new_caps(ac3);
+	gst_caps_unref(ac3);
+	gst_event_unref(event);
+	return GST_PAD_PROBE_OK;
+}
+
+guint32 mpegCrc32(const unsigned char *data, size_t len)
+{
+	guint32 crc = 0xffffffff;
+	for (size_t i = 0; i < len; ++i)
+	{
+		crc ^= (guint32)data[i] << 24;
+		for (int b = 0; b < 8; ++b)
+			crc = (crc & 0x80000000) ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+	}
+	return crc;
+}
+
+/* In the TS packets of buf: a PMT section that starts in its packet and ends there (mpegtsmux: a handful of streams),
+ * the entries of the pids in eac3 from AC-3 to E-AC-3: stream type 0x81 to 0x06, AC-3 descriptor (0x6a) to the E-AC-3
+ * one (0x7a), registration "AC-3" to "EAC3". True if changed; without write nothing is changed, true if it would be. */
+bool fixEac3Pmt(unsigned char *data, size_t size, const std::vector<int> &eac3, bool write)
+{
+	bool changed = false;
+	for (size_t off = 0; off + 188 <= size; off += 188)
+	{
+		unsigned char *p = data + off;
+		if (p[0] != 0x47 || !(p[1] & 0x40) || !(p[3] & 0x10))
+			continue;
+		size_t pos = 4;
+		if (p[3] & 0x20)
+			pos += 1 + p[4];
+		if (pos >= 188)
+			continue;
+		pos += 1 + p[pos]; /* pointer field */
+		if (pos + 12 > 188 || p[pos] != 0x02)
+			continue;
+		unsigned char *sec = p + pos;
+		size_t seclen = ((sec[1] & 0x0f) << 8) | sec[2];
+		if (pos + 3 + seclen > 188 || seclen < 13)
+			continue;
+		size_t end = 3 + seclen - 4; /* the CRC */
+		size_t i = 12 + (((sec[10] & 0x0f) << 8) | sec[11]);
+		bool section_changed = false;
+		while (i + 5 <= end)
+		{
+			int pid = ((sec[i + 1] & 0x1f) << 8) | sec[i + 2];
+			size_t esl = ((sec[i + 3] & 0x0f) << 8) | sec[i + 4];
+			bool is_eac3 = false;
+			for (size_t k = 0; k < eac3.size(); ++k)
+				is_eac3 |= eac3[k] == pid;
+			if (is_eac3 && sec[i] == 0x81)
+			{
+					/* the ATSC AC-3 stream type: private data, as DVB has E-AC-3 */
+				if (!write)
+					return true;
+				sec[i] = 0x06;
+				section_changed = true;
+			}
+			for (size_t d = i + 5; is_eac3 && d + 2 <= i + 5 + esl && d + 2 <= end; d += 2 + sec[d + 1])
+			{
+				if (sec[d] == 0x6a)
+				{
+					if (!write)
+						return true;
+					sec[d] = 0x7a;
+					section_changed = true;
+				}
+				else if (sec[d] == 0x05 && sec[d + 1] >= 4 && !memcmp(sec + d + 2, "AC-3", 4))
+				{
+						/* the registration descriptor: "EAC3" */
+					if (!write)
+						return true;
+					memcpy(sec + d + 2, "EAC3", 4);
+					section_changed = true;
+				}
+			}
+			i += 5 + esl;
+		}
+		if (section_changed)
+		{
+			guint32 crc = mpegCrc32(sec, end);
+			sec[end] = crc >> 24;
+			sec[end + 1] = crc >> 16;
+			sec[end + 2] = crc >> 8;
+			sec[end + 3] = crc;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/* fixEac3Pmt() on a buffer, which must be writable with write */
+bool fixEac3PmtIn(GstBuffer *buffer, const std::vector<int> &eac3, bool write)
+{
+	GstMapInfo map;
+	bool changed = false;
+	if (gst_buffer_map(buffer, &map, write ? GST_MAP_WRITE : GST_MAP_READ))
+	{
+		changed = fixEac3Pmt(map.data, map.size, eac3, write);
+		gst_buffer_unmap(buffer, &map);
+	}
+	return changed;
+}
+
+/* A demuxed (and decrypted) stream of uridecodebin: to the branch of its kind that has no source pad (after a source
+ * restart), else to a new queue + parser on a new pad of the muxer. A stream that is not recorded goes to a fakesink,
+ * so that the demuxer is not stopped by a pad that is not linked. E-AC-3 goes to the muxer as AC-3 and its pid to eac3_pids
+ * (see eac3AsAc3Probe()). With the branch lock held. */
+void linkDecryptPad(GstElement *pipeline, GstElement *mux, std::vector<eMP3RecBranch> &branches, std::vector<int> &eac3_pids,
+	GstPad *pad, GstPadProbeCallback eos_probe, gpointer data)
+{
+	GstCaps *caps = gst_pad_get_current_caps(pad);
+	if (!caps)
+		caps = gst_pad_query_caps(pad, NULL);
+	gchar *capsstr = caps ? gst_caps_to_string(caps) : g_strdup("(none)");
+	const char *parser = recordParserFor(caps);
+	bool eac3 = caps && !gst_caps_is_empty(caps) && gst_structure_has_name(gst_caps_get_structure(caps, 0), "audio/x-eac3");
+	if (caps)
+		gst_caps_unref(caps);
+
+	if (parser)
+	{
+		for (size_t i = 0; i < branches.size(); ++i)
+		{
+			if (branches[i].parser != parser || branches[i].eac3 != eac3)
+				continue;
+			GstPad *sinkpad = gst_element_get_static_pad(branches[i].queue, "sink");
+			bool done = !gst_pad_is_linked(sinkpad) && gst_pad_link(pad, sinkpad) == GST_PAD_LINK_OK;
+			gst_object_unref(sinkpad);
+			if (done)
+			{
+				eDebug("[eServiceMP3Record] decrypted %s relinked to stream %u, recording goes on", capsstr, (unsigned)i);
+				g_free(capsstr);
+				return;
+			}
+		}
+		GstElement *queue = gst_element_factory_make("queue", NULL);
+		GstElement *parse = gst_element_factory_make(parser, NULL);
+		if (queue && parse)
+		{
+			g_object_set(G_OBJECT(queue), "max-size-buffers", 0, "max-size-time", (guint64)0, "max-size-bytes", (guint)(16 * 1024 * 1024), NULL);
+			gst_bin_add_many(GST_BIN(pipeline), queue, parse, NULL);
+			GstPad *parse_src = gst_element_get_static_pad(parse, "src");
+			if (eac3)
+				gst_pad_add_probe(parse_src, (GstPadProbeType)(GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_QUERY_DOWNSTREAM), eac3AsAc3Probe, NULL, NULL);
+			bool ok = gst_element_link(queue, parse) && gst_element_link(parse, mux);
+			if (ok && eac3)
+			{
+					/* the muxer names its pads after their pid */
+				GstPad *muxpad = gst_pad_get_peer(parse_src);
+				int pid = -1;
+				if (muxpad && sscanf(GST_PAD_NAME(muxpad), "sink_%d", &pid) == 1)
+					eac3_pids.push_back(pid);
+				if (muxpad)
+					gst_object_unref(muxpad);
+			}
+			gst_object_unref(parse_src);
+			if (ok)
+			{
+				gst_element_sync_state_with_parent(parse);
+				gst_element_sync_state_with_parent(queue);
+				GstPad *sinkpad = gst_element_get_static_pad(queue, "sink");
+				eMP3RecBranch b;
+				b.queue = queue;
+				b.parser = parser;
+				b.eac3 = eac3;
+				b.vres = 0;
+				b.eos_probe = gst_pad_add_probe(sinkpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, eos_probe, data, NULL);
+				bool linked = gst_pad_link(pad, sinkpad) == GST_PAD_LINK_OK;
+				gst_object_unref(sinkpad);
+				branches.push_back(b);
+				eDebug("[eServiceMP3Record] decrypted %s -> %s -> mpegtsmux%s%s", capsstr, parser, eac3 ? " as AC-3, PMT E-AC-3" : "", linked ? "" : ": cannot link the pad");
+				g_free(capsstr);
+				return;
+			}
+			eDebug("[eServiceMP3Record] cannot link %s for %s", parser, capsstr);
+			gst_element_set_state(parse, GST_STATE_NULL);
+			gst_element_set_state(queue, GST_STATE_NULL);
+			gst_bin_remove_many(GST_BIN(pipeline), queue, parse, NULL);
+		}
+		else
+		{
+			eDebug("[eServiceMP3Record] no %s for %s", parser, capsstr);
+			if (queue)
+				gst_object_unref(queue);
+			if (parse)
+				gst_object_unref(parse);
+		}
+	}
+	GstElement *fake = gst_element_factory_make("fakesink", NULL);
+	if (fake)
+	{
+		g_object_set(G_OBJECT(fake), "sync", FALSE, "async", FALSE, NULL);
+		gst_bin_add(GST_BIN(pipeline), fake);
+		gst_element_sync_state_with_parent(fake);
+		GstPad *sinkpad = gst_element_get_static_pad(fake, "sink");
+		gst_pad_link(pad, sinkpad);
+		gst_object_unref(sinkpad);
+	}
+	eDebug("[eServiceMP3Record] %s not recorded", capsstr);
+	g_free(capsstr);
+}
+
+/* the width*height a pad's caps carry, 0 if none/unknown */
+int padResolution(GstPad *pad)
+{
+	GstCaps *caps = gst_pad_get_current_caps(pad);
+	if (!caps)
+		caps = gst_pad_query_caps(pad, NULL);
+	int w = 0, h = 0;
+	if (caps && !gst_caps_is_empty(caps))
+	{
+		const GstStructure *st = gst_caps_get_structure(caps, 0);
+		gst_structure_get_int(st, "width", &w);
+		gst_structure_get_int(st, "height", &h);
+	}
+	if (caps)
+		gst_caps_unref(caps);
+	return w * h;
+}
+
+bool padIsVideo(GstPad *pad)
+{
+	GstCaps *caps = gst_pad_get_current_caps(pad);
+	if (!caps)
+		caps = gst_pad_query_caps(pad, NULL);
+	bool v = caps && !gst_caps_is_empty(caps) && g_str_has_prefix(gst_structure_get_name(gst_caps_get_structure(caps, 0)), "video/");
+	if (caps)
+		gst_caps_unref(caps);
+	return v;
+}
+
+	/* a video stream we are not recording: to a fakesink, so its demuxer is not stalled by an unlinked pad */
+void fakesinkPad(GstElement *pipeline, GstPad *pad)
+{
+	GstElement *fake = gst_element_factory_make("fakesink", NULL);
+	if (!fake)
+		return;
+	g_object_set(G_OBJECT(fake), "sync", FALSE, "async", FALSE, NULL);
+	gst_bin_add(GST_BIN(pipeline), fake);
+	gst_element_sync_state_with_parent(fake);
+	GstPad *sinkpad = gst_element_get_static_pad(fake, "sink");
+	gst_pad_link(pad, sinkpad);
+	gst_object_unref(sinkpad);
+}
+
+	/* holds a video pad blocked (the probe stays installed) until selectBestVideo() links or drops it */
+GstPadProbeReturn videoHoldProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
+{
+	return GST_PAD_PROBE_OK;
+}
+
 }  // namespace
 
 eServiceMP3Record::eServiceMP3Record(const eServiceReference &ref):
 	m_ref(ref),
 	m_pump(eApp, 1, "servicemp3record")
 {
+	m_path = m_ref.path;
+	if (takeClearkeys(m_path, m_clearkeys))
+		eDebug("[eServiceMP3Record] ClearKey keys in the path: the streams are decrypted and remuxed to MPEG-TS");
+	m_mux = NULL;
+	m_pmt_probe_id = 0;
+	m_video_chosen = false;
+	g_mutex_init(&m_branch_lock);
 	m_state = stateIdle;
 	m_error = 0;
 	m_simulate = false;
@@ -209,6 +569,7 @@ eServiceMP3Record::~eServiceMP3Record()
 		gst_object_unref(GST_OBJECT(m_recording_pipeline));
 	}
 
+	g_mutex_clear(&m_branch_lock);
 	delete m_ts_parser;
 }
 
@@ -358,6 +719,9 @@ void eServiceMP3Record::disconnectAsyncSignalHandlers()
 	{
 		g_signal_handlers_disconnect_by_func(m_source, (gpointer)handleUridecNotifySource, this);
 		g_signal_handlers_disconnect_by_func(m_source, (gpointer)handleAutoPlugCont, this);
+			/* with keys the pads come after the demuxer and cencdec, well after the start */
+		if (m_mux)
+			g_signal_handlers_disconnect_by_func(m_source, (gpointer)handlePadAdded, this);
 	}
 
 	/* .ap/.sc: handleRecordProbe() also touches "this" (m_ts_parser,
@@ -378,6 +742,36 @@ void eServiceMP3Record::disconnectAsyncSignalHandlers()
 		m_record_probe_pad = NULL;
 		m_record_probe_id = 0;
 		m_eos_probe_id = 0;
+	}
+	g_signal_handlers_disconnect_by_func(m_recording_pipeline, (gpointer)handleDeepElementAdded, this);
+	if (m_source)
+		g_signal_handlers_disconnect_by_func(m_source, (gpointer)handleNoMorePads, this);
+	if (m_mux)
+	{
+		g_mutex_lock(&m_branch_lock);
+		for (size_t i = 0; i < m_pending_video.size(); ++i)
+			gst_pad_remove_probe(m_pending_video[i], m_pending_block[i]);
+		m_pending_video.clear();
+		m_pending_block.clear();
+		g_mutex_unlock(&m_branch_lock);
+		if (m_pmt_probe_id)
+		{
+			GstPad *mux_src = gst_element_get_static_pad(m_mux, "src");
+			gst_pad_remove_probe(mux_src, m_pmt_probe_id);
+			gst_object_unref(mux_src);
+			m_pmt_probe_id = 0;
+		}
+		g_mutex_lock(&m_branch_lock);
+		for (size_t i = 0; i < m_branches.size(); ++i)
+		{
+			GstPad *sinkpad = gst_element_get_static_pad(m_branches[i].queue, "sink");
+			if (sinkpad && m_branches[i].eos_probe)
+				gst_pad_remove_probe(sinkpad, m_branches[i].eos_probe);
+			if (sinkpad)
+				gst_object_unref(sinkpad);
+			m_branches[i].eos_probe = 0;
+		}
+		g_mutex_unlock(&m_branch_lock);
 	}
 }
 
@@ -413,7 +807,7 @@ RESULT eServiceMP3Record::stop()
 		 * and not a timer. */
 		gst_object_ref(m_recording_pipeline);
 		RecordStopWatchdog *watchdog = new RecordStopWatchdog{0, 2};
-		GThread *worker = g_thread_new("mp3recstop", recordStopWorker, new RecordStopWorkerArgs{m_recording_pipeline, watchdog, shared ? m_ref.path : std::string()});
+		GThread *worker = g_thread_new("mp3recstop", recordStopWorker, new RecordStopWorkerArgs{m_recording_pipeline, watchdog, shared ? m_path : std::string()});
 		g_thread_unref(worker);
 		GThread *watchdogThread = g_thread_new("mp3recstopwd", recordStopWatchdog, watchdog);
 		g_thread_unref(watchdogThread);
@@ -460,12 +854,12 @@ int eServiceMP3Record::doPrepare()
 		m_record_probe_id = 0;
 
 		gchar *uri;
-		size_t pos = m_ref.path.find('#');
+		size_t pos = m_path.find('#');
 		std::string stream_uri;
-		if (pos != std::string::npos && (m_ref.path.compare(0, 4, "http") == 0 || m_ref.path.compare(0, 4, "rtsp") == 0))
+		if (pos != std::string::npos && (m_path.compare(0, 4, "http") == 0 || m_path.compare(0, 4, "rtsp") == 0))
 		{
-			stream_uri = m_ref.path.substr(0, pos);
-			m_extra_headers = m_ref.path.substr(pos + 1);
+			stream_uri = m_path.substr(0, pos);
+			m_extra_headers = m_path.substr(pos + 1);
 
 			pos = m_extra_headers.find("User-Agent=");
 			if (pos != std::string::npos)
@@ -480,7 +874,7 @@ int eServiceMP3Record::doPrepare()
 		}
 		else
 		{
-			stream_uri = m_ref.path;
+			stream_uri = m_path;
 		}
 
 		eDebug("[eMP3ServiceRecord] doPrepare uri=%s", stream_uri.c_str());
@@ -491,10 +885,28 @@ int eServiceMP3Record::doPrepare()
 		m_recording_pipeline = gst_pipeline_new ("recording-pipeline");
 		m_source = gst_element_factory_make("uridecodebin", "uridec");
 		GstElement* sink = gst_element_factory_make("filesink", "fsink");
+		m_mux = NULL;
+		m_branches.clear();
+		m_eac3_pids.clear();
+		m_pmt_probe_id = 0;
+		m_video_chosen = false;
+		m_pending_video.clear();
+		m_pending_block.clear();
 
 		// set uridecodebin properties and notify
 		g_object_set(m_source, "uri", uri, NULL);
-		g_object_set(m_source, "caps", gst_caps_from_string("video/mpegts;video/x-flv;video/x-matroska;video/quicktime;video/x-msvideo;video/x-ms-asf;audio/mpeg;audio/x-flac;audio/x-ac3;text/x-raw;text/x-pango-markup"), NULL);
+			/* record the highest representation of an adaptive stream (DASH/HLS), not the lowest: without a bandwidth
+			 * hint the demuxer picks the lowest. The same value playback puts on playbin (kbps, "as fast as it gets"). */
+		g_object_set(m_source, "connection-speed", (guint64)4495000, NULL);
+		if (!m_clearkeys.empty())
+		{
+				/* demuxed and decrypted streams, remuxed (see linkDecryptPad()) */
+			GstCaps *caps = gst_caps_from_string(DECRYPT_CAPS);
+			g_object_set(m_source, "caps", caps, NULL);
+			gst_caps_unref(caps);
+		}
+		else
+			g_object_set(m_source, "caps", gst_caps_from_string("video/mpegts;video/x-flv;video/x-matroska;video/quicktime;video/x-msvideo;video/x-ms-asf;audio/mpeg;audio/x-flac;audio/x-ac3;text/x-raw;text/x-pango-markup"), NULL);
 		g_signal_connect(m_source, "notify::source", G_CALLBACK(handleUridecNotifySource), this);
 		g_signal_connect(m_source, "pad-added", G_CALLBACK(handlePadAdded), this);
 		g_signal_connect(m_source, "autoplug-continue", G_CALLBACK(handleAutoPlugCont), this);
@@ -506,6 +918,27 @@ int eServiceMP3Record::doPrepare()
 		if (m_recording_pipeline && m_source && sink)
 		{
 			gst_bin_add_many(GST_BIN(m_recording_pipeline), m_source, sink, NULL);
+			if (!m_clearkeys.empty())
+			{
+				GstPad *mux_src = NULL;
+				m_mux = buildDecryptMux(m_recording_pipeline, sink, &mux_src);
+				if (!m_mux)
+				{
+					eDebug("[eServiceMP3Record] doPrepare cannot record the ClearKey stream: no mpegtsmux");
+					gst_object_unref(GST_OBJECT(m_recording_pipeline));
+					m_recording_pipeline = 0;
+					m_source = 0;
+					return -1;
+				}
+					/* E-AC-3 in the PMT (see eac3AsAc3Probe()), ahead of the probe below, which then sees the right PMT */
+				m_pmt_probe_id = gst_pad_add_probe(mux_src, (GstPadProbeType)(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST), handlePmtProbe, this, NULL);
+					/* the recorded bytes: .ap/.sc and the shared stream, as from the source pad without keys */
+				m_record_probe_pad = mux_src;
+				m_record_probe_id = gst_pad_add_probe(mux_src, (GstPadProbeType)(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST), handleRecordProbe, this, NULL);
+			}
+			g_signal_connect(m_recording_pipeline, "deep-element-added", G_CALLBACK(handleDeepElementAdded), this);
+				/* keep only the highest video representation, see selectBestVideo() */
+			g_signal_connect(m_source, "no-more-pads", G_CALLBACK(handleNoMorePads), this);
 
 			GstPad *sink_pad = gst_element_get_static_pad(sink, "sink");
 			gst_pad_add_probe(sink_pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, appendSegmentProbe, NULL, NULL);
@@ -536,12 +969,12 @@ int eServiceMP3Record::doRecord()
 		return err;
 	}
 
-	bool share = m_ref.path.find("://") != std::string::npos && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false);
+	bool share = m_path.find("://") != std::string::npos && eConfigManager::getConfigBoolValue("config.recording.iptv_single_connection", false);
 	if (share)
 	{
 			/* playback of this url may just have stopped to leave the connection to us */
 		eServiceMP3::waitForHardwareRelease(500);
-		m_stream = eSharedStream::create(m_ref.path);
+		m_stream = eSharedStream::create(m_path);
 	}
 
 	if (gst_element_set_state(m_recording_pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
@@ -571,7 +1004,7 @@ bool eServiceMP3Record::unshare(bool stopping)
 	if (stopping)
 	{
 		g_mutex_lock(&s_shared_lock);
-		s_stopping_urls.insert(m_ref.path);
+		s_stopping_urls.insert(m_path);
 		g_mutex_unlock(&s_shared_lock);
 	}
 	m_stream->close();
@@ -669,16 +1102,19 @@ void eServiceMP3Record::restartSource()
 		g_atomic_int_set(&m_restart_pending, 0);
 		return;
 	}
-		/* the old pad goes away with the old connection */
-	if (m_record_probe_pad && m_record_probe_id)
+		/* the old pad goes away with the old connection; with keys the probe is on the muxer, which stays */
+	if (!m_mux)
 	{
-		gst_pad_remove_probe(m_record_probe_pad, m_record_probe_id);
-		if (m_eos_probe_id)
-			gst_pad_remove_probe(m_record_probe_pad, m_eos_probe_id);
+		if (m_record_probe_pad && m_record_probe_id)
+		{
+			gst_pad_remove_probe(m_record_probe_pad, m_record_probe_id);
+			if (m_eos_probe_id)
+				gst_pad_remove_probe(m_record_probe_pad, m_eos_probe_id);
+		}
+		m_record_probe_pad = NULL;
+		m_record_probe_id = 0;
+		m_eos_probe_id = 0;
 	}
-	m_record_probe_pad = NULL;
-	m_record_probe_id = 0;
-	m_eos_probe_id = 0;
 	eDebug("[eMP3ServiceRecord] restarting the source, recording goes on in %s", m_filename.c_str());
 	SourceStopArgs *args = new SourceStopArgs{GST_ELEMENT(gst_object_ref(m_source)), GST_ELEMENT(gst_object_ref(m_recording_pipeline))};
 	GThread *worker = g_thread_new("mp3recsrc", sourceStopWorker, args);
@@ -837,6 +1273,7 @@ void eServiceMP3Record::handleUridecNotifySource(GObject *object, GParamSpec *un
 	g_object_get(object, "source", &source, NULL);
 	if (source)
 	{
+		watchManifestCookies(source);
 		if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "timeout") != 0)
 		{
 			GstElementFactory *factory = gst_element_get_factory(source);
@@ -911,6 +1348,46 @@ void eServiceMP3Record::handleUridecNotifySource(GObject *object, GParamSpec *un
 void eServiceMP3Record::handlePadAdded(GstElement *element, GstPad *pad, gpointer user_data)
 {
 	eServiceMP3Record *_this = (eServiceMP3Record*)user_data;
+	if (_this->m_mux)
+	{
+		g_mutex_lock(&_this->m_branch_lock);
+		if (padIsVideo(pad))
+		{
+			if (_this->m_video_chosen)
+			{
+					/* a reconnect, or an extra video stream: relink to the chosen video branch (same resolution) if its
+					 * pad is free, else drop it - only one video is recorded */
+				bool done = false;
+				int res = padResolution(pad);
+				for (size_t i = 0; i < _this->m_branches.size() && !done; ++i)
+				{
+					if (_this->m_branches[i].vres <= 0)
+						continue;
+					GstPad *sinkpad = gst_element_get_static_pad(_this->m_branches[i].queue, "sink");
+					if (sinkpad && !gst_pad_is_linked(sinkpad) && (res <= 0 || res == _this->m_branches[i].vres)
+						&& gst_pad_link(pad, sinkpad) == GST_PAD_LINK_OK)
+					{
+						eDebug("[eServiceMP3Record] video relinked, recording goes on");
+						done = true;
+					}
+					if (sinkpad)
+						gst_object_unref(sinkpad);
+				}
+				if (!done)
+					fakesinkPad(_this->m_recording_pipeline, pad);
+			}
+			else
+			{
+					/* hold it: selectBestVideo() keeps only the highest resolution once all pads are known */
+				_this->m_pending_block.push_back(gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BLOCK_DOWNSTREAM, videoHoldProbe, _this, NULL));
+				_this->m_pending_video.push_back(pad);
+			}
+		}
+		else
+			linkDecryptPad(_this->m_recording_pipeline, _this->m_mux, _this->m_branches, _this->m_eac3_pids, pad, handleEventProbe, _this);
+		g_mutex_unlock(&_this->m_branch_lock);
+		return;
+	}
 		/* a restarted source: the queue and the file sink are still there, the new pad goes to the queue */
 	if (_this->m_rec_queue)
 	{
@@ -995,6 +1472,102 @@ gboolean eServiceMP3Record::handleAutoPlugCont(GstElement *bin, GstPad *pad, Gst
 	return true;
 }
 
+	/* as eServiceMP3::handleDeepElementAdded(): User-Agent and cookies of the manifest request for the fragment
+	 * sources of the adaptive demuxers (else 403 from CDNs that tie them to the manifest), the keys for cencdec */
+void eServiceMP3Record::handleDeepElementAdded(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer user_data)
+{
+	eServiceMP3Record *_this = (eServiceMP3Record*)user_data;
+	GstElementFactory *factory = gst_element_get_factory(element);
+	if (!_this || !factory)
+		return;
+	setupFragmentSource(_this->m_source, element, _this->m_useragent);
+	setupCencdec(element, _this->m_clearkeys, "eServiceMP3Record");
+}
+
+GstPadProbeReturn eServiceMP3Record::handlePmtProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
+{
+	eServiceMP3Record *_this = (eServiceMP3Record*)user_data;
+	if (!_this)
+		return GST_PAD_PROBE_OK;
+	g_mutex_lock(&_this->m_branch_lock);
+	std::vector<int> eac3 = _this->m_eac3_pids;
+	g_mutex_unlock(&_this->m_branch_lock);
+	if (eac3.empty())
+		return GST_PAD_PROBE_OK;
+	if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER_LIST)
+	{
+			/* mpegtsmux pushes lists */
+		GstBufferList *list = GST_PAD_PROBE_INFO_BUFFER_LIST(info);
+		guint n = list ? gst_buffer_list_length(list) : 0;
+		for (guint i = 0; i < n; ++i)
+		{
+			if (!fixEac3PmtIn(gst_buffer_list_get(list, i), eac3, false))
+				continue;
+			list = gst_buffer_list_make_writable(list);
+			GST_PAD_PROBE_INFO_DATA(info) = list;
+			GstBuffer *buffer = gst_buffer_copy_deep(gst_buffer_list_get(list, i));
+			fixEac3PmtIn(buffer, eac3, true);
+			gst_buffer_list_remove(list, i, 1);
+			gst_buffer_list_insert(list, i, buffer);
+		}
+	}
+	else
+	{
+		GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+		if (buffer && fixEac3PmtIn(buffer, eac3, false))
+		{
+			buffer = gst_buffer_make_writable(buffer);
+			GST_PAD_PROBE_INFO_DATA(info) = buffer;
+			fixEac3PmtIn(buffer, eac3, true);
+		}
+	}
+	return GST_PAD_PROBE_OK;
+}
+
+	/* with the branch lock held by handleNoMorePads(): of the held video pads keep the highest resolution, the rest
+	 * go to a fakesink. One video stream is recorded, the best one, not the first (lowest) the demuxer happens to add. */
+void eServiceMP3Record::selectBestVideo()
+{
+	g_mutex_lock(&m_branch_lock);
+	if (!m_video_chosen && !m_pending_video.empty())
+	{
+		size_t best = 0;
+		int bres = -1;
+		for (size_t i = 0; i < m_pending_video.size(); ++i)
+		{
+			int r = padResolution(m_pending_video[i]);
+			if (r > bres)
+			{
+				bres = r;
+				best = i;
+			}
+		}
+		size_t nb = m_branches.size();
+		linkDecryptPad(m_recording_pipeline, m_mux, m_branches, m_eac3_pids, m_pending_video[best], handleEventProbe, this);
+		for (size_t i = nb; i < m_branches.size(); ++i)
+			m_branches[i].vres = bres > 0 ? bres : 1;
+		gst_pad_remove_probe(m_pending_video[best], m_pending_block[best]);
+		for (size_t i = 0; i < m_pending_video.size(); ++i)
+			if (i != best)
+			{
+				gst_pad_remove_probe(m_pending_video[i], m_pending_block[i]);
+				fakesinkPad(m_recording_pipeline, m_pending_video[i]);
+			}
+		eDebug("[eServiceMP3Record] recording the highest video representation (%d px) of %zu offered", bres, m_pending_video.size());
+		m_video_chosen = true;
+		m_pending_video.clear();
+		m_pending_block.clear();
+	}
+	g_mutex_unlock(&m_branch_lock);
+}
+
+void eServiceMP3Record::handleNoMorePads(GstElement *element, gpointer user_data)
+{
+	eServiceMP3Record *_this = (eServiceMP3Record*)user_data;
+	if (_this && _this->m_mux)
+		_this->selectBestVideo();
+}
+
 	/* The source ending (connection closed) must not end the file: the end of stream is dropped here and the bus
 	 * message the pipeline posts for it is not needed, restartSource() reconnects. */
 GstPadProbeReturn eServiceMP3Record::handleEventProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
@@ -1012,25 +1585,38 @@ GstPadProbeReturn eServiceMP3Record::handleEventProbe(GstPad *pad, GstPadProbeIn
 GstPadProbeReturn eServiceMP3Record::handleRecordProbe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
 {
 	eServiceMP3Record *_this = (eServiceMP3Record*)user_data;
-	GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+	if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER_LIST)
+	{
+			/* mpegtsmux (ClearKey recordings) pushes lists */
+		GstBufferList *list = GST_PAD_PROBE_INFO_BUFFER_LIST(info);
+		guint n = list ? gst_buffer_list_length(list) : 0;
+		for (guint i = 0; i < n; ++i)
+			_this->recordBuffer(gst_buffer_list_get(list, i));
+	}
+	else
+		_this->recordBuffer(GST_PAD_PROBE_INFO_BUFFER(info));
+	return GST_PAD_PROBE_OK;  /* never drop/modify - this is observation only */
+}
+
+void eServiceMP3Record::recordBuffer(GstBuffer *buffer)
+{
 	if (buffer)
 	{
-		g_atomic_int_set(&_this->m_last_data_ms, (gint)(g_get_monotonic_time() / 1000));
-		_this->m_restart_failures = 0;
+		g_atomic_int_set(&m_last_data_ms, (gint)(g_get_monotonic_time() / 1000));
+		m_restart_failures = 0;
 		GstMapInfo map;
 		if (gst_buffer_map(buffer, &map, GST_MAP_READ))
 		{
-			_this->processApScData(map.data, map.size);
+			processApScData(map.data, map.size);
 			gst_buffer_unmap(buffer, &map);
 		}
 			/* playback plays this recording's stream, see eSharedStream */
-		if (_this->m_stream && gst_buffer_map(buffer, &map, GST_MAP_READ))
+		if (m_stream && gst_buffer_map(buffer, &map, GST_MAP_READ))
 		{
-			_this->m_stream->feed(map.data, map.size);
+			m_stream->feed(map.data, map.size);
 			gst_buffer_unmap(buffer, &map);
 		}
 	}
-	return GST_PAD_PROBE_OK;  /* never drop/modify - this is observation only */
 }
 
 void eServiceMP3Record::findVideoPid()

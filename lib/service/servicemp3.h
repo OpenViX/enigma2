@@ -68,6 +68,16 @@ public:
 	int getBufferSize() const;
 };
 
+/* the ClearKey keys and the other 5002 player parameters out of a service path, and the keys for a cencdec
+ * element (servicemp3.cpp) */
+bool takeClearkeys(std::string &path, std::string &keys);
+void setupCencdec(GstElement *element, const std::string &keys, const char *tag);
+/* the fragment sources of dashdemux/hlsdemux get the User-Agent and the cookies of the manifest request:
+ * watchManifestCookies() on the manifest source, setupFragmentSource() on every element added to the pipeline
+ * (top: playbin / uridecodebin, whose "source" is the manifest source) */
+void watchManifestCookies(GstElement *source);
+void setupFragmentSource(GstElement *top, GstElement *element, const std::string &useragent);
+
 class eServiceMP3InfoContainer: public iServiceInfoContainer
 {
 	DECLARE_REF(eServiceMP3InfoContainer);
@@ -517,6 +527,7 @@ private:
 	void HandleTocEntry(GstMessage *msg);
 	static gint match_sinktype(const GValue *velement, const gchar *type);
 	static void handleElementAdded(GstBin *bin, GstElement *element, gpointer user_data);
+	static void handleDeepElementAdded(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer user_data);
 	void disconnectAsyncSignalHandlers();
 
 	struct subtitle_page_t
@@ -669,6 +680,7 @@ private:
 #endif /* HAS_SOFTWARE_HDR_DETECTION */
 	std::string m_useragent;
 	std::string m_extra_headers;
+	std::string m_clearkeys; /* the keys for cencdec, see takeClearkeys() / setupCencdec() */
 	RESULT trickSeek(gdouble ratio);
 	ePtr<iTSMPEGDecoder> m_decoder; // for showSinglePic when radio
 };
