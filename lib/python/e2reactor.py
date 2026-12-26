@@ -142,7 +142,7 @@ class PollReactor(posixbase.PosixReactorBase):
 		"""Poll the poller for new events."""
 
 		if timeout is not None:
-			timeout = int(timeout * 1000)  # convert seconds to milliseconds
+			timeout = max(1, int(timeout * 1000))  # convert seconds to milliseconds
 
 		try:
 			x = poller.poll(timeout)
