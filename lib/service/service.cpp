@@ -235,26 +235,36 @@ eServiceCenter::~eServiceCenter()
 
 DEFINE_REF(eServiceCenter);
 
+/* the factory that plays and records references of this type, NULL if there is none */
+iServiceHandler *eServiceCenter::playbackHandler(int type)
+{
+	std::map<int,int>::const_iterator r = playback_redirect.find(type);
+	if (r != playback_redirect.end() && handler.count(r->second))
+		type = r->second;
+	std::map<int,ePtr<iServiceHandler> >::iterator i = handler.find(type);
+	return i == handler.end() ? nullptr : (iServiceHandler*)i->second;
+}
+
 RESULT eServiceCenter::play(const eServiceReference &ref, ePtr<iPlayableService> &ptr)
 {
-	std::map<int,ePtr<iServiceHandler> >::iterator i = handler.find(ref.type);
-	if (i == handler.end())
+	iServiceHandler *h = playbackHandler(ref.type);
+	if (!h)
 	{
 		ptr = nullptr;
 		return -1;
 	}
-	return i->second->play(ref, ptr);
+	return h->play(ref, ptr);
 }
 
 RESULT eServiceCenter::record(const eServiceReference &ref, ePtr<iRecordableService> &ptr)
 {
-	std::map<int,ePtr<iServiceHandler> >::iterator i = handler.find(ref.type);
-	if (i == handler.end())
+	iServiceHandler *h = playbackHandler(ref.type);
+	if (!h)
 	{
 		ptr = nullptr;
 		return -1;
 	}
-	return i->second->record(ref, ptr);
+	return h->record(ref, ptr);
 }
 
 RESULT eServiceCenter::list(const eServiceReference &ref, ePtr<iListableService> &ptr)

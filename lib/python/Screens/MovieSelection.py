@@ -480,7 +480,7 @@ class MovieContextMenu(Screen, ProtectedScreen):
 					append_to_menu(menu, (_("Unhide parental control services"), csel.unhideParentalServices), key="9")
 			# Plugins expect a valid selection, so only include them if we selected a non-dir
 			if not (service.flags & eServiceReference.mustDescent):
-				append_to_menu(menu, (_("Play with ffmpeg (5002)"), csel.playWithFfmpeg), key="bullet")
+				append_to_menu(menu, (_("Play with FFPlayer"), csel.playWithFfmpeg), key="bullet")
 				for p in plugins.getPlugins(PluginDescriptor.WHERE_MOVIELIST):
 					append_to_menu(menu, (p.description, boundFunction(p, session, service)), key="bullet")
 
