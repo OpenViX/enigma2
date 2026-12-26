@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 14:49+0200\n"
-"PO-Revision-Date: 2026-12-25 13:02+0200\n"
+"POT-Creation-Date: 2026-12-26 14:07+0200\n"
+"PO-Revision-Date: 2026-12-26 15:37+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -1291,9 +1291,6 @@ msgstr "4097 + 5002"
 #, python-format
 msgid "4097 iptv player:\t%s\n"
 msgstr "4097 iptv soitin:\t%s\n"
-
-msgid "4097 iptv player:\tDefault player\n"
-msgstr "4097 iptv soitin:\tOletus soitin\n"
 
 msgid "4097 only"
 msgstr "vain 4097"
@@ -4881,6 +4878,9 @@ msgstr "Oletuskansio"
 
 msgid "Default movie location"
 msgstr "Oletushakemisto tallennuksille"
+
+msgid "Default player"
+msgstr "Oletussoitin"
 
 #, python-format
 msgid "Default port is '%d'. Change if required."
@@ -9102,7 +9102,7 @@ msgid "Memory index"
 msgstr "Muistipaikka"
 
 msgid "Menu"
-msgstr "Valikko"
+msgstr "MENU"
 
 msgid "Menu config"
 msgstr "Valikon määritys"
@@ -10878,8 +10878,8 @@ msgstr "Toista merkitty tallennus"
 msgid "Play the selected recording"
 msgstr "Toista valittu tallennus"
 
-msgid "Play with ffmpeg (5002)"
-msgstr "Toista ffmpeg:llä (5002)"
+msgid "Play with FFPlayer"
+msgstr "Toista FFPlayer:lla"
 
 msgid "Playback"
 msgstr "Toisto"
@@ -15407,7 +15407,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 25.12.2026 ---\n"
+"--- 26.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -16378,6 +16378,9 @@ msgstr "Perinteinen Musiikki"
 msgid "Tragödie"
 msgstr "Tragedia"
 
+msgid "Transcode HE-AAC (FFPlayer)"
+msgstr "Muunna HE-AAC-ääni (FFPlayer)"
+
 msgid "Transcoding: "
 msgstr "Transkoodaus: "
 
@@ -16386,9 +16389,6 @@ msgstr "Käännös"
 
 msgid "Transmission mode"
 msgstr "Lähetystapa"
-
-msgid "Transcode HE-AAC (FFPlayer)"
-msgstr "Muunna HE-AAC-ääni (FFPlayer)"
 
 msgid "Transparent"
 msgstr "Läpinäkyvä"
@@ -19006,7 +19006,7 @@ msgid "medicine/physiology/psychology"
 msgstr "lääketiede/fysiologia/psykologia"
 
 msgid "menu"
-msgstr "Valikko"
+msgstr "MENU"
 
 msgid "middle"
 msgstr "Keskellä"
