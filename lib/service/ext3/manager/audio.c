@@ -29,6 +29,7 @@
 #include "manager.h"
 #include "common.h"
 #include "debug.h"
+#include "hisi_ao.h"
 
 /* ***************************** */
 /* Macros/Constants              */
@@ -279,10 +280,15 @@ static int Command(void  *_context, ManagerCmd_t command, void * argument)
     {
         if ((TrackCount > 0) && (CurrentTrack >=0))
         {
-            /* a transcoded track is written as the codec it is encoded to */
-            *((char**)argument) = (char *)strdup(Tracks[CurrentTrack].transcode == 1 ? "A_AC3" :
-                                                 Tracks[CurrentTrack].transcode == 2 ? "A_AAC" :
-                                                 Tracks[CurrentTrack].transcode == 4 ? "A_EAC3" :
+            /* a transcoded track is written as the codec it is encoded to; on
+             * HiSilicon the DVB audio decoder plays the transcoded Dolby as
+             * stereo PCM, so it goes out as a bitstream (output/hisi_ao.c) */
+            const int transcode = Tracks[CurrentTrack].transcode;
+            const int hisi = (transcode == 1 || transcode == 4) && HisiAoAvailable();
+
+            *((char**)argument) = (char *)strdup(transcode == 1 ? (hisi ? HISI_AO_AC3 : "A_AC3") :
+                                                 transcode == 2 ? "A_AAC" :
+                                                 transcode == 4 ? (hisi ? HISI_AO_EAC3 : "A_EAC3") :
                                                  Tracks[CurrentTrack].Encoding);
         }
         else

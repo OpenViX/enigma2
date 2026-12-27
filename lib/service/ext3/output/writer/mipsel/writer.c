@@ -415,6 +415,10 @@ Writer_t* getWriter(char* encoding)
         return &WriterAudioHisiAoTrueHD;
     if (0 == strcmp(encoding, HISI_AO_DTS))
         return &WriterAudioHisiAoDTS;
+    if (0 == strcmp(encoding, HISI_AO_AC3))
+        return &WriterAudioHisiAoAC3;
+    if (0 == strcmp(encoding, HISI_AO_EAC3))
+        return &WriterAudioHisiAoEAC3;
     /* another audio codec: the DVB device plays it, the output is free */
     if (0 == strncmp(encoding, "A_", 2))
         HisiAoRelease();

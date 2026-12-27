@@ -1380,7 +1380,6 @@ RESULT eServiceExt3::stop()
 	/* the next service may be SDR: the OSD must not stay in HDR mode */
 	if (m_osd_gamma_set)
 		setGamma(0);
-	restoreDisplayMode();
 	m_poll_timer->stop();
 	m_passthrough_fix_timer->stop();
 	m_sub_timer->stop();
@@ -1542,49 +1541,6 @@ void eServiceExt3::schedulePassthroughFix()
 	m_passthrough_fix_timer->start(1000 + delay, true);
 }
 
-static std::string readProcMode(const char *path)
-{
-	std::string value = CFile::read(path);
-	return value.substr(0, value.find_first_of("\r\n"));
-}
-
-/* HiSilicon: the drivers switch the display to the rate of the video when the DVB audio decoder reports its codec.
- * With TrueHD / DTS on the audio track of the SoC (ext3/output/hisi_ao.c) that decoder gets nothing, so the mode
- * AVSwitch set up for the rate of the video is selected here */
-void eServiceExt3::updateDisplayRate()
-{
-	if (m_pip_decoder >= 0 || m_stopped || m_framerate <= 0)
-		return;
-	int track = getCurrentTrack();
-	if (track < 0 || m_audio[track].description.compare(0, 5, "HIAO/") != 0)
-		return;
-	const char *rate;
-	if (m_framerate == 23976 || m_framerate == 24000)
-		rate = "/proc/stb/video/videomode_24hz";
-	else if (m_framerate == 25000 || m_framerate == 50000)
-		rate = "/proc/stb/video/videomode_50hz";
-	else if (m_framerate == 29970 || m_framerate == 30000 || m_framerate == 59940 || m_framerate == 60000)
-		rate = "/proc/stb/video/videomode_60hz";
-	else
-		return;
-	const std::string mode = readProcMode(rate);
-	const std::string current = readProcMode("/proc/stb/video/videomode");
-	if (mode.empty() || current.empty() || mode == current)
-		return;
-	if (m_saved_videomode.empty())
-		m_saved_videomode = current;
-	eDebug(EXT3_TAG "frame rate %d: video mode %s -> %s", m_framerate, current.c_str(), mode.c_str());
-	CFile::writeStr("/proc/stb/video/videomode", mode);
-}
-
-void eServiceExt3::restoreDisplayMode()
-{
-	if (m_saved_videomode.empty())
-		return;
-	CFile::writeStr("/proc/stb/video/videomode", m_saved_videomode);
-	m_saved_videomode.clear();
-}
-
 /* decoder gamma (as iServiceInformation::sGamma): 0 SDR, 1 HDR, 2 HDR10, 3 HLG; the EGL OSD tone maps while it is HDR10 */
 void eServiceExt3::setGamma(int gamma)
 {
@@ -1718,7 +1674,6 @@ void eServiceExt3::handleLine(const std::string &line)
 			emit(evVideoFramerateChanged);
 		if (m_progressive >= 0)
 			emit(evVideoProgressiveChanged);
-		updateDisplayRate();
 		if (size_changed || rate_changed || prog_changed)
 			eTrace(EXT3_TAG "video %dx%d rate %d progressive %d reported", m_width, m_height, m_framerate, m_progressive);
 		if (info_changed)
@@ -1783,7 +1738,6 @@ void eServiceExt3::handleLine(const std::string &line)
 		/* the answer carries the live channel count and codec name: a DD+ track turns Atmos, a channel count changes */
 		if (a.channels > 0 || !a.codec_name.empty())
 			updateLiveAudio(a);
-		updateDisplayRate();
 		if (id_changed)
 			emit(evUpdatedInfo);
 	}

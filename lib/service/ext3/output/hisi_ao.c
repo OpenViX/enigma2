@@ -7,6 +7,9 @@
  * There are no HiSilicon SDK headers here: the structures and numbers below
  * were read from the disassembly of the vendor libraries (3798mv200).
  *
+ * The Dolby Digital (Plus) of the transcoder goes the same way; its IEC 61937
+ * bursts are built here, no codec of the receiver is involved.
+ *
  * The writer thread only queues the elementary stream. The output thread packs
  * it and sends each burst when the video clock reaches its time.
  *
@@ -38,6 +41,9 @@
 #define BITS_SIZE         (128 * 1024)
 #define PCM_SAMPLES_MAX   8192
 #define TRUEHD_SAMPLES    960             /* one MAT frame: 24 x 40 */
+#define DOLBY_SAMPLES     1536            /* one frame of the AC-3 / E-AC-3 encoder */
+#define AC3_BURST         6144            /* IEC 61937: 1536 x 4 */
+#define EAC3_BURST        24576           /* four times the rate of AC-3 */
 #define AO_BUFFER_FULL    0x80130046u
 #define TRACK_MASTER      0               /* only the master track passes bitstreams */
 #define LEAD_MS           200             /* how far audio is sent ahead of the video */
@@ -80,11 +86,13 @@ typedef struct {
     ha_decode_t  decode;
 } ha_codec_t;
 
+enum { KIND_DTS, KIND_TRUEHD, KIND_AC3, KIND_EAC3 };
+
 typedef struct packet_s {
     struct packet_s *next;
     int64_t          pts;
     uint32_t         len;
-    int              truehd;
+    int              kind;
     uint8_t          data[];
 } packet_t;
 
@@ -268,6 +276,62 @@ static int wait_for_video(int64_t pts, unsigned gen, int delay_ms)
     return 0;
 }
 
+/* one frame of the encoder as an IEC 61937 burst, 0: it does not fit */
+static uint32_t pack_dolby(const uint8_t *data, uint32_t len, int eac3, uint8_t *burst)
+{
+    const uint32_t size = eac3 ? EAC3_BURST : AC3_BURST;
+    uint16_t header[4];
+    uint32_t i;
+
+    if (len < 6 || len + sizeof(header) + 1 > size)
+        return 0;
+    header[0] = 0xF872;
+    header[1] = 0x4E1F;
+    /* data type (AC-3 with its bsmod), length in bytes for E-AC-3, in bits for AC-3 */
+    header[2] = eac3 ? 0x15 : (uint16_t)(0x01 | ((data[5] & 7) << 8));
+    header[3] = (uint16_t)(eac3 ? len : len * 8);
+    memset(burst, 0, size);
+    memcpy(burst, header, sizeof(header));
+    /* the stream is big endian, the output takes little endian words */
+    for (i = 0; i < len; i++)
+        burst[sizeof(header) + (i ^ 1)] = data[i];
+    return size;
+}
+
+/* sends a burst when the video is there */
+static void send_burst(uint32_t track, void *silence, void *bits, uint32_t samples, uint32_t bytes,
+                       int64_t pts, unsigned gen, int delay_ms)
+{
+    static uint32_t index;
+    hisi_frame_t frame;
+    int32_t sent;
+
+    if (!wait_for_video(pts, gen, delay_ms))
+        return;
+    memset(&frame, 0, sizeof(frame));
+    frame.bit_depth = 16;
+    frame.interleaved = 1;
+    frame.sample_rate = 48000;
+    frame.channels = 2;
+    frame.pts_ms = pts == NO_PTS ? 0xffffffffu : (uint32_t)(pts / 90);
+    frame.pcm = silence;
+    frame.bits = bits;
+    frame.pcm_samples = samples;
+    frame.bits_bytes = bytes;
+    frame.index = index++;
+
+    /* a paused output keeps the buffer full: stay here */
+    do
+    {
+        sent = snd_send(track, &frame);
+        if ((uint32_t)sent != AO_BUFFER_FULL)
+            break;
+        usleep(5000);
+    } while (!quit && gen == generation);
+    if (sent != 0 && (uint32_t)sent != AO_BUFFER_FULL && index % 100 == 1)
+        ao_log("send 0x%x", (unsigned)sent);
+}
+
 static void *output_thread(void *arg)
 {
     static uint8_t  input[INPUT_SIZE + 64];
@@ -278,7 +342,7 @@ static void *output_thread(void *arg)
     static const uint32_t param[16] = { 1, 2, 1, 16, 48000 };
     const ha_codec_t *codec = NULL;
     void *decoder = NULL;
-    uint32_t track = 0, index = 0;
+    uint32_t track = 0;
     int have_track = 0, delay_ms = read_delay();
     unsigned tries = 0;
     size_t filled = 0;
@@ -318,12 +382,26 @@ static void *output_thread(void *arg)
             continue;
         }
 
-        if (codec != (packet->truehd ? &codec_truehd : &codec_dts))
+        /* not at every packet: a failure repeats for a while */
+        if (!have_track && tries++ % 200 == 0)
+            have_track = open_track(&track);
+
+        if (packet->kind == KIND_AC3 || packet->kind == KIND_EAC3)
+        {
+            const uint32_t bytes = pack_dolby(packet->data, packet->len, packet->kind == KIND_EAC3, bits);
+
+            if (have_track && bytes)
+                send_burst(track, silence, bits, DOLBY_SAMPLES, bytes, packet->pts, gen, delay_ms);
+            free(packet);
+            continue;
+        }
+
+        if (codec != (packet->kind == KIND_TRUEHD ? &codec_truehd : &codec_dts))
         {
             if (decoder)
                 codec->deinit(decoder);
             decoder = NULL;
-            codec = packet->truehd ? &codec_truehd : &codec_dts;
+            codec = packet->kind == KIND_TRUEHD ? &codec_truehd : &codec_dts;
             filled = 0;
             burst_pts = NO_PTS;
         }
@@ -334,10 +412,6 @@ static void *output_thread(void *arg)
             free(packet);
             continue;
         }
-        /* not at every packet: a failure repeats for a while */
-        if (!have_track && tries++ % 200 == 0)
-            have_track = open_track(&track);
-
         if (filled + packet->len > INPUT_SIZE)
             filled = 0;
         if (packet->len <= INPUT_SIZE)
@@ -353,10 +427,9 @@ static void *output_thread(void *arg)
         {
             ha_stream_t in;
             ha_output_t out;
-            hisi_frame_t frame;
             uint32_t bytes, samples;
             size_t used;
-            int32_t ret, sent;
+            int32_t ret;
 
             memset(&in, 0, sizeof(in));
             in.data = input;
@@ -381,31 +454,8 @@ static void *output_thread(void *arg)
             if (samples > PCM_SAMPLES_MAX)
                 samples = PCM_SAMPLES_MAX;
 
-            if (have_track && wait_for_video(burst_pts, gen, delay_ms))
-            {
-                memset(&frame, 0, sizeof(frame));
-                frame.bit_depth = 16;
-                frame.interleaved = 1;
-                frame.sample_rate = 48000;
-                frame.channels = 2;
-                frame.pts_ms = burst_pts == NO_PTS ? 0xffffffffu : (uint32_t)(burst_pts / 90);
-                frame.pcm = silence;
-                frame.bits = bits;
-                frame.pcm_samples = samples;
-                frame.bits_bytes = bytes;
-                frame.index = index++;
-
-                /* a paused output keeps the buffer full: stay here */
-                do
-                {
-                    sent = snd_send(track, &frame);
-                    if ((uint32_t)sent != AO_BUFFER_FULL)
-                        break;
-                    usleep(5000);
-                } while (!quit && gen == generation);
-                if (sent != 0 && (uint32_t)sent != AO_BUFFER_FULL && index % 100 == 1)
-                    ao_log("send 0x%x", (unsigned)sent);
-            }
+            if (have_track)
+                send_burst(track, silence, bits, samples, bytes, burst_pts, gen, delay_ms);
             burst_pts = NO_PTS;
         }
     }
@@ -454,7 +504,7 @@ static int reset(void)
     return 0;
 }
 
-static int write_data(void *_call, int truehd)
+static int write_data(void *_call, int kind)
 {
     WriterAVCallData_t *call = (WriterAVCallData_t *)_call;
     packet_t *packet;
@@ -482,7 +532,7 @@ static int write_data(void *_call, int truehd)
     packet->next = NULL;
     packet->pts = call->Pts == INVALID_PTS_VALUE ? NO_PTS : (int64_t)call->Pts;
     packet->len = call->len;
-    packet->truehd = truehd;
+    packet->kind = kind;
     memcpy(packet->data, call->data, call->len);
 
     /* far ahead of the video: hold the reader back, but never for good */
@@ -511,17 +561,32 @@ static int write_data(void *_call, int truehd)
 
 static int write_truehd(void *call)
 {
-    return write_data(call, 1);
+    return write_data(call, KIND_TRUEHD);
 }
 
 static int write_dts(void *call)
 {
-    return write_data(call, 0);
+    return write_data(call, KIND_DTS);
+}
+
+static int write_ac3(void *call)
+{
+    return write_data(call, KIND_AC3);
+}
+
+static int write_eac3(void *call)
+{
+    return write_data(call, KIND_EAC3);
 }
 
 /* the bypass mode is only what the unused DVB audio decoder is set to */
 static WriterCaps_t caps_truehd = { "hiao_truehd", eAudio, HISI_AO_TRUEHD, -1, AUDIOTYPE_AC3, -1 };
 static WriterCaps_t caps_dts = { "hiao_dts", eAudio, HISI_AO_DTS, -1, AUDIOTYPE_AC3, -1 };
 
+static WriterCaps_t caps_ac3 = { "hiao_ac3", eAudio, HISI_AO_AC3, -1, AUDIOTYPE_AC3, -1 };
+static WriterCaps_t caps_eac3 = { "hiao_eac3", eAudio, HISI_AO_EAC3, -1, AUDIOTYPE_AC3, -1 };
+
+struct Writer_s WriterAudioHisiAoAC3 = { &reset, &write_ac3, NULL, &caps_ac3 };
+struct Writer_s WriterAudioHisiAoEAC3 = { &reset, &write_eac3, NULL, &caps_eac3 };
 struct Writer_s WriterAudioHisiAoTrueHD = { &reset, &write_truehd, NULL, &caps_truehd };
 struct Writer_s WriterAudioHisiAoDTS = { &reset, &write_dts, NULL, &caps_dts };
