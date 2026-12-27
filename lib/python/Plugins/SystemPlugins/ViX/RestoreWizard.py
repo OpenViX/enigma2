@@ -134,9 +134,10 @@ class RestoreWizard(WizardLanguage, Rc):
 		elif self.NextStep == "pluginrestore":
 			print("[RestoreWizard] Stage 6: Restoring Plugins")
 			print(f"[RestoreWizard] Stage 6: Plugins:{self.pluginslist + self.pluginslist2}")
+			self.notRestored = []
 			self.pluginInstaller = PluginInstaller(self.pluginslist + self.pluginslist2, self.pluginsRestore_Finished)
 			self.pluginInstaller.start()
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Please wait while plugins restore completes..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
+			self.buildListRef = self.session.openWithCallback(self.pluginsRestoreReport, MessageBox, _("Please wait while plugins restore completes..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
 			self.buildListRef.setTitle(_("Restore wizard"))
 
 	def buildListfinishedCB(self, data=None):
@@ -158,10 +159,18 @@ class RestoreWizard(WizardLanguage, Rc):
 	def pluginsRestore_Started(self, result, retval, extra_args=None):
 		self.doRestorePluginsTest()
 
-	def pluginsRestore_Finished(self):
+	def pluginsRestore_Finished(self, notRestored):
 		self.didPluginRestore = True
+		self.notRestored = notRestored
 		self.NextStep = "reboot"
 		self.buildListRef.close(True)
+
+	def pluginsRestoreReport(self, *args):
+		if self.notRestored:
+			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("These plugins could not be restored:\n%s") % "\n".join(self.notRestored), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
+			self.buildListRef.setTitle(_("Restore wizard"))
+		else:
+			self.buildListfinishedCB()
 
 	def doRestorePluginsTest(self):
 		print("[RestoreWizard] Stage 4: Feeds Test")
