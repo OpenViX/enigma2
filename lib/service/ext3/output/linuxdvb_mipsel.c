@@ -1434,6 +1434,8 @@ int LinuxDvbPlay(Context_t  *context, char *type) {
         linuxdvb_printf(20, "0 A %s\n", Encoding);
 
         writer = getWriter(Encoding);
+        if (writer && Encoding && 0 == strncmp(Encoding, "A_HIAO/", 7))
+            HisiAoPrepare();
         dts_hd_pending = writer && AUDIOTYPE_DTS == writer->caps->dvbStreamType && LinuxDvbDtsHdModeUsable();
 
         if (writer == NULL)

@@ -14,6 +14,10 @@
 /* 1 on a HiSilicon receiver set to passthrough whose vendor libraries load */
 int HisiAoAvailable(void);
 
+/* takes the audio track, to be called before the DVB audio decoder is started;
+ * without it the output thread takes it at the first data */
+void HisiAoPrepare(void);
+
 /* gives the audio track back, for a track played by the DVB device; no-op when
  * none is held */
 void HisiAoRelease(void);
