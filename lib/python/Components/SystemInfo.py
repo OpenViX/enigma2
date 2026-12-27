@@ -192,7 +192,7 @@ def hasInitCam():
 
 SystemInfo["CanChangeOsdAlpha"] = access('/proc/stb/video/alpha', R_OK) and True or False
 # the built in 5002 (ffmpeg) service: the player process and its module are installed
-SystemInfo["Ext3Service"] = ext3ServiceAvailable()
+SystemInfo["Ext3Service"] = bool(ext3ServiceAvailable())
 # HiSilicon: 4097 is played and recorded by the built in 5002 player (servicehisilicon is being removed)
 SystemInfo["FFPlayerFor4097"] = SOC_BRAND == "hisi" and SystemInfo["Ext3Service"]
 if SystemInfo["FFPlayerFor4097"]:
