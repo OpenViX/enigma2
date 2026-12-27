@@ -31,6 +31,7 @@
 
 #include "bcm_ioctls.h"
 #include "common.h"
+#include "debug.h"
 #include "misc.h"
 #include "writer.h"
 #include "hisi_ao.h"
@@ -115,7 +116,8 @@ static packet_t       *head, *tail;
 static size_t          queued;
 static int             dvb_stop_pending = 1;
 
-#define ao_log(...) do { printf("{\"log\":\"hi_ao: " __VA_ARGS__); printf("\"}\n"); fflush(stdout); } while (0)
+/* into the ring of the last lines and the --log file */
+#define ao_log(fmt, x...) log_write(0, "[hi_ao] " fmt "\n", ## x)
 
 /* ************************************************************ libraries */
 
@@ -176,8 +178,16 @@ int HisiAoAvailable(void)
         FILE *file;
 
         usable = 0;
-        if (STB_HISILICON != GetSTBType() || 0 == access("/tmp/ffplayer_no_hiao", F_OK))
+        if (STB_HISILICON != GetSTBType())
+        {
+            ao_log("not used: the box is not seen as HiSilicon");
             return 0;
+        }
+        if (0 == access("/tmp/ffplayer_no_hiao", F_OK))
+        {
+            ao_log("not used: /tmp/ffplayer_no_hiao exists");
+            return 0;
+        }
         file = fopen("/proc/stb/audio/ac3", "r");
         if (file)
         {
@@ -186,8 +196,12 @@ int HisiAoAvailable(void)
             fclose(file);
         }
         if (strncmp(mode, "passthrough", 11))
+        {
+            ao_log("not used: /proc/stb/audio/ac3 is '%.*s'", (int)strcspn(mode, "\r\n"), mode);
             return 0;
+        }
         usable = load_libraries();
+        ao_log("%s", usable ? "used" : "not used: a library, codec or function is missing");
     }
     return usable;
 }
@@ -302,12 +316,16 @@ static uint32_t pack_dolby(const uint8_t *data, uint32_t len, int eac3, uint8_t 
 static void send_burst(uint32_t track, void *silence, void *bits, uint32_t samples, uint32_t bytes,
                        int64_t pts, unsigned gen, int delay_ms)
 {
-    static uint32_t index;
+    static uint32_t index, dropped;
     hisi_frame_t frame;
     int32_t sent;
 
     if (!wait_for_video(pts, gen, delay_ms))
+    {
+        if (dropped++ % 500 == 0)
+            ao_log("burst dropped, late or flushed (%u so far)", (unsigned)dropped);
         return;
+    }
     memset(&frame, 0, sizeof(frame));
     frame.bit_depth = 16;
     frame.interleaved = 1;
@@ -328,8 +346,14 @@ static void send_burst(uint32_t track, void *silence, void *bits, uint32_t sampl
             break;
         usleep(5000);
     } while (!quit && gen == generation);
-    if (sent != 0 && (uint32_t)sent != AO_BUFFER_FULL && index % 100 == 1)
-        ao_log("send 0x%x", (unsigned)sent);
+    /* the first ones and then now and again: what goes out and what the output says */
+    if (index <= 3 || index % 500 == 0)
+    {
+        const uint16_t *head_words = (const uint16_t *)bits;
+
+        ao_log("burst %u: %u samples, %u bytes, header %04x %04x %04x %04x, send 0x%x", (unsigned)index,
+               (unsigned)samples, (unsigned)bytes, head_words[0], head_words[1], head_words[2], head_words[3], (unsigned)sent);
+    }
 }
 
 static void *output_thread(void *arg)
