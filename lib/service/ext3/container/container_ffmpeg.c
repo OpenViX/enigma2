@@ -1721,8 +1721,6 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_EAC3:
         return  (eac3_software_decode) ? "A_IPCM" : "A_EAC3";
     case AV_CODEC_ID_DTS:
-        if (HisiPassthrough(codec_id))
-            return HISI_AO_DTS;
         return (dts_software_decode) ? "A_IPCM" : "A_DTS";
     case AV_CODEC_ID_WMAV1:
         return "A_IPCM";
@@ -3974,13 +3972,13 @@ static int HisiSetToDownmix(void)
     return 0 == strncmp(mode, "downmix", 7);
 }
 
-/* TrueHD and DTS to the HiSilicon audio track (output/hisi_ao.c): a receiver
+/* TrueHD to the HiSilicon audio track (output/hisi_ao.c): a receiver
  * set to passthrough, and nothing asked for that needs the audio decoded */
 static int HisiPassthrough(int32_t codec_id)
 {
     if (pcm_audio_export_enabled || stereo_software_decoder)
         return 0;
-    if (AV_CODEC_ID_TRUEHD == codec_id ? truehd_ac3_transcode : (dts_ac3_transcode || dts_software_decode))
+    if (AV_CODEC_ID_TRUEHD != codec_id || truehd_ac3_transcode)
         return 0;
     return HisiAoAvailable();
 }
@@ -7931,6 +7929,11 @@ static int32_t update_tracks(Context_t *context, char *filename, int32_t initial
                     {
                         track.frame_rate = (uint32_t)(1000 * (int64_t)stream->r_frame_rate.num / stream->r_frame_rate.den);
                     }
+
+                    /* always logged: the display mode follows this rate */
+                    ffmpeg_err("video frame rate %u (average %d/%d, stream %d/%d)\n", (unsigned)track.frame_rate,
+                               stream->avg_frame_rate.num, stream->avg_frame_rate.den,
+                               stream->r_frame_rate.num, stream->r_frame_rate.den);
 
                     /* fixme: revise this */
                     if (track.frame_rate < 23970)
