@@ -4325,7 +4325,8 @@ static int AudioTranscoderInit(AudioTranscoder_t *state, const AVFrame *in)
     state->out_channels = channels;
     state->base_pts = INVALID_PTS_VALUE;
     state->sent = 0;
-    ffmpeg_printf(1, "audio transcoder ready: %s %d channels %d Hz %d kbit/s\n",
+    /* always logged: the channels in and out tell where a channel count is lost */
+    ffmpeg_err("audio transcoder ready: %d channels in, %s %d channels %d Hz %d kbit/s\n", state->in_channels,
                   codec->name, channels, enc->sample_rate, (int)(enc->bit_rate / 1000));
     return 0;
 }
