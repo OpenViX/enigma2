@@ -1555,12 +1555,17 @@ void eServiceExt3::updateDisplayRate()
 {
 	if (m_pip_decoder >= 0 || m_stopped || access("/dev/hi_ao", F_OK) != 0)
 		return;
+	/* test of the drivers own switching, see ext3/output/hisi_ao.c */
+	if (access("/tmp/ffplayer_hiao_keepdvb", F_OK) == 0)
+		return;
 	const char *rate;
-	if (m_framerate == 23976 || m_framerate == 24000)
+	/* the rate of a file can be a little off: 23974, 25001 */
+	const auto near = [this](int fps) { return abs(m_framerate - fps) <= 100; };
+	if (near(24000))
 		rate = "/proc/stb/video/videomode_24hz";
-	else if (m_framerate == 25000 || m_framerate == 50000)
+	else if (near(25000) || near(50000))
 		rate = "/proc/stb/video/videomode_50hz";
-	else if (m_framerate == 29970 || m_framerate == 30000 || m_framerate == 59940 || m_framerate == 60000)
+	else if (near(30000) || near(60000))
 		rate = "/proc/stb/video/videomode_60hz";
 	else
 		return;

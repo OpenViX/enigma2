@@ -72,7 +72,8 @@ static AVCodecContext *get_codecpar(AVStream *stream)
 static AVRational get_frame_rate(AVStream *stream)
 {
     AVRational rateRational = stream->avg_frame_rate;
-    if (0 == rateRational.den)
+    /* 0/1 is as unknown as 0/0 */
+    if (0 == rateRational.den || 0 == rateRational.num)
     {
         rateRational = stream->r_frame_rate; 
     }

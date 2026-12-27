@@ -539,8 +539,13 @@ static int write_data(void *_call, int kind)
 
     if (dvb_stop_pending && call->fd >= 0)
     {
-        /* the DVB audio device gets no data: it must not hold the output */
-        ioctl(call->fd, AUDIO_STOP, NULL);
+        /* the DVB audio device gets no data: it must not hold the output.
+         * /tmp/ffplayer_hiao_keepdvb leaves it running, to see whether the
+         * drivers then switch the display mode themselves */
+        if (access("/tmp/ffplayer_hiao_keepdvb", F_OK) != 0)
+            ioctl(call->fd, AUDIO_STOP, NULL);
+        else
+            ao_log("DVB audio decoder left running");
         dvb_stop_pending = 0;
     }
     if (!running)
