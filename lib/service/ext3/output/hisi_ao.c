@@ -18,6 +18,12 @@
  *
  * /tmp/ffplayer_no_hiao: this output is not used.
  * /tmp/ffplayer_hiao_delay: lip sync in milliseconds, positive is later.
+ *
+ * After playback through here the DVB audio device gave only stereo PCM until
+ * a reboot. To find the step that does it:
+ * /tmp/ffplayer_hiao_noopen: the sound device is not opened here.
+ * /tmp/ffplayer_hiao_close: it is closed again together with the track.
+ * /tmp/ffplayer_hiao_slave: a slave track instead of the master one.
  */
 #include <dlfcn.h>
 #include <pthread.h>
@@ -48,6 +54,7 @@
 #define EAC3_BURST        24576           /* four times the rate of AC-3 */
 #define AO_BUFFER_FULL    0x80130046u
 #define TRACK_MASTER      0               /* only the master track passes bitstreams */
+#define TRACK_SLAVE       1
 #define LEAD_MS           200             /* how far audio is sent ahead of the video */
 #define NO_PTS            ((int64_t)-1)
 
@@ -106,7 +113,11 @@ static int32_t (*snd_get_track_attr)(int, void *);
 static int32_t (*snd_create_track)(int, void *, uint32_t *);
 static int32_t (*snd_destroy_track)(uint32_t);
 static int32_t (*snd_send)(uint32_t, hisi_frame_t *);
+static int32_t (*snd_close)(int);
+static int32_t (*snd_deinit)(void);
+static int32_t (*sys_deinit)(void);
 static ha_codec_t codec_truehd, codec_dts;
+static int snd_initialized, snd_opened;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t       thread;
@@ -161,6 +172,9 @@ static int load_libraries(void)
     snd_create_track = dlsym(msp, "HI_UNF_SND_CreateTrack");
     snd_destroy_track = dlsym(msp, "HI_UNF_SND_DestroyTrack");
     snd_send = dlsym(msp, "HI_UNF_SND_SendTrackData");
+    snd_close = dlsym(msp, "HI_UNF_SND_Close");
+    snd_deinit = dlsym(msp, "HI_UNF_SND_DeInit");
+    sys_deinit = dlsym(common, "HI_SYS_DeInit");
 
     return sys_init && snd_init && snd_get_open_attr && snd_open && snd_get_track_attr &&
            snd_create_track && snd_destroy_track && snd_send &&
@@ -208,35 +222,60 @@ int HisiAoAvailable(void)
 
 /* ************************************************************** output */
 
+static int test_file(const char *name)
+{
+    return access(name, F_OK) == 0;
+}
+
 static int open_track(uint32_t *track)
 {
-    static int opened;
     /* larger than the structures of the library (0x250 and 24 bytes) */
     static uint32_t open_attr[512], track_attr[64];
+    const int type = test_file("/tmp/ffplayer_hiao_slave") ? TRACK_SLAVE : TRACK_MASTER;
     int32_t ret;
 
-    if (!opened)
+    if (!snd_initialized)
     {
         sys_init();
         snd_init();
-        /* the sound device is normally open already: a failure is not final */
-        ret = snd_get_open_attr(0, open_attr);
-        if (ret == 0)
-            ret = snd_open(0, open_attr);
-        if (ret != 0)
+        snd_initialized = 1;
+        if (test_file("/tmp/ffplayer_hiao_noopen"))
+            ao_log("sound device not opened");
+        else
+        {
+            /* the sound device is normally open already: a failure is not final */
+            ret = snd_get_open_attr(0, open_attr);
+            if (ret == 0)
+                ret = snd_open(0, open_attr);
             ao_log("sound open 0x%x", (unsigned)ret);
-        opened = 1;
+            snd_opened = ret == 0;
+        }
     }
-    ret = snd_get_track_attr(TRACK_MASTER, track_attr);
+    ret = snd_get_track_attr(type, track_attr);
     if (ret == 0)
         ret = snd_create_track(0, track_attr, track);
     if (ret != 0)
     {
-        ao_log("no master track: 0x%x", (unsigned)ret);
+        ao_log("no %s track: 0x%x", type == TRACK_MASTER ? "master" : "slave", (unsigned)ret);
         return 0;
     }
-    ao_log("track 0x%x", (unsigned)*track);
+    ao_log("%s track 0x%x", type == TRACK_MASTER ? "master" : "slave", (unsigned)*track);
     return 1;
+}
+
+/* after the track: only for the test, see the top of the file */
+static void close_sound(void)
+{
+    if (!snd_initialized || !test_file("/tmp/ffplayer_hiao_close"))
+        return;
+    if (snd_opened && snd_close)
+        ao_log("sound close 0x%x", (unsigned)snd_close(0));
+    if (snd_deinit)
+        snd_deinit();
+    if (sys_deinit)
+        sys_deinit();
+    snd_opened = 0;
+    snd_initialized = 0;
 }
 
 static int read_delay(void)
@@ -491,6 +530,7 @@ static void *output_thread(void *arg)
         const int32_t ret = snd_destroy_track(track);
         ao_log("track released: 0x%x", (unsigned)ret);
     }
+    close_sound();
     return NULL;
 }
 
