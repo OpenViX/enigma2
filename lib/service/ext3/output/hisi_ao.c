@@ -57,10 +57,6 @@
 #define TRACK_HANDLE      0x00110000u     /* HI_ID_AO, the track number in the low bits */
 #define TRACK_COUNT       32
 #define NO_TRACK          0xffffffffu
-#define PORT_SPDIF        3               /* HI_UNF_SND_OUTPUTPORT_E */
-#define PORT_HDMI         4
-#define PORT_MODE_RAW     1               /* a bitstream goes out as it is, 0: PCM */
-#define NO_MODE           (-1)
 #define LEAD_MS           200             /* how far audio is sent ahead of the video */
 #define NO_PTS            ((int64_t)-1)
 
@@ -121,12 +117,6 @@ static int32_t (*snd_destroy_track)(uint32_t);
 static int32_t (*snd_send)(uint32_t, hisi_frame_t *);
 static int32_t (*snd_get_attr)(uint32_t, void *);
 static int32_t (*snd_set_attr)(uint32_t, void *);
-/* (sound device, port, mode), for HDMI and for S/PDIF */
-static int32_t (*snd_get_hdmi_mode)(int, int, int *);
-static int32_t (*snd_set_hdmi_mode)(int, int, int);
-static int32_t (*snd_get_spdif_mode)(int, int, int *);
-static int32_t (*snd_set_spdif_mode)(int, int, int);
-static int former_hdmi_mode = NO_MODE, former_spdif_mode = NO_MODE;
 static ha_codec_t codec_truehd, codec_dts;
 static uint32_t former_master = NO_TRACK;
 
@@ -137,6 +127,10 @@ static volatile int    quit;
 static volatile unsigned generation;      /* a flush: what is queued or waiting is dropped */
 static packet_t       *head, *tail;
 static size_t          queued;
+/* our track: taken before the thread runs, or by it; released by the thread,
+ * or by HisiAoRelease() when the thread never ran */
+static uint32_t        ao_track;
+static int             have_track;
 
 /* into the ring of the last lines and the --log file */
 #define ao_log(fmt, x...) log_write(0, "[hi_ao] " fmt "\n", ## x)
@@ -185,10 +179,6 @@ static int load_libraries(void)
     snd_send = dlsym(msp, "HI_UNF_SND_SendTrackData");
     snd_get_attr = dlsym(msp, "HI_UNF_SND_GetTrackAttr");
     snd_set_attr = dlsym(msp, "HI_UNF_SND_SetTrackAttr");
-    snd_get_hdmi_mode = dlsym(msp, "HI_UNF_SND_GetHdmiMode");
-    snd_set_hdmi_mode = dlsym(msp, "HI_UNF_SND_SetHdmiMode");
-    snd_get_spdif_mode = dlsym(msp, "HI_UNF_SND_GetSpdifMode");
-    snd_set_spdif_mode = dlsym(msp, "HI_UNF_SND_SetSpdifMode");
 
     return sys_init && snd_init && snd_get_open_attr && snd_open && snd_get_track_attr &&
            snd_create_track && snd_destroy_track && snd_send &&
@@ -284,39 +274,6 @@ static void restore_master(void)
     find_master("after");
 }
 
-/* The HDMI and S/PDIF outputs take the bitstream only in raw mode. The player
- * daemon of the receiver (libreader) sets that for its own passthrough and PCM
- * otherwise, so it cannot be relied on for this track. */
-static void set_raw_output(void)
-{
-    int32_t hdmi = -1, spdif = -1;
-    int mode = 0;
-
-    if (snd_set_hdmi_mode)
-    {
-        if (former_hdmi_mode == NO_MODE && snd_get_hdmi_mode && snd_get_hdmi_mode(0, PORT_HDMI, &mode) == 0)
-            former_hdmi_mode = mode;
-        hdmi = snd_set_hdmi_mode(0, PORT_HDMI, PORT_MODE_RAW);
-    }
-    if (snd_set_spdif_mode)
-    {
-        if (former_spdif_mode == NO_MODE && snd_get_spdif_mode && snd_get_spdif_mode(0, PORT_SPDIF, &mode) == 0)
-            former_spdif_mode = mode;
-        spdif = snd_set_spdif_mode(0, PORT_SPDIF, PORT_MODE_RAW);
-    }
-    ao_log("raw output: hdmi 0x%x (was %d), spdif 0x%x (was %d)", (unsigned)hdmi, former_hdmi_mode,
-           (unsigned)spdif, former_spdif_mode);
-}
-
-static void restore_output(void)
-{
-    if (former_hdmi_mode != NO_MODE && snd_set_hdmi_mode)
-        snd_set_hdmi_mode(0, PORT_HDMI, former_hdmi_mode);
-    if (former_spdif_mode != NO_MODE && snd_set_spdif_mode)
-        snd_set_spdif_mode(0, PORT_SPDIF, former_spdif_mode);
-    former_hdmi_mode = former_spdif_mode = NO_MODE;
-}
-
 static int open_track(uint32_t *track)
 {
     static int opened, holds;
@@ -374,8 +331,22 @@ static int open_track(uint32_t *track)
     holds = 0;
     ao_log("track 0x%x", (unsigned)*track);
     find_master("with ours");
-    set_raw_output();
     return 1;
+}
+
+static void close_track(void)
+{
+    if (!have_track)
+        return;
+    have_track = 0;
+    ao_log("track released: 0x%x", (unsigned)snd_destroy_track(ao_track));
+    restore_master();
+}
+
+void HisiAoPrepare(void)
+{
+    if (!running && !have_track && HisiAoAvailable())
+        have_track = open_track(&ao_track);
 }
 
 static int read_delay(void)
@@ -505,8 +476,7 @@ static void *output_thread(void *arg)
     static const uint32_t param[16] = { 1, 2, 1, 16, 48000 };
     const ha_codec_t *codec = NULL;
     void *decoder = NULL;
-    uint32_t track = 0;
-    int have_track = 0, delay_ms = read_delay();
+    int delay_ms = read_delay();
     unsigned tries = 0;
     size_t filled = 0;
     int64_t burst_pts = NO_PTS;
@@ -547,14 +517,14 @@ static void *output_thread(void *arg)
 
         /* not at every packet: a failure repeats for a while */
         if (!have_track && tries++ % 200 == 0)
-            have_track = open_track(&track);
+            have_track = open_track(&ao_track);
 
         if (packet->kind == KIND_AC3 || packet->kind == KIND_EAC3)
         {
             const uint32_t bytes = pack_dolby(packet->data, packet->len, packet->kind == KIND_EAC3, bits);
 
             if (have_track && bytes)
-                send_burst(track, silence, bits, DOLBY_SAMPLES, bytes, packet->pts, gen, delay_ms);
+                send_burst(ao_track, silence, bits, DOLBY_SAMPLES, bytes, packet->pts, gen, delay_ms);
             free(packet);
             continue;
         }
@@ -618,20 +588,14 @@ static void *output_thread(void *arg)
                 samples = PCM_SAMPLES_MAX;
 
             if (have_track)
-                send_burst(track, silence, bits, samples, bytes, burst_pts, gen, delay_ms);
+                send_burst(ao_track, silence, bits, samples, bytes, burst_pts, gen, delay_ms);
             burst_pts = NO_PTS;
         }
     }
 
     if (decoder)
         codec->deinit(decoder);
-    if (have_track)
-    {
-        const int32_t ret = snd_destroy_track(track);
-        ao_log("track released: 0x%x", (unsigned)ret);
-        restore_master();
-        restore_output();
-    }
+    close_track();
     return NULL;
 }
 
@@ -655,7 +619,10 @@ static void flush_queue(void)
 void HisiAoRelease(void)
 {
     if (!running)
+    {
+        close_track();
         return;
+    }
     quit = 1;
     pthread_join(thread, NULL);
     running = 0;
