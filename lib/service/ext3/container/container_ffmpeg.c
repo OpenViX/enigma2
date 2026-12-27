@@ -1721,6 +1721,8 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_EAC3:
         return  (eac3_software_decode) ? "A_IPCM" : "A_EAC3";
     case AV_CODEC_ID_DTS:
+        if (HisiPassthrough(codec_id))
+            return HISI_AO_DTS;
         return (dts_software_decode) ? "A_IPCM" : "A_DTS";
     case AV_CODEC_ID_WMAV1:
         return "A_IPCM";
@@ -3972,13 +3974,16 @@ static int HisiSetToDownmix(void)
     return 0 == strncmp(mode, "downmix", 7);
 }
 
-/* TrueHD to the HiSilicon audio track (output/hisi_ao.c): a receiver
+/* TrueHD and DTS to the HiSilicon audio track (output/hisi_ao.c): a receiver
  * set to passthrough, and nothing asked for that needs the audio decoded */
 static int HisiPassthrough(int32_t codec_id)
 {
     if (pcm_audio_export_enabled || stereo_software_decoder)
         return 0;
-    if (AV_CODEC_ID_TRUEHD != codec_id || truehd_ac3_transcode)
+    if (AV_CODEC_ID_TRUEHD == codec_id ? truehd_ac3_transcode : (dts_ac3_transcode || dts_software_decode))
+        return 0;
+    /* for a comparison: DTS on the DVB audio device */
+    if (AV_CODEC_ID_DTS == codec_id && 0 == access("/tmp/ffplayer_dts_dvb", F_OK))
         return 0;
     return HisiAoAvailable();
 }

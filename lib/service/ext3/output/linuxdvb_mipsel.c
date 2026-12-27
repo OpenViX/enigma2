@@ -1880,8 +1880,7 @@ int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type)
                     linuxdvb_err("failed to obtain audio encoding\n");
                     ret = cERR_LINUXDVB_ERROR;
                 }
-                /* hi_ao.c: drops what is queued from before the seek, and
-                 * stops the DVB audio decoder again at the next packet */
+                /* hi_ao.c: drops what is queued from before the seek */
                 if (writer && writer->reset && 0 == strncmp(encoding, "A_HIAO/", 7))
                     writer->reset();
                 if (writer && writer->caps->dvbStreamType == AUDIOTYPE_RAW)
