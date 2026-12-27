@@ -487,7 +487,10 @@ static void *output_thread(void *arg)
     if (decoder)
         codec->deinit(decoder);
     if (have_track)
-        snd_destroy_track(track);
+    {
+        const int32_t ret = snd_destroy_track(track);
+        ao_log("track released: 0x%x", (unsigned)ret);
+    }
     return NULL;
 }
 

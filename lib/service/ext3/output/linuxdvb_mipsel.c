@@ -47,6 +47,7 @@
 #include "debug.h"
 #include "output.h"
 #include "writer.h"
+#include "hisi_ao.h"
 #include "misc.h"
 #include "pes.h"
 
@@ -1040,6 +1041,11 @@ int LinuxDvbClose(Context_t  *context, char *type)
     uint8_t audio = !strcmp("audio", type);
 
     linuxdvb_printf(10, "v%d a%d\n", video, audio);
+
+    /* the process must not end holding the audio track of the SoC: what plays
+     * next on the DVB audio device gets no bitstream passthrough then */
+    if (audio)
+        HisiAoRelease();
 
     /* closing stand alone is not allowed, so prevent
      * user from closing and don't call stop. stop will
