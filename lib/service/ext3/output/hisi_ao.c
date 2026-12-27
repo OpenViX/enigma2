@@ -35,6 +35,7 @@
 #include "misc.h"
 #include "writer.h"
 #include "hisi_ao.h"
+#include "writer/mipsel/dts_frame.h"
 
 #define HISI_LIBDIR       "/usr/lib/hisilicon/"
 #define QUEUE_MAX_BYTES   (16 * 1024 * 1024)
@@ -114,7 +115,6 @@ static volatile int    quit;
 static volatile unsigned generation;      /* a flush: what is queued or waiting is dropped */
 static packet_t       *head, *tail;
 static size_t          queued;
-static int             dvb_stop_pending = 1;
 
 /* into the ring of the last lines and the --log file */
 #define ao_log(fmt, x...) log_write(0, "[hi_ao] " fmt "\n", ## x)
@@ -517,14 +517,11 @@ void HisiAoRelease(void)
     running = 0;
     quit = 0;
     flush_queue();
-    dvb_stop_pending = 1;
 }
 
 static int reset(void)
 {
     flush_queue();
-    /* the DVB audio decoder may have been started again */
-    dvb_stop_pending = 1;
     return 0;
 }
 
@@ -533,21 +530,13 @@ static int write_data(void *_call, int kind)
     WriterAVCallData_t *call = (WriterAVCallData_t *)_call;
     packet_t *packet;
     int waited = 0;
+    size_t padded;
 
     if (!call || !call->data || !call->len)
         return 0;
 
-    if (dvb_stop_pending && call->fd >= 0)
-    {
-        /* the DVB audio device gets no data: it must not hold the output.
-         * /tmp/ffplayer_hiao_keepdvb leaves it running, to see whether the
-         * drivers then switch the display mode themselves */
-        if (access("/tmp/ffplayer_hiao_keepdvb", F_OK) != 0)
-            ioctl(call->fd, AUDIO_STOP, NULL);
-        else
-            ao_log("DVB audio decoder left running");
-        dvb_stop_pending = 0;
-    }
+    /* The DVB audio decoder gets no data but stays running: the drivers switch
+     * the display mode with it, stopped the box stayed at its GUI mode */
     if (!running)
     {
         if (pthread_create(&thread, NULL, output_thread, NULL) != 0)
@@ -555,14 +544,21 @@ static int write_data(void *_call, int kind)
         running = 1;
     }
 
-    packet = malloc(sizeof(*packet) + call->len);
+    /* a lone DTS core frame of odd size (2013 bytes) is padded, as for the
+     * DVB audio device: see dts_frame.h */
+    padded = kind == KIND_DTS ? dts_core_aligned_size(call->data, call->len) : 0;
+
+    packet = malloc(sizeof(*packet) + (padded ? padded : call->len));
     if (!packet)
         return -1;
     packet->next = NULL;
     packet->pts = call->Pts == INVALID_PTS_VALUE ? NO_PTS : (int64_t)call->Pts;
-    packet->len = call->len;
+    packet->len = padded ? padded : call->len;
     packet->kind = kind;
-    memcpy(packet->data, call->data, call->len);
+    if (padded)
+        dts_core_align(packet->data, padded, call->data, call->len);
+    else
+        memcpy(packet->data, call->data, call->len);
 
     /* far ahead of the video: hold the reader back, but never for good */
     while (queued > QUEUE_MAX_BYTES && waited < 1000)
