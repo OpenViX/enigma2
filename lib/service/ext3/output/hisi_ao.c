@@ -53,6 +53,7 @@
 #define EAC3_BURST        24576           /* four times the rate of AC-3 */
 #define AO_BUFFER_FULL    0x80130046u
 #define TRACK_MASTER      0               /* only the master track passes bitstreams */
+#define TRACK_SLAVE       1
 #define TRACK_HANDLE      0x00110000u     /* HI_ID_AO, the track number in the low bits */
 #define TRACK_COUNT       32
 #define NO_TRACK          0xffffffffu
@@ -242,6 +243,18 @@ static uint32_t find_master(const char *when)
     return master;
 }
 
+static int32_t set_track_type(uint32_t track, uint32_t type)
+{
+    int32_t ret = snd_get_attr(track, attr_of_track);
+
+    if (ret == 0)
+    {
+        attr_of_track[0] = type;
+        ret = snd_set_attr(track, attr_of_track);
+    }
+    return ret;
+}
+
 /* after our track is gone */
 static void restore_master(void)
 {
@@ -252,12 +265,7 @@ static void restore_master(void)
         ao_log("no former master to restore");
         return;
     }
-    ret = snd_get_attr(former_master, attr_of_track);
-    if (ret == 0)
-    {
-        attr_of_track[0] = TRACK_MASTER;
-        ret = snd_set_attr(former_master, attr_of_track);
-    }
+    ret = set_track_type(former_master, TRACK_MASTER);
     ao_log("track 0x%x master again: 0x%x", (unsigned)former_master, (unsigned)ret);
     find_master("after");
 }
@@ -284,6 +292,20 @@ static int open_track(uint32_t *track)
     ret = snd_get_track_attr(TRACK_MASTER, track_attr);
     if (ret == 0)
         ret = snd_create_track(0, track_attr, track);
+    /* refused while the other track is the master, not every time: take the
+     * role from that one first */
+    if (ret != 0 && former_master != NO_TRACK && snd_set_attr)
+    {
+        const int32_t demoted = set_track_type(former_master, TRACK_SLAVE);
+
+        ao_log("no master track: 0x%x, track 0x%x set to slave: 0x%x", (unsigned)ret,
+               (unsigned)former_master, (unsigned)demoted);
+        ret = snd_get_track_attr(TRACK_MASTER, track_attr);
+        if (ret == 0)
+            ret = snd_create_track(0, track_attr, track);
+        if (ret != 0 && demoted == 0)
+            set_track_type(former_master, TRACK_MASTER);
+    }
     if (ret != 0)
     {
         ao_log("no master track: 0x%x", (unsigned)ret);
