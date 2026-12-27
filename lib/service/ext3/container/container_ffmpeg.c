@@ -1671,6 +1671,7 @@ static char* VideoCodec2Encoding(int32_t codec_id, int32_t *version)
 
 static int TrueHDPassthrough(void);
 static int HisiPassthrough(int32_t codec_id);
+static int HisiSetToDownmix(void);
 
 static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extradata, int extradata_size, int profile, int32_t *version)
 {
@@ -3960,6 +3961,19 @@ static int TrueHDPassthrough(void)
     return STB_GTXCOMBO == GetSTBType() && !pcm_audio_export_enabled && !truehd_ac3_transcode;
 }
 
+static int HisiSetToDownmix(void)
+{
+    char mode[16] = "";
+    FILE *file = fopen("/proc/stb/audio/ac3", "r");
+
+    if (!file)
+        return 0;
+    if (!fgets(mode, sizeof(mode), file))
+        mode[0] = 0;
+    fclose(file);
+    return 0 == strncmp(mode, "downmix", 7);
+}
+
 /* TrueHD and DTS to the HiSilicon audio track (output/hisi_ao.c): a receiver
  * set to passthrough, and nothing asked for that needs the audio decoded */
 static int HisiPassthrough(int32_t codec_id)
@@ -5809,12 +5823,13 @@ static void FFMPEGThread(Context_t *context)
                                 out_sample_rate = *rate ? *rate : 44100;
                             }
 
-                            /* HiSilicon: decoded TrueHD/MLP goes out as hiplayer
-                             * feeds the SoC, 16 bit stereo at 48 kHz; the multi-
-                             * channel and high rate PCM of these tracks does not
-                             * play there */
+                            /* HiSilicon set to downmix: the multichannel and high
+                             * rate PCM of TrueHD/MLP does not play there. In any
+                             * other setting the channels stay, the box may encode
+                             * them again (Dolby Digital +) */
                             const int32_t hisi_truehd = STB_HISILICON == GetSTBType() &&
-                                (AV_CODEC_ID_TRUEHD == c->codec_id || AV_CODEC_ID_MLP == c->codec_id);
+                                (AV_CODEC_ID_TRUEHD == c->codec_id || AV_CODEC_ID_MLP == c->codec_id) &&
+                                HisiSetToDownmix();
                             if (hisi_truehd)
                             {
                                 out_sample_rate = 48000;
