@@ -66,6 +66,7 @@
 
 #include "common.h"
 #include "misc.h"
+#include "hisi_ao.h"
 #include "debug.h"
 #include "aac.h"
 #include "pcm.h"
@@ -1669,6 +1670,7 @@ static char* VideoCodec2Encoding(int32_t codec_id, int32_t *version)
 }
 
 static int TrueHDPassthrough(void);
+static int HisiPassthrough(int32_t codec_id);
 
 static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extradata, int extradata_size, int profile, int32_t *version)
 {
@@ -1718,6 +1720,8 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_EAC3:
         return  (eac3_software_decode) ? "A_IPCM" : "A_EAC3";
     case AV_CODEC_ID_DTS:
+        if (HisiPassthrough(codec_id))
+            return HISI_AO_DTS;
         return (dts_software_decode) ? "A_IPCM" : "A_DTS";
     case AV_CODEC_ID_WMAV1:
         return "A_IPCM";
@@ -1736,6 +1740,8 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
      * still decoded there for -K and when it is to be transcoded */
     case AV_CODEC_ID_TRUEHD:
     case AV_CODEC_ID_MLP:
+        if (AV_CODEC_ID_TRUEHD == codec_id && HisiPassthrough(codec_id))
+            return HISI_AO_TRUEHD;
         return TrueHDPassthrough() ? "A_TRUEHD" : "A_IPCM";
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 21, 100)
     /* no receiver decodes AC-4: always the software decoder */
@@ -3954,6 +3960,17 @@ static int TrueHDPassthrough(void)
     return STB_GTXCOMBO == GetSTBType() && !pcm_audio_export_enabled && !truehd_ac3_transcode;
 }
 
+/* TrueHD and DTS to the HiSilicon audio track (output/hisi_ao.c): a receiver
+ * set to passthrough, and nothing asked for that needs the audio decoded */
+static int HisiPassthrough(int32_t codec_id)
+{
+    if (pcm_audio_export_enabled || stereo_software_decoder)
+        return 0;
+    if (AV_CODEC_ID_TRUEHD == codec_id ? truehd_ac3_transcode : (dts_ac3_transcode || dts_software_decode))
+        return 0;
+    return HisiAoAvailable();
+}
+
 /* the encoders of the linked FFmpeg: AUDIO_XCODE_AC3 | AUDIO_XCODE_AAC | AUDIO_XCODE_EAC3 */
 int32_t audio_transcode_caps(void)
 {
@@ -5792,6 +5809,17 @@ static void FFMPEGThread(Context_t *context)
                                 out_sample_rate = *rate ? *rate : 44100;
                             }
 
+                            /* HiSilicon: decoded TrueHD/MLP goes out as hiplayer
+                             * feeds the SoC, 16 bit stereo at 48 kHz; the multi-
+                             * channel and high rate PCM of these tracks does not
+                             * play there */
+                            const int32_t hisi_truehd = STB_HISILICON == GetSTBType() &&
+                                (AV_CODEC_ID_TRUEHD == c->codec_id || AV_CODEC_ID_MLP == c->codec_id);
+                            if (hisi_truehd)
+                            {
+                                out_sample_rate = 48000;
+                            }
+
                             swr = swr_alloc();
                             if (!swr)
                             {
@@ -5816,7 +5844,7 @@ static void FFMPEGThread(Context_t *context)
                             out_channel_layout = c->channel_layout;
 #endif
 
-                            uint8_t downmix = stereo_software_decoder && out_channels > 2 ? 1 : 0;
+                            uint8_t downmix = (stereo_software_decoder || hisi_truehd) && out_channels > 2 ? 1 : 0;
 #ifdef __sh__
                             // player2 won't play mono
                             if (out_channel_layout == AV_CH_LAYOUT_MONO)

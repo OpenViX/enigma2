@@ -738,6 +738,14 @@ int LinuxDvbEac3RestartState(void)
     return __sync_bool_compare_and_swap(&eac3Restart, 2, 0) ? 2 : 0;
 }
 
+/* for hisi_ao.c, which paces its audio by the picture; no mutex, the caller
+ * is a thread that is joined while it is held */
+int LinuxDvbVideoPts(unsigned long long *pts)
+{
+    int fd = videofd;
+    return (fd != -1 && ioctl(fd, VIDEO_GET_PTS, pts) == 0) ? 0 : -1;
+}
+
 static int LinuxDvbMapBypassMode(int bypass, bool primary)
 {
     if (STB_DREAMBOX == GetSTBType()) {
@@ -779,6 +787,8 @@ static int LinuxDvbMapBypassMode(int bypass, bool primary)
  * DTS, connected directly, plays the same sound with and without it; OpenBh
  * uses the mode on the Ultimo 4K and Duo 4K SE.  Other drivers may give such
  * a receiver no sound at all, so everything else stays on plain DTS.
+ * HiSilicon uses it as well: without it DTS-HD reaches the receiver as the
+ * DTS core only, while hiplayer on the same box always hands on core and HD.
  * EP3_DTS_HD_MODE=1 / EP3_DTS_HD_MODE=0 in the environment forces it on / off.
  * Decided once, at the first DTS start or switch; it reads /proc files, so
  * LinuxDvbSwitch() asks before it takes the mutex.
@@ -795,7 +805,7 @@ static int LinuxDvbDtsHdModeUsable(void)
             usable = env[0] == '1';
         else if (STB_DREAMBOX == GetSTBType())
             usable = 0;
-        else if (access("/proc/stb/audio/dtshd", F_OK) == 0)
+        else if (STB_HISILICON == GetSTBType() || access("/proc/stb/audio/dtshd", F_OK) == 0)
             usable = 1;
         else
             usable = STB_VUPLUS == GetSTBType() &&
