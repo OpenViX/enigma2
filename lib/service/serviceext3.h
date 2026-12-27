@@ -301,6 +301,8 @@ private:
 	static std::string cleanCodec(const std::string &e);
 	static std::string audioDescription(const AudioStream &a);
 	void setGamma(int gamma);
+	void updateDisplayRate();
+	void restoreDisplayMode();
 	void passthroughFix();
 	void schedulePassthroughFix();
 	void updateLiveAudio(const AudioStream &live);
@@ -320,6 +322,8 @@ private:
 
 	int m_width, m_height, m_framerate, m_progressive, m_gamma;
 	bool m_osd_gamma_set;
+	/* updateDisplayRate(): the video mode from before and the one it set, empty: unchanged */
+	std::string m_saved_videomode, m_set_videomode;
 	int m_pip_decoder; /* picture in picture: video only on this decoder (see setTarget), -1 for the main picture */
 	VideoInfo m_video;
 	int m_length_ms;
