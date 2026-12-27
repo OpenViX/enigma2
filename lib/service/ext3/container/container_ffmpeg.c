@@ -4101,6 +4101,13 @@ static int AudioTranscoderSetupTrack(Track_t *track, uint32_t avIdx, AVStream *s
     int target = AudioTranscoderTarget(stream, encoding);
     const AVCodec *codec;
     AVCodecContext *c;
+    const enum AVCodecID id = get_codecpar(stream)->codec_id;
+
+    /* always logged: whether a DTS / TrueHD track is to be transcoded */
+    if (id == AV_CODEC_ID_DTS || id == AV_CODEC_ID_TRUEHD || id == AV_CODEC_ID_MLP)
+        ffmpeg_err("audio stream %d %s: transcode target %d (dts %d, truehd %d, pcm export %d, encoders 0x%x)\n",
+                   track->Id, encoding, target, (int)dts_ac3_transcode, (int)truehd_ac3_transcode,
+                   (int)pcm_audio_export_enabled, (unsigned)audio_transcode_caps());
 
     if (!target)
         return 0;
@@ -5914,6 +5921,10 @@ static void FFMPEGThread(Context_t *context)
                             av_opt_set_int(swr, "in_sample_fmt",		c->sample_fmt,		0);
                             av_opt_set_int(swr, "out_sample_fmt",		AV_SAMPLE_FMT_S16,	0);
 
+
+                            /* always logged: audio that goes out as PCM */
+                            ffmpeg_err("PCM output: codec %d, %d channels in, %d out, %d Hz\n", (int)c->codec_id,
+                                       (int)in_channels, (int)out_channels, (int)out_sample_rate);
 
                             e = swr_init(swr);
                             if (e < 0)
