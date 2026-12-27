@@ -33,6 +33,7 @@
 
 #include "misc.h"
 #include "writer.h"
+#include "hisi_ao.h"
 #include "common.h"
 #include "debug.h"
 
@@ -409,6 +410,14 @@ ssize_t writev_with_retry(int fd, const struct iovec *iov, int ic)
 Writer_t* getWriter(char* encoding)
 {
     int i;
+
+    if (0 == strcmp(encoding, HISI_AO_TRUEHD))
+        return &WriterAudioHisiAoTrueHD;
+    if (0 == strcmp(encoding, HISI_AO_DTS))
+        return &WriterAudioHisiAoDTS;
+    /* another audio codec: the DVB device plays it, the output is free */
+    if (0 == strncmp(encoding, "A_", 2))
+        HisiAoRelease();
 
     for (i = 0; AvailableWriter[i] != NULL; i++)
     {
