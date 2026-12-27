@@ -21,6 +21,10 @@ void HisiAoRelease(void);
 /* in linuxdvb_mipsel.c: the clock of the video decoder, 0 on success */
 int LinuxDvbVideoPts(unsigned long long *pts);
 
+/* in linuxdvb_mipsel.c: stops (1) or starts again (0) the DVB audio decoder,
+ * 0 on success */
+int LinuxDvbAudioHold(int hold);
+
 extern Writer_t WriterAudioHisiAoTrueHD;
 extern Writer_t WriterAudioHisiAoDTS;
 extern Writer_t WriterAudioHisiAoAC3;
