@@ -347,6 +347,36 @@ void HisiAoPrepare(void)
         have_track = open_track(&ao_track);
 }
 
+/* The player daemon can take the master role back while our track does not play
+ * yet, as when its decoder is started after the track was created: the bursts are
+ * then accepted and nothing comes out. Looked at now and then, after a burst. */
+static void keep_master(void)
+{
+    static unsigned bursts, taken;
+    int32_t ret = -1;
+
+    if (bursts++ % 25 != 0 || !snd_get_attr || !snd_set_attr)
+        return;
+    if (snd_get_attr(ao_track, attr_of_track) != 0 || attr_of_track[0] == TRACK_MASTER)
+    {
+        taken = 0;
+        return;
+    }
+    if (taken >= 3)
+        return;
+    taken++;
+    ao_log("our track is no longer the master (type %u)", (unsigned)attr_of_track[0]);
+    find_master("lost");
+    /* the role moves only while the track which has it is stopped */
+    if (LinuxDvbAudioHold(1) == 0)
+    {
+        usleep(100000);
+        ret = set_track_type(ao_track, TRACK_MASTER);
+        ao_log("master taken back: 0x%x, decoder started again: %d", (unsigned)ret, LinuxDvbAudioHold(0));
+    }
+    find_master("now");
+}
+
 static int read_delay(void)
 {
     char text[16] = "";
@@ -522,7 +552,10 @@ static void *output_thread(void *arg)
             const uint32_t bytes = pack_dolby(packet->data, packet->len, packet->kind == KIND_EAC3, bits);
 
             if (have_track && bytes)
+            {
                 send_burst(ao_track, silence, bits, DOLBY_SAMPLES, bytes, packet->pts, gen, delay_ms);
+                keep_master();
+            }
             free(packet);
             continue;
         }
@@ -573,7 +606,10 @@ static void *output_thread(void *arg)
             }
 
             if (have_track)
+            {
                 send_burst(ao_track, silence, bits, TRUEHD_SAMPLES, bytes, burst_pts, gen, delay_ms);
+                keep_master();
+            }
             burst_pts = NO_PTS;
         }
     }
