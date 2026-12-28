@@ -282,15 +282,14 @@ static int Command(void  *_context, ManagerCmd_t command, void * argument)
         if ((TrackCount > 0) && (CurrentTrack >=0))
         {
             /* a transcoded track is written as the codec it is encoded to; on
-             * HiSilicon the DVB audio decoder plays the transcoded Dolby as
-             * stereo PCM, so it goes out as a bitstream (output/hisi_ao.c) */
+             * HiSilicon the DVB audio decoder plays what is transcoded from
+             * TrueHD as stereo PCM, so that goes out as a bitstream
+             * (output/hisi_ao.c) */
             const int transcode = Tracks[CurrentTrack].transcode;
-            /* /tmp/ffplayer_dts_dvb: DTS sources stay on the DVB audio device */
             const AVStream *source = (const AVStream *)Tracks[CurrentTrack].stream;
             const int truehd = source && (source->codecpar->codec_id == AV_CODEC_ID_TRUEHD ||
                                           source->codecpar->codec_id == AV_CODEC_ID_MLP);
-            const int hisi = (transcode == 1 || transcode == 4) &&
-                             (truehd || access("/tmp/ffplayer_dts_dvb", F_OK) != 0) && HisiAoAvailable();
+            const int hisi = (transcode == 1 || transcode == 4) && truehd && HisiAoAvailable();
 
             *((char**)argument) = (char *)strdup(transcode == 1 ? (hisi ? HISI_AO_AC3 : "A_AC3") :
                                                  transcode == 2 ? "A_AAC" :

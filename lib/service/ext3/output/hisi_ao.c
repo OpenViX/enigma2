@@ -1,5 +1,5 @@
 /*
- * TrueHD and DTS(-HD) passthrough on HiSilicon receivers, the way hiplayer
+ * TrueHD passthrough on HiSilicon receivers, the way hiplayer
  * does it: not through the DVB audio device but as an audio track of the SoC
  * (/dev/hi_ao, through libhi_msp.so). The IEC 61937 bursts come from the
  * passthrough codecs of the receiver (libHA.AUDIO.*PASSTHROUGH).
@@ -40,7 +40,6 @@
 #include "misc.h"
 #include "writer.h"
 #include "hisi_ao.h"
-#include "writer/mipsel/dts_frame.h"
 
 #define HISI_LIBDIR       "/usr/lib/hisilicon/"
 #define QUEUE_MAX_BYTES   (16 * 1024 * 1024)
@@ -97,7 +96,7 @@ typedef struct {
     ha_decode_t  decode;
 } ha_codec_t;
 
-enum { KIND_DTS, KIND_TRUEHD, KIND_AC3, KIND_EAC3 };
+enum { KIND_TRUEHD, KIND_AC3, KIND_EAC3 };
 
 typedef struct packet_s {
     struct packet_s *next;
@@ -117,7 +116,7 @@ static int32_t (*snd_destroy_track)(uint32_t);
 static int32_t (*snd_send)(uint32_t, hisi_frame_t *);
 static int32_t (*snd_get_attr)(uint32_t, void *);
 static int32_t (*snd_set_attr)(uint32_t, void *);
-static ha_codec_t codec_truehd, codec_dts;
+static ha_codec_t codec_truehd;
 static uint32_t former_master = NO_TRACK;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -182,8 +181,7 @@ static int load_libraries(void)
 
     return sys_init && snd_init && snd_get_open_attr && snd_open && snd_get_track_attr &&
            snd_create_track && snd_destroy_track && snd_send &&
-           load_codec(HISI_LIBDIR "libHA.AUDIO.TRUEHDPASSTHROUGH.decode.so", &codec_truehd) &&
-           load_codec(HISI_LIBDIR "libHA.AUDIO.DTSPASSTHROUGH.decode.so", &codec_dts);
+           load_codec(HISI_LIBDIR "libHA.AUDIO.TRUEHDPASSTHROUGH.decode.so", &codec_truehd);
 }
 
 int HisiAoAvailable(void)
@@ -474,7 +472,7 @@ static void *output_thread(void *arg)
     /* HI_HADECODE_OPENPARAM_S as hiplayer sets it: decode mode 1, 2 channels,
      * interleaved, 16 bit, 48 kHz */
     static const uint32_t param[16] = { 1, 2, 1, 16, 48000 };
-    const ha_codec_t *codec = NULL;
+    const ha_codec_t *const codec = &codec_truehd;
     void *decoder = NULL;
     int delay_ms = read_delay();
     unsigned tries = 0;
@@ -529,15 +527,6 @@ static void *output_thread(void *arg)
             continue;
         }
 
-        if (codec != (packet->kind == KIND_TRUEHD ? &codec_truehd : &codec_dts))
-        {
-            if (decoder)
-                codec->deinit(decoder);
-            decoder = NULL;
-            codec = packet->kind == KIND_TRUEHD ? &codec_truehd : &codec_dts;
-            filled = 0;
-            burst_pts = NO_PTS;
-        }
         if (!decoder && codec->init(&decoder, param) != 0)
         {
             ao_log("codec init failed");
@@ -560,7 +549,7 @@ static void *output_thread(void *arg)
         {
             ha_stream_t in;
             ha_output_t out;
-            uint32_t bytes, samples;
+            uint32_t bytes;
             size_t used;
             int32_t ret;
 
@@ -583,12 +572,8 @@ static void *output_thread(void *arg)
                 continue;
             }
 
-            samples = codec == &codec_truehd ? TRUEHD_SAMPLES : (bytes & 0xffff) / 4;
-            if (samples > PCM_SAMPLES_MAX)
-                samples = PCM_SAMPLES_MAX;
-
             if (have_track)
-                send_burst(ao_track, silence, bits, samples, bytes, burst_pts, gen, delay_ms);
+                send_burst(ao_track, silence, bits, TRUEHD_SAMPLES, bytes, burst_pts, gen, delay_ms);
             burst_pts = NO_PTS;
         }
     }
@@ -641,7 +626,6 @@ static int write_data(void *_call, int kind)
     WriterAVCallData_t *call = (WriterAVCallData_t *)_call;
     packet_t *packet;
     int waited = 0;
-    size_t padded;
 
     if (!call || !call->data || !call->len)
         return 0;
@@ -655,21 +639,14 @@ static int write_data(void *_call, int kind)
         running = 1;
     }
 
-    /* a lone DTS core frame of odd size (2013 bytes) is padded, as for the
-     * DVB audio device: see dts_frame.h */
-    padded = kind == KIND_DTS ? dts_core_aligned_size(call->data, call->len) : 0;
-
-    packet = malloc(sizeof(*packet) + (padded ? padded : call->len));
+    packet = malloc(sizeof(*packet) + call->len);
     if (!packet)
         return -1;
     packet->next = NULL;
     packet->pts = call->Pts == INVALID_PTS_VALUE ? NO_PTS : (int64_t)call->Pts;
-    packet->len = padded ? padded : call->len;
+    packet->len = call->len;
     packet->kind = kind;
-    if (padded)
-        dts_core_align(packet->data, padded, call->data, call->len);
-    else
-        memcpy(packet->data, call->data, call->len);
+    memcpy(packet->data, call->data, call->len);
 
     /* far ahead of the video: hold the reader back, but never for good */
     while (queued > QUEUE_MAX_BYTES && waited < 1000)
@@ -700,11 +677,6 @@ static int write_truehd(void *call)
     return write_data(call, KIND_TRUEHD);
 }
 
-static int write_dts(void *call)
-{
-    return write_data(call, KIND_DTS);
-}
-
 static int write_ac3(void *call)
 {
     return write_data(call, KIND_AC3);
@@ -717,7 +689,6 @@ static int write_eac3(void *call)
 
 /* the bypass mode is only what the unused DVB audio decoder is set to */
 static WriterCaps_t caps_truehd = { "hiao_truehd", eAudio, HISI_AO_TRUEHD, -1, AUDIOTYPE_AC3, -1 };
-static WriterCaps_t caps_dts = { "hiao_dts", eAudio, HISI_AO_DTS, -1, AUDIOTYPE_AC3, -1 };
 
 static WriterCaps_t caps_ac3 = { "hiao_ac3", eAudio, HISI_AO_AC3, -1, AUDIOTYPE_AC3, -1 };
 static WriterCaps_t caps_eac3 = { "hiao_eac3", eAudio, HISI_AO_EAC3, -1, AUDIOTYPE_AC3, -1 };
@@ -725,4 +696,4 @@ static WriterCaps_t caps_eac3 = { "hiao_eac3", eAudio, HISI_AO_EAC3, -1, AUDIOTY
 struct Writer_s WriterAudioHisiAoAC3 = { &reset, &write_ac3, NULL, &caps_ac3 };
 struct Writer_s WriterAudioHisiAoEAC3 = { &reset, &write_eac3, NULL, &caps_eac3 };
 struct Writer_s WriterAudioHisiAoTrueHD = { &reset, &write_truehd, NULL, &caps_truehd };
-struct Writer_s WriterAudioHisiAoDTS = { &reset, &write_dts, NULL, &caps_dts };
+
