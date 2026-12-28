@@ -1,4 +1,4 @@
-/* TrueHD and DTS passthrough, and the transcoded Dolby Digital (Plus), on
+/* TrueHD passthrough, and the Dolby Digital (Plus) transcoded from it, on
  * HiSilicon receivers through /dev/hi_ao, see output/hisi_ao.c. */
 #ifndef HISI_AO_H_
 #define HISI_AO_H_
@@ -6,7 +6,6 @@
 #include "writer.h"
 
 #define HISI_AO_TRUEHD "A_HIAO/TRUEHD"
-#define HISI_AO_DTS    "A_HIAO/DTS"
 /* what the transcoder of the player encodes, see manager/audio.c */
 #define HISI_AO_AC3    "A_HIAO/AC3"
 #define HISI_AO_EAC3   "A_HIAO/EAC3"
@@ -30,7 +29,6 @@ int LinuxDvbVideoPts(unsigned long long *pts);
 int LinuxDvbAudioHold(int hold);
 
 extern Writer_t WriterAudioHisiAoTrueHD;
-extern Writer_t WriterAudioHisiAoDTS;
 extern Writer_t WriterAudioHisiAoAC3;
 extern Writer_t WriterAudioHisiAoEAC3;
 
