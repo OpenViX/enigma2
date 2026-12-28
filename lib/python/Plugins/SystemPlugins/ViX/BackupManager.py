@@ -96,6 +96,8 @@ def notRestoredMessage(notAvailable, notRestored):
 		message.append(_("These plugins are not on the feeds or in the extra plugins folder:\n%s") % "\n".join(notAvailable))
 	if notRestored:
 		message.append(_("These plugins failed to install:\n%s") % "\n".join(notRestored))
+	if message:
+		print("[BackupManager] plugins restore report: not available %s, failed to install %s" % (notAvailable, notRestored))
 	return "\n\n".join(message)
 
 
