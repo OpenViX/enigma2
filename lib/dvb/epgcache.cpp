@@ -548,6 +548,26 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 
 			// eDebug("[eEPGCache] Created event %04X at %ld.", new_evt->getEventID(), new_start);
 
+			// Broadcast EIT must not displace imported events. These are stored with type
+			// PRIVATE (0), as eventData::type cannot hold the EPG_IMPORT bit. The ID check
+			// below only protects them from an EIT event which happens to reuse the ID.
+			if ((source & ~EPG_IMPORT) != PRIVATE && !timemap.empty())
+			{
+				timeMap::iterator check = timemap.lower_bound(new_start);
+				if (check != timemap.begin())
+					--check; // the previous event may run into the new one
+				for (; check != timemap.end() && check->first < new_end; ++check)
+				{
+					if (check->second->type == PRIVATE && check->first + check->second->getDuration() > new_start)
+						break;
+				}
+				if (check != timemap.end() && check->first < new_end)
+				{
+					delete new_evt;
+					goto next;
+				}
+			}
+
 			// Remove existing event if the id matches
 			eventMap::iterator ev_it = eventmap.find(event_id);
 			if (ev_it != eventmap.end())
