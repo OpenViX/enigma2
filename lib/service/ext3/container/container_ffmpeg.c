@@ -1670,7 +1670,7 @@ static char* VideoCodec2Encoding(int32_t codec_id, int32_t *version)
 }
 
 static int TrueHDPassthrough(void);
-static int HisiPassthrough(int32_t codec_id);
+static int HisiPassthrough(void);
 static int HisiSetToDownmix(void);
 
 static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extradata, int extradata_size, int profile, int32_t *version)
@@ -1721,8 +1721,6 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_EAC3:
         return  (eac3_software_decode) ? "A_IPCM" : "A_EAC3";
     case AV_CODEC_ID_DTS:
-        if (HisiPassthrough(codec_id))
-            return HISI_AO_DTS;
         return (dts_software_decode) ? "A_IPCM" : "A_DTS";
     case AV_CODEC_ID_WMAV1:
         return "A_IPCM";
@@ -1741,7 +1739,7 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
      * still decoded there for -K and when it is to be transcoded */
     case AV_CODEC_ID_TRUEHD:
     case AV_CODEC_ID_MLP:
-        if (AV_CODEC_ID_TRUEHD == codec_id && HisiPassthrough(codec_id))
+        if (AV_CODEC_ID_TRUEHD == codec_id && HisiPassthrough())
             return HISI_AO_TRUEHD;
         return TrueHDPassthrough() ? "A_TRUEHD" : "A_IPCM";
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 21, 100)
@@ -3974,16 +3972,13 @@ static int HisiSetToDownmix(void)
     return 0 == strncmp(mode, "downmix", 7);
 }
 
-/* TrueHD and DTS to the HiSilicon audio track (output/hisi_ao.c): a receiver
+/* TrueHD to the HiSilicon audio track (output/hisi_ao.c): a receiver
  * set to passthrough, and nothing asked for that needs the audio decoded */
-static int HisiPassthrough(int32_t codec_id)
+static int HisiPassthrough(void)
 {
     if (pcm_audio_export_enabled || stereo_software_decoder)
         return 0;
-    if (AV_CODEC_ID_TRUEHD == codec_id ? truehd_ac3_transcode : (dts_ac3_transcode || dts_software_decode))
-        return 0;
-    /* for a comparison: DTS on the DVB audio device */
-    if (AV_CODEC_ID_DTS == codec_id && 0 == access("/tmp/ffplayer_dts_dvb", F_OK))
+    if (truehd_ac3_transcode)
         return 0;
     return HisiAoAvailable();
 }

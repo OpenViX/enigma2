@@ -413,8 +413,6 @@ Writer_t* getWriter(char* encoding)
 
     if (0 == strcmp(encoding, HISI_AO_TRUEHD))
         return &WriterAudioHisiAoTrueHD;
-    if (0 == strcmp(encoding, HISI_AO_DTS))
-        return &WriterAudioHisiAoDTS;
     if (0 == strcmp(encoding, HISI_AO_AC3))
         return &WriterAudioHisiAoAC3;
     if (0 == strcmp(encoding, HISI_AO_EAC3))
