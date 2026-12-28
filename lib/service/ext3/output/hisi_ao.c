@@ -113,6 +113,7 @@ static int32_t (*snd_open)(int, void *);
 static int32_t (*snd_get_track_attr)(int, void *);
 static int32_t (*snd_create_track)(int, void *, uint32_t *);
 static int32_t (*snd_destroy_track)(uint32_t);
+static int32_t (*snd_start)(uint32_t);
 static int32_t (*snd_send)(uint32_t, hisi_frame_t *);
 static int32_t (*snd_get_attr)(uint32_t, void *);
 static int32_t (*snd_set_attr)(uint32_t, void *);
@@ -178,6 +179,7 @@ static int load_libraries(void)
     snd_send = dlsym(msp, "HI_UNF_SND_SendTrackData");
     snd_get_attr = dlsym(msp, "HI_UNF_SND_GetTrackAttr");
     snd_set_attr = dlsym(msp, "HI_UNF_SND_SetTrackAttr");
+    snd_start = dlsym(msp, "HI_MPI_AO_Track_Start");
 
     return sys_init && snd_init && snd_get_open_attr && snd_open && snd_get_track_attr &&
            snd_create_track && snd_destroy_track && snd_send &&
@@ -272,6 +274,23 @@ static void restore_master(void)
     find_master("after");
 }
 
+/* A new track is stopped until the first burst is sent, and the driver moves the
+ * master role only away from a stopped track: start ours at once, so that the
+ * player daemon cannot take the role back before there is something to play */
+static int32_t create_track(void *attr, uint32_t *track)
+{
+    const int32_t ret = snd_create_track(0, attr, track);
+
+    if (ret == 0)
+    {
+        if (snd_start)
+            ao_log("track 0x%x started: 0x%x", (unsigned)*track, (unsigned)snd_start(*track));
+        else
+            ao_log("track 0x%x not started: no HI_MPI_AO_Track_Start", (unsigned)*track);
+    }
+    return ret;
+}
+
 static int open_track(uint32_t *track)
 {
     static int opened, holds;
@@ -293,7 +312,7 @@ static int open_track(uint32_t *track)
     former_master = find_master("before");
     ret = snd_get_track_attr(TRACK_MASTER, track_attr);
     if (ret == 0)
-        ret = snd_create_track(0, track_attr, track);
+        ret = create_track(track_attr, track);
     /* refused while the other track is the master, not every time: take the
      * role from that one first */
     if (ret != 0 && former_master != NO_TRACK && snd_set_attr)
@@ -304,7 +323,7 @@ static int open_track(uint32_t *track)
                (unsigned)former_master, (unsigned)demoted);
         ret = snd_get_track_attr(TRACK_MASTER, track_attr);
         if (ret == 0)
-            ret = snd_create_track(0, track_attr, track);
+            ret = create_track(track_attr, track);
         if (ret != 0 && demoted == 0)
             set_track_type(former_master, TRACK_MASTER);
     }
@@ -317,7 +336,7 @@ static int open_track(uint32_t *track)
         usleep(100000);
         ret = snd_get_track_attr(TRACK_MASTER, track_attr);
         if (ret == 0)
-            ret = snd_create_track(0, track_attr, track);
+            ret = create_track(track_attr, track);
         ao_log("with the DVB audio decoder stopped: 0x%x, started again: %d", (unsigned)ret,
                LinuxDvbAudioHold(0));
     }
@@ -347,9 +366,9 @@ void HisiAoPrepare(void)
         have_track = open_track(&ao_track);
 }
 
-/* The player daemon can take the master role back while our track does not play
- * yet, as when its decoder is started after the track was created: the bursts are
- * then accepted and nothing comes out. Looked at now and then, after a burst. */
+/* In case the player daemon has the master role after all (the track could not be
+ * started): the bursts are then accepted and nothing comes out. Looked at now and
+ * then, after a burst. */
 static void keep_master(void)
 {
     static unsigned bursts, taken;
@@ -488,7 +507,13 @@ static void send_burst(uint32_t track, void *silence, void *bits, uint32_t sampl
     if (index <= 3 || index % 500 == 0)
     {
         const uint16_t *head_words = (const uint16_t *)bits;
+        unsigned long long video = 0;
 
+        if (LinuxDvbVideoPts(&video) != 0)
+            video = 0;
+        /* -1: none; in 90 kHz */
+        ao_log("burst %u: audio pts %lld, video pts %llu, %u bytes queued", (unsigned)index, (long long)pts,
+               video, (unsigned)queued);
         ao_log("burst %u: %u samples, %u bytes, header %04x %04x %04x %04x, send 0x%x", (unsigned)index,
                (unsigned)samples, (unsigned)bytes, head_words[0], head_words[1], head_words[2], head_words[3], (unsigned)sent);
     }
@@ -694,7 +719,11 @@ static int write_data(void *_call, int kind)
     pthread_mutex_lock(&lock);
     if (queued > QUEUE_MAX_BYTES)
     {
+        static unsigned full;
+
         pthread_mutex_unlock(&lock);
+        if (full++ % 100 == 0)
+            ao_log("queue full, audio at pts %lld dropped (%u so far)", (long long)packet->pts, full);
         free(packet);
         return (int)call->len;
     }
