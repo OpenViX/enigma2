@@ -739,6 +739,21 @@ int LinuxDvbEac3RestartState(void)
     return __sync_bool_compare_and_swap(&eac3Restart, 2, 0) ? 2 : 0;
 }
 
+/* Not under LinuxDVBmutex: the caller is the hi_ao output thread, and closing
+ * waits for that thread. */
+int LinuxDvbAudioHold(int hold)
+{
+    const int fd = audiofd;
+
+    if (fd < 0)
+        return -1;
+    if (hold)
+        return ioctl(fd, AUDIO_STOP, NULL);
+    if (ioctl(fd, AUDIO_PLAY, 0) < 0)
+        return -1;
+    return ioctl(fd, AUDIO_CONTINUE, 0);
+}
+
 /* for hisi_ao.c, which paces its audio by the picture; no mutex, the caller
  * is a thread that is joined while it is held */
 int LinuxDvbVideoPts(unsigned long long *pts)
@@ -1419,6 +1434,8 @@ int LinuxDvbPlay(Context_t  *context, char *type) {
         linuxdvb_printf(20, "0 A %s\n", Encoding);
 
         writer = getWriter(Encoding);
+        if (writer && Encoding && 0 == strncmp(Encoding, "A_HIAO/", 7))
+            HisiAoPrepare();
         dts_hd_pending = writer && AUDIOTYPE_DTS == writer->caps->dvbStreamType && LinuxDvbDtsHdModeUsable();
 
         if (writer == NULL)

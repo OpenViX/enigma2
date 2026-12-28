@@ -53,6 +53,7 @@
 #define EAC3_BURST        24576           /* four times the rate of AC-3 */
 #define AO_BUFFER_FULL    0x80130046u
 #define TRACK_MASTER      0               /* only the master track passes bitstreams */
+#define TRACK_SLAVE       1
 #define TRACK_HANDLE      0x00110000u     /* HI_ID_AO, the track number in the low bits */
 #define TRACK_COUNT       32
 #define NO_TRACK          0xffffffffu
@@ -126,6 +127,10 @@ static volatile int    quit;
 static volatile unsigned generation;      /* a flush: what is queued or waiting is dropped */
 static packet_t       *head, *tail;
 static size_t          queued;
+/* our track: taken before the thread runs, or by it; released by the thread,
+ * or by HisiAoRelease() when the thread never ran */
+static uint32_t        ao_track;
+static int             have_track;
 
 /* into the ring of the last lines and the --log file */
 #define ao_log(fmt, x...) log_write(0, "[hi_ao] " fmt "\n", ## x)
@@ -242,6 +247,18 @@ static uint32_t find_master(const char *when)
     return master;
 }
 
+static int32_t set_track_type(uint32_t track, uint32_t type)
+{
+    int32_t ret = snd_get_attr(track, attr_of_track);
+
+    if (ret == 0)
+    {
+        attr_of_track[0] = type;
+        ret = snd_set_attr(track, attr_of_track);
+    }
+    return ret;
+}
+
 /* after our track is gone */
 static void restore_master(void)
 {
@@ -252,19 +269,14 @@ static void restore_master(void)
         ao_log("no former master to restore");
         return;
     }
-    ret = snd_get_attr(former_master, attr_of_track);
-    if (ret == 0)
-    {
-        attr_of_track[0] = TRACK_MASTER;
-        ret = snd_set_attr(former_master, attr_of_track);
-    }
+    ret = set_track_type(former_master, TRACK_MASTER);
     ao_log("track 0x%x master again: 0x%x", (unsigned)former_master, (unsigned)ret);
     find_master("after");
 }
 
 static int open_track(uint32_t *track)
 {
-    static int opened;
+    static int opened, holds;
     /* larger than the structures of the library (0x250 and 24 bytes) */
     static uint32_t open_attr[512], track_attr[64];
     int32_t ret;
@@ -284,14 +296,57 @@ static int open_track(uint32_t *track)
     ret = snd_get_track_attr(TRACK_MASTER, track_attr);
     if (ret == 0)
         ret = snd_create_track(0, track_attr, track);
+    /* refused while the other track is the master, not every time: take the
+     * role from that one first */
+    if (ret != 0 && former_master != NO_TRACK && snd_set_attr)
+    {
+        const int32_t demoted = set_track_type(former_master, TRACK_SLAVE);
+
+        ao_log("no master track: 0x%x, track 0x%x set to slave: 0x%x", (unsigned)ret,
+               (unsigned)former_master, (unsigned)demoted);
+        ret = snd_get_track_attr(TRACK_MASTER, track_attr);
+        if (ret == 0)
+            ret = snd_create_track(0, track_attr, track);
+        if (ret != 0 && demoted == 0)
+            set_track_type(former_master, TRACK_MASTER);
+    }
+    /* The master is the track of the receiver player daemon, in use as long as
+     * the DVB audio decoder runs: stop that one while ours is created. It is
+     * started again, the drivers switch the display mode with it. */
+    if (ret != 0 && holds < 3 && LinuxDvbAudioHold(1) == 0)
+    {
+        holds++;
+        usleep(100000);
+        ret = snd_get_track_attr(TRACK_MASTER, track_attr);
+        if (ret == 0)
+            ret = snd_create_track(0, track_attr, track);
+        ao_log("with the DVB audio decoder stopped: 0x%x, started again: %d", (unsigned)ret,
+               LinuxDvbAudioHold(0));
+    }
     if (ret != 0)
     {
         ao_log("no master track: 0x%x", (unsigned)ret);
         return 0;
     }
+    holds = 0;
     ao_log("track 0x%x", (unsigned)*track);
     find_master("with ours");
     return 1;
+}
+
+static void close_track(void)
+{
+    if (!have_track)
+        return;
+    have_track = 0;
+    ao_log("track released: 0x%x", (unsigned)snd_destroy_track(ao_track));
+    restore_master();
+}
+
+void HisiAoPrepare(void)
+{
+    if (!running && !have_track && HisiAoAvailable())
+        have_track = open_track(&ao_track);
 }
 
 static int read_delay(void)
@@ -421,8 +476,7 @@ static void *output_thread(void *arg)
     static const uint32_t param[16] = { 1, 2, 1, 16, 48000 };
     const ha_codec_t *codec = NULL;
     void *decoder = NULL;
-    uint32_t track = 0;
-    int have_track = 0, delay_ms = read_delay();
+    int delay_ms = read_delay();
     unsigned tries = 0;
     size_t filled = 0;
     int64_t burst_pts = NO_PTS;
@@ -463,14 +517,14 @@ static void *output_thread(void *arg)
 
         /* not at every packet: a failure repeats for a while */
         if (!have_track && tries++ % 200 == 0)
-            have_track = open_track(&track);
+            have_track = open_track(&ao_track);
 
         if (packet->kind == KIND_AC3 || packet->kind == KIND_EAC3)
         {
             const uint32_t bytes = pack_dolby(packet->data, packet->len, packet->kind == KIND_EAC3, bits);
 
             if (have_track && bytes)
-                send_burst(track, silence, bits, DOLBY_SAMPLES, bytes, packet->pts, gen, delay_ms);
+                send_burst(ao_track, silence, bits, DOLBY_SAMPLES, bytes, packet->pts, gen, delay_ms);
             free(packet);
             continue;
         }
@@ -534,19 +588,14 @@ static void *output_thread(void *arg)
                 samples = PCM_SAMPLES_MAX;
 
             if (have_track)
-                send_burst(track, silence, bits, samples, bytes, burst_pts, gen, delay_ms);
+                send_burst(ao_track, silence, bits, samples, bytes, burst_pts, gen, delay_ms);
             burst_pts = NO_PTS;
         }
     }
 
     if (decoder)
         codec->deinit(decoder);
-    if (have_track)
-    {
-        const int32_t ret = snd_destroy_track(track);
-        ao_log("track released: 0x%x", (unsigned)ret);
-        restore_master();
-    }
+    close_track();
     return NULL;
 }
 
@@ -570,7 +619,10 @@ static void flush_queue(void)
 void HisiAoRelease(void)
 {
     if (!running)
+    {
+        close_track();
         return;
+    }
     quit = 1;
     pthread_join(thread, NULL);
     running = 0;
