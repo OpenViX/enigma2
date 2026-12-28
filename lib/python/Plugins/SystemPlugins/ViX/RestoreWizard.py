@@ -10,7 +10,7 @@ from Screens.WizardLanguage import WizardLanguage
 from Tools.Directories import fileHas, resolveFilename, SCOPE_PLUGINS
 from Tools.Multiboot import bootmviSlot, createInfo
 
-from .BackupManager import PluginInstaller, feedsStatus, opkgPackages, pluginsToRestore
+from .BackupManager import PluginInstaller, feedsStatus, notRestoredMessage, opkgPackages, pluginsToRestore
 
 
 class RestoreWizard(WizardLanguage, Rc):
@@ -27,6 +27,8 @@ class RestoreWizard(WizardLanguage, Rc):
 		self.Text = None
 		self.buildListRef = None
 		self.didSettingsRestore = False
+		self.notAvailable = []
+		self.notRestored = []
 		self.didPluginRestore = False
 		self.PluginsRestore = False
 		self.fullbackupfilename = None
@@ -124,12 +126,12 @@ class RestoreWizard(WizardLanguage, Rc):
 			self.buildListfinishedCB(False)
 		elif self.NextStep == "settingrestorestarted":
 			self.Console.ePopen("tar -xzvf " + self.fullbackupfilename + " -C / tmp/ExtraInstalledPlugins", self.settingsRestore_Started)
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Please wait while the system gathers information..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
+			self.buildListRef = self.session.openWithCallback(self.pluginsRestoreReport, MessageBox, _("Please wait while the system gathers information..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
 			self.buildListRef.setTitle(_("Restore wizard"))
 		elif self.NextStep == "plugindetection":
 			print("[RestoreWizard] Stage 2: Restoring plugins")
 			self.Console.ePopen("tar -xzvf " + self.fullbackupfilename + " -C / tmp/ExtraInstalledPlugins tmp/3rdPartyPlugins tmp/3rdPartyPluginsLocation", self.pluginsRestore_Started)
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("Please wait while the system gathers information..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
+			self.buildListRef = self.session.openWithCallback(self.pluginsRestoreReport, MessageBox, _("Please wait while the system gathers information..."), type=MessageBox.TYPE_INFO, enable_input=False, wizard=True)
 			self.buildListRef.setTitle(_("Restore wizard"))
 		elif self.NextStep == "pluginrestore":
 			print("[RestoreWizard] Stage 6: Restoring Plugins")
@@ -166,8 +168,11 @@ class RestoreWizard(WizardLanguage, Rc):
 		self.buildListRef.close(True)
 
 	def pluginsRestoreReport(self, *args):
-		if self.notRestored:
-			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, _("These plugins could not be restored:\n%s") % "\n".join(self.notRestored), type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
+		message = notRestoredMessage(self.notAvailable, self.notRestored)
+		self.notAvailable = []
+		self.notRestored = []
+		if message:
+			self.buildListRef = self.session.openWithCallback(self.buildListfinishedCB, MessageBox, message, type=MessageBox.TYPE_INFO, timeout=30, wizard=True)
 			self.buildListRef.setTitle(_("Restore wizard"))
 		else:
 			self.buildListfinishedCB()
@@ -210,10 +215,11 @@ class RestoreWizard(WizardLanguage, Rc):
 
 	def doRestorePlugins2(self, result, retval, extra_args):
 		print("[RestoreWizard] Stage 5: Build list of plugins to restore")
-		self.pluginslist, self.pluginslist2 = pluginsToRestore(self.opkg_available_packages, opkgPackages(result))
+		self.pluginslist, self.pluginslist2, self.notAvailable = pluginsToRestore(self.opkg_available_packages, opkgPackages(result))
 		if self.pluginslist or self.pluginslist2:
 			self.doRestorePluginsQuestion()
 		else:
+			self.notRestored = []  # nothing to install: the plugins in notAvailable are reported when the "please wait" box closes
 			if self.didSettingsRestore:
 				self.NextStep = "reboot"
 			else:

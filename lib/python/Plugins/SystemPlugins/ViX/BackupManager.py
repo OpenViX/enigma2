@@ -89,6 +89,16 @@ def BackupManagerautostart(reason, session=None, **kwargs):
 BackupTime = 0
 
 
+def notRestoredMessage(notAvailable, notRestored):
+	# the report shown after a plugins restore: "" when every plugin was restored
+	message = []
+	if notAvailable:
+		message.append(_("These plugins are not on the feeds or in the extra plugins folder:\n%s") % "\n".join(notAvailable))
+	if notRestored:
+		message.append(_("These plugins failed to install:\n%s") % "\n".join(notRestored))
+	return "\n\n".join(message)
+
+
 class PluginInstaller:
 	# installs the packages with one opkg command and calls callback(notRestored) with the requested packages that are still not installed
 	def __init__(self, packages, callback):
@@ -168,12 +178,17 @@ def opkgPackages(result):  # package names from the output of "opkg list" or "op
 
 
 def pluginsToRestore(available, installed):
-	# returns the plugins listed in the extracted backup that are not installed: (packages from the feeds, ipk files from the extra plugins folder)
+	# returns the plugins listed in the extracted backup that are not installed:
+	# (packages from the feeds, ipk files from the extra plugins folder, plugins found in neither so they can't be restored)
 	pluginslist = []
 	pluginslist2 = []
+	notAvailable = []
+	found = []  # plugins with an ipk file in the extra plugins folder
 	if path.exists("/tmp/ExtraInstalledPlugins"):
 		with open("/tmp/ExtraInstalledPlugins", "r") as fd:
-			pluginslist = [p for line in fd.readlines() if (p := line.strip()) and p in available and p not in installed]
+			for line in fd.readlines():
+				if (p := line.strip()) and p not in installed:
+					(pluginslist if p in available else notAvailable).append(p)
 
 	if path.exists("/tmp/3rdPartyPlugins"):
 		thirdpartyPluginsLocation = ""
@@ -207,9 +222,15 @@ def pluginsToRestore(available, installed):
 							continue
 				if available_ipks:
 					pluginslist2.append(path.join(thirdpartyPluginsLocation, available_ipks[0]))
+					found.append(ipk)
 					if ipk in pluginslist:
 						pluginslist.remove(ipk)  # local version takes priority
-	return pluginslist, pluginslist2
+				elif ipk not in pluginslist:  # no ipk file and not on the feeds
+					notAvailable.append(ipk)
+	notAvailable = [p for p in dict.fromkeys(notAvailable) if p not in found]  # a plugin not on the feeds may have an ipk file in the extra plugins folder
+	if notAvailable:
+		print("[BackupManager] plugins not found on the feeds or in the extra plugins folder:", notAvailable)
+	return pluginslist, pluginslist2, notAvailable
 
 
 class VIXBackupManager(Screen):
@@ -479,6 +500,7 @@ class VIXBackupManager(Screen):
 	def createRestoreJob(self):
 		self.pluginslist = []
 		self.pluginslist2 = []
+		self.notAvailable = []
 		self.didSettingsRestore = False
 		self.doPluginsRestore = False
 		self.didPluginsRestore = False
@@ -639,7 +661,7 @@ class VIXBackupManager(Screen):
 		self.Console.ePopen("opkg list-installed", self.Stage3Complete)
 
 	def Stage3Complete(self, result, retval, extra_args):
-		self.pluginslist, self.pluginslist2 = pluginsToRestore(self.opkg_available_packages, opkgPackages(result))
+		self.pluginslist, self.pluginslist2, self.notAvailable = pluginsToRestore(self.opkg_available_packages, opkgPackages(result))
 		print("[BackupManager] Restoring Stage 3: Complete")
 		self.Stage3Completed = True
 
@@ -657,7 +679,16 @@ class VIXBackupManager(Screen):
 		else:
 			self.pluginsRestoreNotNeeded = True
 			print("[BackupManager] Restoring Stage 4: plugin restore not required")
-			self.Stage6()
+			if self.notAvailable:
+				AddPopupWithCallback(
+					self.Stage6,
+					notRestoredMessage(self.notAvailable, []),
+					MessageBox.TYPE_INFO,
+					30,
+					PLUGINRESTORERESULTID
+				)
+			else:
+				self.Stage6()
 
 	def Stage4Complete(self, answer=None):
 		if answer is True:
@@ -680,10 +711,10 @@ class VIXBackupManager(Screen):
 
 	def Stage5Complete(self, notRestored):
 		self.didPluginsRestore = True
-		if notRestored:  # the job waits for Stage5Completed, so the reboot follows when the popup is closed
+		if self.notAvailable or notRestored:  # the job waits for Stage5Completed, so the reboot follows when the popup is closed
 			AddPopupWithCallback(
 				self.Stage5Reported,
-				_("These plugins could not be restored:\n%s") % "\n".join(notRestored),
+				notRestoredMessage(self.notAvailable, notRestored),
 				MessageBox.TYPE_INFO,
 				30,
 				PLUGINRESTORERESULTID
