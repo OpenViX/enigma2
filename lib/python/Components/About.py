@@ -44,7 +44,9 @@ def getCPUSpeedMHzInt(MODEL):
 		print("[About] getCPUSpeedMHzInt, /proc/cpuinfo not available")
 
 	if cpu_speed == 0:
-		if MODEL in ("h7", "hd51", "sf4008", "osmio4k", "osmio4kplus", "osmini4k"):
+		# MODEL is MACHINE. In 6.0-next osmio4k, osmio4kplus and osmini4k all share "ed72604" as their
+		# machine name. osmio4k, osmio4kplus and osmini4k can be removed when we stop building from 6.0
+		if MODEL in ("h7", "hd51", "sf4008", "osmio4k", "osmio4kplus", "osmini4k", "ed72604"):
 			try:
 				with open("/sys/firmware/devicetree/base/cpus/cpu@0/clock-frequency", "rb") as f:
 					clockfrequency = f.read()

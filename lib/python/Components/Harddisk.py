@@ -9,7 +9,7 @@ from time import sleep, time
 
 from enigma import getDeviceDB, eTimer
 from Components.Console import Console
-from Components.SystemInfo import SystemInfo, MODEL
+from Components.SystemInfo import SystemInfo, MACHINEBUILD
 from Components.Task import Job, LoggingTask, ConditionTask, ReturncodePostcondition
 from Tools.CList import CList
 from Tools.Directories import fileReadLines, fileReadLine, fileWriteLines
@@ -795,7 +795,7 @@ class HarddiskManager:
 			rootMajor = None
 			# rootMinor = None
 		# print(f"[Harddisk][enumerateBlockDevices] rootMajor = '{rootMajor}'")
-		# print(f"[Harddisk][enumerateBlockDevices] Box model:{MODEL}")
+		# print(f"[Harddisk][enumerateBlockDevices] Box model:{MACHINEBUILD}")
 		for device in sorted(listdir("/sys/block")):
 			try:
 				physicalDevice = realpath(join("/sys/block", device, "device"))
@@ -804,7 +804,7 @@ class HarddiskManager:
 				continue
 			devicePath = join("/sys/block/", device)
 			data = readFile(join(devicePath, "dev"))  # This is the device's major and minor device numbers.
-			# print(f"[Harddisk][enumerateBlockDevices]  boxModel:{MODEL} device:{device} data:{data}")
+			# print(f"[Harddisk][enumerateBlockDevices]  boxModel:{MACHINEBUILD} device:{device} data:{data}")
 			if data is None:
 				print(f"[Harddisk][enumerateBlockDevices] Error: Device '{device}' ({physicalDevice}) does not appear to have valid device numbers!")
 				continue
@@ -814,9 +814,9 @@ class HarddiskManager:
 			if devMajor in blacklistedDisks:
 				# print(f"[Harddisk][enumerateBlockDevices]  Major device number '{devMajor}' for device '{device,}' ({physicalDevice}) is blacklisted.")
 				continue
-			# print(f"[Harddisk][enumerateBlockDevices]  boxModel:{MODEL} device:{device} devMajor = '{devMajor}', devMinor = '{devMinor}'")
-			# if devMajor == 179 and MODEL in ("dm900", "dm920") and not SystemInfo["HasChkrootMultiboot"]:
-			if devMajor == 179 and MODEL in ("dm900", "dm920"):
+			# print(f"[Harddisk][enumerateBlockDevices]  boxModel:{MACHINEBUILD} device:{device} devMajor = '{devMajor}', devMinor = '{devMinor}'")
+			# if devMajor == 179 and MACHINEBUILD in ("dm900", "dm920") and not SystemInfo["HasChkrootMultiboot"]:
+			if devMajor == 179 and MACHINEBUILD in ("dm900", "dm920"):
 				if devMinor not in dm9x0Minor:  # mmcblk0 is 0 if no SD card else 8
 					continue
 				if len(device) > 7:  # only want mmcblk0
@@ -875,14 +875,14 @@ class HarddiskManager:
 						# self.partitions.append(Partition(mountpoint = self.getMountpoint(device), description = description, force_mounted, device = device))
 						# print(f"[Harddisk][enumerateBlockDevices]  Partition(mountpoint={self.getMountpoint(device)}, description={description}, force_mounted=True, device={device}")
 						for partition in partitions:
-							if devMajor == 179 and MODEL in ("dm900", "dm920") and partition != "mmcblk0p3":
+							if devMajor == 179 and MACHINEBUILD in ("dm900", "dm920") and partition != "mmcblk0p3":
 								continue
 							description = self.getUserfriendlyDeviceName(partition, physicalDevice)
 							print(f"[Harddisk][enumerateBlockDevices]### Found partition '{partition}', description='{description}', device='{physicalDevice}' mountpoint={self.getMountpoint(partition)}.")
 							if self.getMountpoint(partition) == "/media/hdd/" and partition.startswith("sd") or partition.startswith("mmcblk0"):  # mmcblk0 used in MultiBootSelector
 								SystemInfo["MTDBLACK"] = partition
 								print(f"[Harddisk][enumerateBlockDevices]### MTDBLACK:{SystemInfo['MTDBLACK']}")
-							if MODEL in ("dm900", "dm920") and partition == "mmcblk0p3" and (self.getMountpoint(partition) is None or self.getMountpoint(partition) == "/"):
+							if MACHINEBUILD in ("dm900", "dm920") and partition == "mmcblk0p3" and (self.getMountpoint(partition) is None or self.getMountpoint(partition) == "/"):
 								foundMount = False
 								mountpoint = "/media/data/"
 								newFstab = fileReadLines("/etc/fstab")

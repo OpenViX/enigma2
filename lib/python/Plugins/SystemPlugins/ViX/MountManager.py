@@ -11,7 +11,7 @@ from Components.ConfigList import ConfigListScreen
 from Components.config import getConfigListEntry, ConfigSelection, NoSave
 from Components.Console import Console
 from Components.Sources.List import List
-from Components.SystemInfo import SystemInfo, DISPLAYBRAND, MACHINENAME, MODEL, UBIMB
+from Components.SystemInfo import SystemInfo, DISPLAYBRAND, MACHINEBUILD, MACHINENAME, UBIMB
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.Standby import QUIT_REBOOT, TryQuitMainloop
@@ -66,7 +66,7 @@ def getProcPartitions(partitionList, panel):
 			devMajor = int(devmajor)
 			if devMajor in blacklistedDisks:  # Ignore all blacklisted devices.
 				continue
-			if devMajor == 179 and MODEL in ("dm900", "dm920"):
+			if devMajor == 179 and MACHINEBUILD in ("dm900", "dm920"):
 				print("[MountManager]2 device='%s', devmajor='%s', devminor='%s'." % (device, devmajor, devminor))
 				if device not in ("mmcblk0p3", "mmcblk1p1"):
 					continue
@@ -143,7 +143,7 @@ def buildPartitionInfo(partition, partitionList, panel):
 		for line in f.readlines():
 			parts = line.strip().split()
 			if parts[:1] == ["/dev/" + partition]:
-				if MODEL in ("dm900", "dm920") and partition == "mmcblk0p3" and parts[1] == "/":
+				if MACHINEBUILD in ("dm900", "dm920") and partition == "mmcblk0p3" and parts[1] == "/":
 					continue
 				mediamount = parts[1]		# media mount e.g. /media/xxxxx
 				_format = parts[2]		# _format e.g. ext4
@@ -197,7 +197,7 @@ def buildPartitionInfo(partition, partitionList, panel):
 			("/media/usb3", "/media/usb3"),
 			("/media/sdcard", "/media/sdcard")
 		]
-		if MODEL in ("dm900", "dm920"):
+		if MACHINEBUILD in ("dm900", "dm920"):
 			Gmedia.append(("/media/data", "/media/data"))
 			Gmedia.append(("/media/mmc", "/media/mmc"))
 		if mediamount.startswith("/") and (mediamount, mediamount) not in Gmedia:
