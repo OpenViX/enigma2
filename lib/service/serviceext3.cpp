@@ -1465,7 +1465,7 @@ std::string eServiceExt3::audioDescription(const AudioStream &a)
 	std::string desc = cleanCodec(a.description);
 	static const struct { const char *from, *to; } names[] = {
 		{ "EAC3", "AC3+" }, { "MPEG/L3", "MP2" }, { "IPCM", "PCM" }, { "AAC_PLUS", "AAC+" }, { "AAC_LATM", "AAC" }, { "WMA/PRO", "WMA Pro" },
-		{ "HIAO/TRUEHD", "Dolby TrueHD" }, { "HIAO/DTS", "DTS" },
+		{ "HIAO/TRUEHD", "Dolby TrueHD" },
 	};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
 		if (desc == names[i].from)
