@@ -542,8 +542,8 @@ bool shareable(const std::string &path)
 	parsePath(path, url, ua, headers, &playerArgs);
 	if (!playerArgs.empty())
 		return false; /* keys and representations are DASH */
-	std::string ext = extensionOf(url);
-	return ext != "m3u8" && ext != "m3u" && ext != "mpd";
+	/* HLS: a recording that started first hands on what it writes */
+	return extensionOf(url) != "mpd";
 }
 
 void feedCallback(const uint8_t *data, size_t size, void *context)
@@ -656,7 +656,7 @@ void dumpProcess(pid_t pid)
 	DIR *d = opendir(path);
 	if (!d)
 	{
-		eTrace(EXT3_TAG "process %d: no /proc entry", (int)pid);
+		eDebug(EXT3_TAG "process %d: no /proc entry", (int)pid);
 		return;
 	}
 	struct dirent *e;
@@ -671,7 +671,14 @@ void dumpProcess(pid_t pid)
 		size_t p = stat.rfind(')');
 		std::string state = p != std::string::npos && p + 2 < stat.size() ? stat.substr(p + 2, 1) : "?";
 		std::ifstream(base + "/wchan") >> wchan;
-		eTrace(EXT3_TAG "process %d thread %s %s state %s waiting in %s", (int)pid, e->d_name, comm.c_str(), state.c_str(), wchan.c_str());
+		/* number and arguments of the system call: the descriptor and the ioctl it sits in */
+		std::string syscallLine, frame, stack;
+		std::ifstream sc(base + "/syscall");
+		std::getline(sc, syscallLine);
+		std::ifstream st(base + "/stack");
+		while (std::getline(st, frame))
+			stack += "\n    " + frame;
+		eDebug(EXT3_TAG "process %d thread %s %s state %s waiting in %s syscall %s%s", (int)pid, e->d_name, comm.c_str(), state.c_str(), wchan.c_str(), syscallLine.c_str(), stack.c_str());
 	}
 	closedir(d);
 }
@@ -701,6 +708,7 @@ gpointer teardownThread(gpointer data)
 			{
 				killed = true;
 				eDebug(EXT3_TAG "the playback process %d does not end, killing it", (int)pid);
+				dumpProcess(pid);
 				kill(pid, SIGKILL);
 			}
 		}
@@ -717,6 +725,10 @@ gpointer teardownThread(gpointer data)
 		{
 			warned = true;
 			eDebug(EXT3_TAG "a %s does not end, still waiting for it", j->player ? "playback" : "recording");
+			/* what outlived SIGKILL: the thread a driver does not let go */
+			pid_t pid = j->player ? j->state->getPid() : 0;
+			if (pid > 0)
+				dumpProcess(pid);
 		}
 	}
 	gint64 ended = g_get_monotonic_time();
@@ -917,6 +929,9 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 			}
 	}
 
+	m_launch_us = 0;
+	m_restart_timer = eTimer::create(eApp);
+	CONNECT(m_restart_timer->timeout, eServiceExt3::restartLive);
 	m_poll_timer = eTimer::create(eApp);
 	m_sub_timer = eTimer::create(eApp);
 	m_gfx_timer = eTimer::create(eApp);
@@ -1144,7 +1159,23 @@ void eServiceExt3::launch()
 	ta->link = m_link;
 	ta->state = m_state;
 	m_thread = g_thread_new("ffplayer", playerThread, ta);
+	m_launch_us = g_get_monotonic_time();
 	m_poll_timer->start(200, false);
+}
+
+/* A live HLS stream does not end by itself: its address has expired or the server has dropped the session. A new player
+ * asks for the address of the service again, which is redirected to a fresh one. */
+void eServiceExt3::restartLive()
+{
+	if (m_stopped || !m_thread)
+		return;
+	eTrace(EXT3_TAG "the live stream ended, starting it again");
+	m_link->detach();
+	eExt3Teardown(m_thread, m_state, std::shared_ptr<eExt3Module>(), m_link, std::shared_ptr<eSharedStream>(), true);
+	m_thread = NULL;
+	m_link = NULL;
+	m_state.reset(new eExt3ThreadState());
+	launch();
 }
 
 namespace {
@@ -1376,6 +1407,7 @@ RESULT eServiceExt3::stop()
 	if (m_stopped)
 		return 0;
 	m_stopped = true;
+	m_restart_timer->stop();
 	saveCuesheet();
 	/* the next service may be SDR: the OSD must not stay in HDR mode */
 	if (m_osd_gamma_set)
@@ -1439,6 +1471,13 @@ void eServiceExt3::gotMessage(const eExt3Msg &m)
 		eTrace(EXT3_TAG "the player ended (%d)", m.value);
 		m_playing = false;
 		m_poll_timer->stop();
+		/* not for a stream that ended within a minute: it would go round and round */
+		if (!m_stopped && m_length_ms <= 0 && isHttp(m_url) && extensionOf(m_url) == "m3u8" &&
+			g_get_monotonic_time() - m_launch_us > 60 * G_USEC_PER_SEC)
+		{
+			m_restart_timer->start(1000, true);
+			break;
+		}
 		if (!m_eof_sent)
 		{
 			m_eof_sent = true;

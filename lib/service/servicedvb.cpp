@@ -1104,6 +1104,7 @@ eDVBServicePlay::eDVBServicePlay(const eServiceReference &ref, eDVBService *serv
 	m_subtitle_sync_timer(eTimer::create(eApp)),
 	m_nownext_timer(eTimer::create(eApp))
 {
+	m_recorder_track = -1;
 //	m_is_streamx = m_is_stream;	// sets to false if looking at fallback url at this point as m_is_stream(ref.path.find("://") is false.
 	eDebug("[servicedvb][eDVBServicePlay] now running: m_is_streamx set by m_is_stream %d", m_is_streamx);
 	eDebug("[servicedvb][eDVBServicePlay] now running: m_is_pvr set to; %d", m_is_pvr);
@@ -1793,6 +1794,7 @@ RESULT eDVBServicePlay::seekTo(pts_t to)
 	m_cue->seekTo(0, to);
 	m_dvb_subtitle_pages.clear();
 	m_subtitle_pages.clear();
+	m_recorder_pages.clear();
 
 	return 0;
 }
@@ -1823,6 +1825,7 @@ RESULT eDVBServicePlay::seekRelative(int direction, pts_t to)
 	m_cue->seekTo(mode, to);
 	m_dvb_subtitle_pages.clear();
 	m_subtitle_pages.clear();
+	m_recorder_pages.clear();
 	return 0;
 }
 
@@ -3783,6 +3786,28 @@ RESULT eDVBServicePlay::enableSubtitles(iSubtitleUser *user, SubtitleTrack &trac
 			}
 			m_dvb_service->setCacheEntry(eDVBService::cSUBTITLE,((pid&0xFFFF)<<16)|((page&0xFF)<<8)|((sub&0x1F)<<3)|(magazine&0x7));
 		}
+		m_recorder_track = (magazine & 7) << 8 | (page & 0xFF);
+		/* of the pages read already: the one that is on screen now and those still to come, not the many before */
+		pts_t now = 0;
+		if (m_decoder)
+			m_decoder->getPTS(0, now);
+		const eDVBTeletextSubtitlePage *current = 0;
+		for (std::list<eDVBTeletextSubtitlePage>::const_iterator it(m_recorder_pages.begin()); it != m_recorder_pages.end(); ++it)
+		{
+			if (it->m_page != m_recorder_track)
+				continue;
+			if (it->m_pts <= now)
+			{
+				current = &*it;
+				continue;
+			}
+			if (current)
+				queueSubtitlePage(*current);
+			current = 0;
+			queueSubtitlePage(*it);
+		}
+		if (current)
+			queueSubtitlePage(*current);
 	}
 	else if (track.type == 0)
 	{
@@ -3826,6 +3851,7 @@ RESULT eDVBServicePlay::disableSubtitles()
 	{
 		m_teletext_parser->setPageAndMagazine(-1, -1, "und");
 		m_subtitle_pages.clear();
+		m_recorder_track = -1;
 	}
 	if (m_dvb_service){
 		m_dvb_service->setCacheEntry(eDVBService::cSUBTITLE, 0);
@@ -3979,6 +4005,19 @@ void eDVBServicePlay::newSubtitleStream()
 
 void eDVBServicePlay::newSubtitlePage(const eDVBTeletextSubtitlePage &page)
 {
+	if (page.m_exact_pts)
+	{
+		m_recorder_pages.push_back(page);
+		if (m_recorder_pages.size() > 500)
+			m_recorder_pages.pop_front();
+		if (page.m_page != m_recorder_track)
+			return;
+	}
+	queueSubtitlePage(page);
+}
+
+void eDVBServicePlay::queueSubtitlePage(const eDVBTeletextSubtitlePage &page)
+{
 	if (m_subtitle_widget)
 	{
 		int subtitledelay = 0;
@@ -3989,7 +4028,9 @@ void eDVBServicePlay::newSubtitlePage(const eDVBTeletextSubtitlePage &page)
 		if (m_is_pvr || m_timeshift_enabled)
 		{
 			eDebug("[eDVBServicePlay] Subtitle in recording/timeshift");
-			subtitledelay = eConfigManager::getConfigIntValue("config.subtitles.subtitle_noPTSrecordingdelay", 315000);
+			/* the delay makes up for broadcast teletext being early, the pages of an IPTV recording are not */
+			if (!page.m_exact_pts)
+				subtitledelay = eConfigManager::getConfigIntValue("config.subtitles.subtitle_noPTSrecordingdelay", 315000);
 		}
 		else
 		{
@@ -4001,7 +4042,10 @@ void eDVBServicePlay::newSubtitlePage(const eDVBTeletextSubtitlePage &page)
 		eDVBTeletextSubtitlePage tmppage = page;
 		tmppage.m_have_pts = true;
 
-		if (abs(tmppage.m_pts - pts) > 20*90000)
+		/* A page is read when its data goes into the decoder buffer, which of a file with a low bitrate
+		   holds much more than 20 s: the pages of an IPTV recording are right that far ahead. */
+		pts_t limit = page.m_exact_pts ? 120*90000 : 20*90000;
+		if (llabs(tmppage.m_pts - pts) > limit)
 			tmppage.m_pts = pts; // fix abnormal pts diffs
 
 		tmppage.m_pts += subtitledelay;

@@ -26,6 +26,8 @@ struct eDVBTeletextSubtitlePage
 {
 	pts_t m_pts;
 	int m_have_pts;
+	int m_exact_pts; /* made by the recorder from timed text: m_pts is the time to show it */
+	int m_page; /* of a recorder page: magazine << 8 | page number */
 	int m_timeout; /* in pts */
 	std::vector<eDVBTeletextSubtitlePageElement> m_elements;
 
@@ -55,6 +57,8 @@ private:
 	ePtr<eConnection> m_read_connection;
 
 	eDVBTeletextSubtitlePage m_subtitle_page;
+	int m_exact_pts; /* of the PES packet being read */
+	int m_open_page; /* magazine << 8 | page number of the page being assembled */
 
 	int m_C, m_Y, m_pid, m_page_M, m_page_X, m_page_open, m_double_height, m_box_open, m_L;
 	int m_X28_0_valid, m_X28_t1, m_X28_t2;

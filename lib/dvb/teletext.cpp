@@ -264,6 +264,8 @@ void eDVBTeletextParser::processPESPacket(uint8_t *pkt, int len)
 
 	p += 0x24; len -= 0x24; /* skip header */
 
+	/* data_identifier: broadcasts send 0x10, the recorder marks its own pages (rec_teletext.h) */
+	m_exact_pts = *p == 0x1F;
 	p++; len--;
 
 	while (len > 2)
@@ -304,7 +306,7 @@ void eDVBTeletextParser::processPESPacket(uint8_t *pkt, int len)
 				serial_mode = C & (1<<11);
 
 			/* page on the same magazine? end current page. */
-			if ((serial_mode || M == m_page_M) && m_page_open)
+			if ((serial_mode || M == m_page_M || m_exact_pts) && m_page_open)
 			{
 				handlePageEnd(!have_pts, pts);
 				m_page_open = 0;
@@ -324,9 +326,11 @@ void eDVBTeletextParser::processPESPacket(uint8_t *pkt, int len)
 				}
 			}
 
-			/* correct page on correct magazine? open page. */
-			if (M == m_page_M && X == m_page_X)
+			/* correct page on correct magazine? open page. Of a recording of the box every page is read, also
+			   with subtitles off: they are read ahead and shown when a track is switched on */
+			if ((M == m_page_M && X == m_page_X) || (m_exact_pts && X != 0xFF))
 			{
+				m_open_page = (M & 7) << 8 | (X & 0xFF);
 				m_C = C;
 				m_Y = Y;
 				handlePageStart();
@@ -337,7 +341,7 @@ void eDVBTeletextParser::processPESPacket(uint8_t *pkt, int len)
 		} else if (Y < 26) // directly displayable packet
 		{
 			/* data for the selected page ? */
-			if (M == m_page_M && m_page_open)
+			if ((M == m_page_M || m_exact_pts) && m_page_open)
 			{
 				m_Y = Y;
 				m_box_open = 0;
@@ -614,6 +618,8 @@ void eDVBTeletextParser::handleLine(unsigned char *data, int len)
 void eDVBTeletextParser::handlePageEnd(int have_pts, const pts_t &pts)
 {
 	m_subtitle_page.m_have_pts = have_pts;
+	m_subtitle_page.m_exact_pts = m_exact_pts;
+	m_subtitle_page.m_page = m_open_page;
 	m_subtitle_page.m_pts = pts;
 	m_subtitle_page.m_timeout = 90000 * 20; /* 20s */
 	if (m_page_X != 0)
