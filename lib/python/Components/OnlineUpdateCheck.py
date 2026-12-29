@@ -294,24 +294,16 @@ def kernelMismatch():
 		print("[OnlineUpdateCheck][kernelMismatch] unable to retrieve kernel version from STB")
 		return False
 
-	uri = "%s/%s/Packages.gz" % (SystemInfo["feedsurl"], SystemInfo["model"])
-	try:
-		req = Request(uri)
-		d = urlopen(req)
-		gz_data = d.read()
-	except:
-		print("[OnlineUpdateCheck][kernelMismatch] error fetching %s" % uri)
-		return False
-
-	try:
-		packages = zlib.decompress(gz_data, 16 + zlib.MAX_WBITS)
-	except:
-		print("[OnlineUpdateCheck][kernelMismatch] failed to decompress gz_data")
-		return False
+	packages = ""
+	for folder in {SystemInfo["model"], SystemInfo["machinebuild"]}:
+		uri = "%s/%s/Packages.gz" % (SystemInfo["feedsurl"], folder)
+		try:
+			packages += zlib.decompress(urlopen(Request(uri)).read(), 16 + zlib.MAX_WBITS).decode()
+		except Exception as err:
+			print("[OnlineUpdateCheck][kernelMismatch] error reading %s: %s" % (uri, err))
 
 	pattern = "kernel-([0-9]+[.][0-9]+[.][0-9]+)"
 	# print("[OnlineUpdateCheck][kernelMismatch] packages=%s" % (packages))
-	packages = packages.decode()
 	matches = re.findall(pattern, packages)
 	if matches:
 		match = sorted(matches, key=lambda s: list(map(int, s.split("."))))[-1]
