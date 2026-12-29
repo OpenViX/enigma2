@@ -193,6 +193,8 @@ EXTRA_DIST += \
 	service/ext3/include/pes.h \
 	service/ext3/include/playback.h \
 	service/ext3/include/pts_clock.h \
+	service/ext3/include/rec_teletext.h \
+	service/ext3/include/rec_timeline.h \
 	service/ext3/include/stm_ioctls.h \
 	service/ext3/include/strbuffer.h \
 	service/ext3/include/version.h \

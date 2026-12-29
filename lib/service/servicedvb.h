@@ -345,6 +345,10 @@ protected:
 	void newSubtitleStream();
 	ePtr<eConnection> m_new_subtitle_stream_connection;
 	void newSubtitlePage(const eDVBTeletextSubtitlePage &p);
+	void queueSubtitlePage(const eDVBTeletextSubtitlePage &p);
+	/* of an IPTV recording: the pages read lately, of all tracks, and the track switched on (-1: none) */
+	std::list<eDVBTeletextSubtitlePage> m_recorder_pages;
+	int m_recorder_track;
 	ePtr<eConnection> m_new_subtitle_page_connection;
 	std::list<eDVBTeletextSubtitlePage> m_subtitle_pages;
 

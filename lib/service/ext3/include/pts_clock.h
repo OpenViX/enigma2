@@ -11,6 +11,9 @@
 /* A jump in a stream whose packets came up to this long before continues
  * from its own timestamps: the track kept running (see pts_clock_update()). */
 #define PTS_CLOCK_STALL_US 2000000
+/* Audio and video of a part do not end at the same time: this far from where
+ * a track expects to go on, the offset of the other track still fits it. */
+#define PTS_CLOCK_JOIN (INT64_C(2) * 90000)
 /* A track whose first timestamp is further than this from the other track
  * does not count from the same origin. Sixty seconds is where the demuxer
  * draws that line: libavformat takes a timestamp more than 60 s before the
@@ -137,7 +140,16 @@ static inline int64_t pts_clock_update(PtsClock *clock, int kind,
          * stream or one that stopped is anchored to the other track. */
         int running = !new_entry && now >= self->time_us &&
                       now - self->time_us < PTS_CLOCK_STALL_US;
-        if (!running)
+        /* The other track has made this jump already (an ad in one stream):
+         * one offset for both keeps them as the source has them. Each from
+         * its own end, the difference of the ends added up with every part. */
+        if (other->ready && now - other->time_us < PTS_CLOCK_STALL_US &&
+            pts_clock_abs(raw + other->offset - target) <= PTS_CLOCK_JOIN)
+        {
+            target = raw + other->offset;
+            self->trusted = 1;
+        }
+        else if (!running)
         {
             /* Never cross-anchor either track's very first timestamp. */
             self->trusted = fresh && clock->delta_ready;

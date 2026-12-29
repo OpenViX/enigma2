@@ -187,11 +187,34 @@ def isPlaylist(sref):  # skip converting these to type 1 as they are not DVB com
 
 
 def sharedPlayback(rec_ref):  # 4097 / 5002 playback of the url being recorded, which uses the recording's connection (config.recording.iptv_single_connection)
+	# Returns (playing ref or None, resolved). Resolved: a plugin has played a provider address (pluto://...) as the url it got for it.
 	if config.recording.iptv_single_connection.value and rec_ref and rec_ref.type in (4097, 5002):
-		cur_ref = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
-		if cur_ref and cur_ref.type == rec_ref.type and cur_ref.getPath() == rec_ref.getPath():
-			return cur_ref
-	return None
+		nav = NavigationInstance.instance
+		cur_ref = nav.getCurrentlyPlayingServiceReference()
+		original = getattr(nav, "originalPlayingServiceReference", None)
+		print("[RecordTimer] shared playback: recording %s, playing %s, original %s" % (rec_ref.toString(), cur_ref and cur_ref.toString(), original and original.toString()))
+		if cur_ref and cur_ref.type == rec_ref.type:
+			if cur_ref.getPath() == rec_ref.getPath():
+				return cur_ref, False
+			if original and original.getPath() == rec_ref.getPath():
+				return cur_ref, True
+	return None, False
+
+
+def stopShared(resolved):
+	nav = NavigationInstance.instance
+	if resolved:  # only the player: Navigation keeps what it knows about the channel
+		nav.pnav.stopService()
+	else:
+		nav.stopService()
+
+
+def playShared(ref, resolved):
+	nav = NavigationInstance.instance
+	if resolved:
+		nav.pnav.playService(ref)
+	else:
+		nav.playService(ref)
 
 
 class RecordTimerEntry(TimerEntry):
@@ -696,12 +719,12 @@ class RecordTimerEntry(TimerEntry):
 						self._bouquet_search()
 				return True
 			else:
-				playing = sharedPlayback(self.service_ref and self.service_ref.ref)
+				playing, resolved = sharedPlayback(self.service_ref and self.service_ref.ref)
 				if playing:  # leave the connection to the recording, then play through it
-					NavigationInstance.instance.stopService()
+					stopShared(resolved)
 				record_res = self.record_service.start()
 				if playing:
-					NavigationInstance.instance.playService(playing)
+					playShared(playing, resolved)
 				self.setRecordingPreferredTuner(setdefault=True)
 				if record_res:
 					self.log(13, "start recording error: %d" % record_res)
@@ -723,12 +746,12 @@ class RecordTimerEntry(TimerEntry):
 			RecordingsState(-1)
 			if not self.justplay:
 				if self.record_service:
-					playing = sharedPlayback(self.service_ref and self.service_ref.ref)
+					playing, resolved = sharedPlayback(self.service_ref and self.service_ref.ref)
 					NavigationInstance.instance.stopRecordService(self.record_service)
 					self.record_service = None
 					if playing:  # it played through the recording's connection: give it its own
-						NavigationInstance.instance.stopService()
-						NavigationInstance.instance.playService(playing)
+						stopShared(resolved)
+						playShared(playing, resolved)
 
 			# From here on we are checking whether to put the box into Standby or
 			# Deep Standby.
