@@ -173,6 +173,63 @@ static int LinuxDvbVideoPtsDue(void)
         return 0;
     videoPtsAskedMs = now;
     return 1;
+} 
+
+/* One video clock for all who ask (the position for enigma2, the stall check, the audio position, the lead
+ * limit): a VIDEO_GET_PTS takes about 10 ms of kernel time on the gbquad4kpro, and 20 of them a second were a
+ * sixth of a CPU core. The decoder is asked every VIDEO_CLOCK_MS; in between, a clock that was seen to run at
+ * normal speed is counted on, any other one is held. */
+#define VIDEO_CLOCK_MS 500
+static pthread_mutex_t videoClockMutex = PTHREAD_MUTEX_INITIALIZER;
+/* raised by LinuxDvbVideoClockReset(): the sample kept is of another playback state */
+static volatile uint32_t videoClockState = 1;
+
+/* after play, pause, clear, ...: not under the mutex, which is held over a query of the driver */
+static void LinuxDvbVideoClockReset(void)
+{
+    __sync_add_and_fetch(&videoClockState, 1);
+}
+
+/* as ioctl(VIDEO_GET_PTS): 0 and *pts, or -1 with errno */
+static int LinuxDvbVideoClock(unsigned long long *pts)
+{
+    static unsigned long long clockPts;
+    static int64_t clockAtMs;
+    static uint32_t clockState;
+    static int running;
+    struct timespec ts;
+    int64_t now;
+    uint32_t state;
+
+    pthread_mutex_lock(&videoClockMutex);
+    state = __sync_add_and_fetch(&videoClockState, 0);
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    now = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    if (state != clockState || now - clockAtMs >= VIDEO_CLOCK_MS)
+    {
+        unsigned long long value = 0;
+        int64_t ms = now - clockAtMs;
+        int64_t step;
+
+        if (ioctl(videofd, VIDEO_GET_PTS, (void*)&value))
+        {
+            int error = errno;
+            clockState = 0;
+            pthread_mutex_unlock(&videoClockMutex);
+            errno = error;
+            return -1;
+        }
+        step = (int64_t)(value - clockPts);
+        /* normal speed within 10 % */
+        running = state == clockState && ms < 4 * VIDEO_CLOCK_MS && clockPts && step >= ms * 81 && step <= ms * 99;
+        clockPts = value;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        now = clockAtMs = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+        clockState = state;
+    }
+    *pts = running ? clockPts + (unsigned long long)(now - clockAtMs) * 90 : clockPts;
+    pthread_mutex_unlock(&videoClockMutex);
+    return 0;
 }
 /* The same for the audio decoder: data went to it since the last play, stop, flush or clear. A status query of a
  * decoder that was started and has no data yet (the first seconds of a file that begins with audio only, the
@@ -1991,7 +2048,7 @@ int LinuxDvbPts(Context_t  *context __attribute__((unused)), unsigned long long 
         LinuxDvbVideoInfoPoll(context, 0);
     }
     // GET_PTS is immutable call, so it can be done in parallel to other requests
-    else if (videofd > -1 && !ioctl(videofd, VIDEO_GET_PTS, (void*)&current))
+    else if (videofd > -1 && !LinuxDvbVideoClock(&current))
     {
         ret = cERR_LINUXDVB_NO_ERROR;
         if (current != 0)
@@ -3142,7 +3199,7 @@ void LinuxDvbDiag(LinuxDvbDiag_t *diag)
     {
         cachedVideoPts = cachedAudioPts = -1;
         /* the raw decoder clocks, without the bounds of LinuxDvbPts() */
-        if (videofd >= 0 && videoPtsWritten && LinuxDvbVideoPtsDue() && !ioctl(videofd, VIDEO_GET_PTS, (void*)&pts))
+        if (videofd >= 0 && videoPtsWritten && LinuxDvbVideoPtsDue() && !LinuxDvbVideoClock(&pts))
         {
             cachedVideoPts = (int64_t)pts;
             if (pts != 0)
@@ -3496,7 +3553,9 @@ static int Command(void  *_context, OutputCmd_t command, void * argument) {
         break;
     }
     case OUTPUT_SLOWMOTION: {
-        return LinuxDvbSlowMotion(context, (char*)argument);
+        ret = LinuxDvbSlowMotion(context, (char*)argument);
+        LinuxDvbVideoClockReset();
+        return ret;
     }
     case OUTPUT_AUDIOMUTE: {
         return LinuxDvbAudioMute(context, (char*)argument);
@@ -3587,6 +3646,22 @@ static int Command(void  *_context, OutputCmd_t command, void * argument) {
     }
 
     linuxdvb_printf(50, "exiting with value %d\n", ret);
+
+    switch(command) {
+    case OUTPUT_OPEN:
+    case OUTPUT_CLOSE:
+    case OUTPUT_PLAY:
+    case OUTPUT_STOP:
+    case OUTPUT_FLUSH:
+    case OUTPUT_PAUSE:
+    case OUTPUT_CONTINUE:
+    case OUTPUT_CLEAR:
+    case OUTPUT_SWITCH:
+        LinuxDvbVideoClockReset();
+        break;
+    default:
+        break;
+    }
 
     return ret;
 }
