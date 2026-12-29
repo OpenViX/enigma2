@@ -750,6 +750,23 @@ static void ffmpeg_log_callback(void *avcl, int level, const char *fmt, va_list 
     char line[1024];
     int line_start;
     int show = AV_DEBUG_LEVEL > 0 && level <= av_log_get_level();
+    static int dashTrace = -1;
+
+    /* /tmp/ffplayer_dash_trace: which segments the DASH demuxer asks for and when it goes on to the next Period */
+    if (dashTrace < 0)
+        dashTrace = access("/tmp/ffplayer_dash_trace", F_OK) == 0;
+    if (dashTrace && level <= AV_LOG_VERBOSE &&
+        (strstr(fmt, "fragment:") || strstr(fmt, "next period") || strstr(fmt, "DASH request")))
+    {
+        char text[512];
+        va_list copy;
+
+        va_copy(copy, vl);
+        vsnprintf(text, sizeof(text), fmt, copy);
+        va_end(copy);
+        text[strcspn(text, "?\n")] = '\0'; /* no query: it can hold a token */
+        ffmpeg_err("dash trace: %p %s\n", avcl, text);
+    }
 
     if (!show && level > AV_LOG_INFO)
         return;
@@ -3362,6 +3379,24 @@ static int64_t doCalcPts(int64_t start_time, const AVRational time_base, int64_t
     return pts;
 }
 
+/* A hole or a step back in what goes to a decoder (an advert join): one line, with where the other stream is, to
+ * tell a source with missing data from a player that lost some. kind: 0 video (by DTS), 1 audio */
+#define TS_GAP_90K (90000 * 3 / 10)
+static void log_timestamp_gap(int kind, int64_t ts)
+{
+    static int64_t last[2] = { INVALID_PTS_VALUE, INVALID_PTS_VALUE };
+    int64_t step;
+
+    if (ts == INVALID_PTS_VALUE || ts < 0)
+        return;
+    step = last[kind] == INVALID_PTS_VALUE ? 0 : pts_clock_difference(ts, last[kind]);
+    if (step > TS_GAP_90K || step < -TS_GAP_90K)
+        ffmpeg_err("timestamp gap: %s %"PRId64" -> %"PRId64" ms (%+"PRId64" ms), %s at %"PRId64" ms\n",
+                   kind ? "audio" : "video", last[kind] / 90, ts / 90, step / 90,
+                   kind ? "video" : "audio", last[!kind] == INVALID_PTS_VALUE ? -1 : last[!kind] / 90);
+    last[kind] = ts;
+}
+
 static int64_t calcPts(uint32_t avContextIdx, AVStream *stream, int64_t pts)
 {
     (void)avContextIdx;
@@ -3500,16 +3535,74 @@ static int32_t aac_get_frame_samples(const AVPacket *packet, AVStream *stream, i
     return 0;
 }
 
+/* Dolby Digital (Plus) is passed through as it is, and an advert is encoded on its own: at a join the timestamps
+ * leave a gap or an overlap of some ms. A decoder to PCM hides that, a passthrough output can mute over it. So its
+ * frames get continuous timestamps too, moved back to the ones of the stream by DD_SLEW_90K a frame; only further
+ * off than DD_RESYNC_90K they are taken over at once. /tmp/ffplayer_no_dd_smooth turns it off, to compare. */
+#define DD_RESYNC_90K (90 * 150)
+#define DD_SLEW_90K   45
+
+/* the samples of the (first independent) syncframe, 0: no Dolby Digital header. A line when the format changes. */
+static int32_t dd_frame_samples(const AVPacket *packet, int32_t *sampleRate)
+{
+    static const int32_t rates[3] = { 48000, 44100, 32000 };
+    static uint32_t lastFormat;
+    const uint8_t *d = packet->data;
+    uint32_t bsid, fscod, blocks = 6, acmod, lfe, format;
+
+    if (!d || packet->size < 7 || d[0] != 0x0B || d[1] != 0x77)
+        return 0;
+    bsid = d[5] >> 3;
+    fscod = d[4] >> 6;
+    if (fscod > 2)
+        return 0;
+    if (bsid > 10) /* E-AC-3 */
+    {
+        static const uint32_t numblks[4] = { 1, 2, 3, 6 };
+        blocks = numblks[(d[4] >> 4) & 3];
+        acmod = (d[4] >> 1) & 7;
+        lfe = d[4] & 1;
+    }
+    else
+    {
+        acmod = d[6] >> 5;
+        lfe = 0; /* its place depends on acmod, not needed here */
+    }
+    *sampleRate = rates[fscod];
+    format = 1u << 31 | bsid << 16 | fscod << 14 | blocks << 8 | acmod << 1 | lfe;
+    if (format != lastFormat)
+    {
+        lastFormat = format;
+        ffmpeg_err("Dolby Digital format: bsid %u, %d Hz, %u blocks, acmod %u, lfe %u, packet %d bytes\n",
+                   bsid, *sampleRate, blocks, acmod, lfe, packet->size);
+    }
+    return (int32_t)blocks * 256;
+}
+
 static int64_t aac_pts_dejitter(AacPtsDejitter_t *s, const AVPacket *packet, AVStream *stream, int32_t trackId, uint32_t avIdx, int64_t pts)
 {
     int32_t sampleRate = 0;
     int32_t frameSamples = 0;
+    int dd = get_codecpar(stream)->codec_id == AV_CODEC_ID_AC3 || get_codecpar(stream)->codec_id == AV_CODEC_ID_EAC3;
+    static int ddOff; /* a join is logged once */
 
-    if (pts == INVALID_PTS_VALUE || 0 == aac_pts_dejitter_ms ||
-        (frameSamples = aac_get_frame_samples(packet, stream, &sampleRate)) <= 0)
+    if (pts == INVALID_PTS_VALUE || (dd ? 0 == access("/tmp/ffplayer_no_dd_smooth", F_OK) : 0 == aac_pts_dejitter_ms) ||
+        (frameSamples = dd ? dd_frame_samples(packet, &sampleRate)
+                           : aac_get_frame_samples(packet, stream, &sampleRate)) <= 0)
     {
         aac_pts_dejitter_reset(s);
         return pts;
+    }
+
+    /* a packet of several syncframes: the header of the first one does not give its length, left as it is */
+    if (dd && packet->duration > 0)
+    {
+        int64_t samples = av_rescale_q(packet->duration, stream->time_base, (AVRational){1, sampleRate});
+        if (FFABS(samples - frameSamples) * 10 > frameSamples)
+        {
+            aac_pts_dejitter_reset(s);
+            return pts;
+        }
     }
 
     if (s->anchorPts != INVALID_PTS_VALUE && s->sampleRate == sampleRate &&
@@ -3519,8 +3612,22 @@ static int64_t aac_pts_dejitter(AacPtsDejitter_t *s, const AVPacket *packet, AVS
         /* difference with 33-bit PTS wrap-around handling */
         int64_t diff = ((pts - expected + 0x100000000LL) & 0x1FFFFFFFFLL) - 0x100000000LL;
 
-        if (FFABS(diff) <= (int64_t)aac_pts_dejitter_ms * 90)
+        if (dd && FFABS(diff) > 90 * 5 && !ddOff)
         {
+            ffmpeg_err("Dolby Digital join: the timestamps are %"PRId64" ms off\n", diff / 90);
+            ddOff = 1;
+        }
+        else if (dd && FFABS(diff) <= 90)
+            ddOff = 0;
+
+        if (FFABS(diff) <= (dd ? DD_RESYNC_90K : (int64_t)aac_pts_dejitter_ms * 90))
+        {
+            if (dd && diff)
+            {
+                int64_t slew = diff > DD_SLEW_90K ? DD_SLEW_90K : diff < -DD_SLEW_90K ? -DD_SLEW_90K : diff;
+                s->anchorPts = (s->anchorPts + slew) & 0x1FFFFFFFFLL;
+                expected = (expected + slew) & 0x1FFFFFFFFLL;
+            }
             ffmpeg_printf(200, "AAC PTS %"PRId64" -> %"PRId64" (diff %"PRId64")\n", pts, expected, diff);
             s->samples += frameSamples;
             return expected;
@@ -5628,6 +5735,7 @@ static void FFMPEGThread(Context_t *context)
                     int first_packet = currentVideoPts == -1;
                     currentVideoPts = videoTrack->pts = pts = calcPts(cAVIdx, stream, packet.pts);
                     videoTrack->dts = dts = calcDts(cAVIdx, stream, packet.dts);
+                    log_timestamp_gap(0, dts != INVALID_PTS_VALUE ? dts : pts);
                     if (first_packet && stream)
                         ffmpeg_printf(10, "first video: raw_pts=%"PRId64" tb=%d/%d pts90=%"PRId64" dts90=%"PRId64"\n",
                                       packet.pts, stream->time_base.num,
@@ -5853,6 +5961,8 @@ static void FFMPEGThread(Context_t *context)
                 currentAudioPts = audioTrack->pts = pts = replayed ? replayPts : calcPts(cAVIdx, stream, packet.pts);
                 mapped_pts = pts;
                 dts = calcDts(cAVIdx, stream, packet.dts);
+                if (!replayed)
+                    log_timestamp_gap(1, pts);
                 if (first_packet && stream)
                     ffmpeg_printf(10, "first audio: raw_pts=%"PRId64" tb=%d/%d pts90=%"PRId64" dts90=%"PRId64"\n",
                                   packet.pts, stream->time_base.num,
@@ -5923,7 +6033,9 @@ static void FFMPEGThread(Context_t *context)
                 if (audioTrack->inject_raw_pcm != 1 && audioTrack->inject_as_pcm != 1 &&
                     (get_codecpar(audioTrack->stream)->codec_id == AV_CODEC_ID_AAC ||
                      get_codecpar(audioTrack->stream)->codec_id == AV_CODEC_ID_AAC_LATM ||
-                     get_codecpar(audioTrack->stream)->codec_id == AV_CODEC_ID_DTS))
+                     get_codecpar(audioTrack->stream)->codec_id == AV_CODEC_ID_DTS ||
+                     get_codecpar(audioTrack->stream)->codec_id == AV_CODEC_ID_AC3 ||
+                     get_codecpar(audioTrack->stream)->codec_id == AV_CODEC_ID_EAC3))
                 {
                     pts = aac_pts_dejitter(&aacPtsDejitter, &packet, audioTrack->stream, audioTrack->Id, cAVIdx, pts);
                 }
