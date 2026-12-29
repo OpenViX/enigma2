@@ -31,7 +31,7 @@ class EpgCacheLoadCheckPoller:
 		print('[EPGC Loads] Poller enabled.')
 		if self.epgcacheloadcheck not in self.timer.callback:
 			self.timer.callback.append(self.epgcacheloadcheck)
-		self.timer.startLongTimer(0)
+		self.JobSched()
 
 	def stop(self):
 		print('[EPGC Load] Poller disabled.')
@@ -71,7 +71,7 @@ class EpgCacheSaveCheckPoller:
 		print('[EPGC Save] Poller enabled.')
 		if self.epgcachesavecheck not in self.timer.callback:
 			self.timer.callback.append(self.epgcachesavecheck)
-		self.timer.startLongTimer(0)
+		self.JobSched()
 
 	def stop(self):
 		print('[EPGC Save] Poller disabled.')
