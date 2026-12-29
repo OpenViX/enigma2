@@ -212,6 +212,7 @@ class Harddisk:
 		self.dev_path = join("/dev", self.device)
 		self.disk_path = self.dev_path
 		self.sdmmc = "MMC" in self.busType
+		self.console = Console(binary=True)
 
 		if (self.internal or not removable) and not self.sdmmc:
 			msg = " (Start Idle)"
@@ -489,16 +490,18 @@ class Harddisk:
 
 	def startIdle(self):
 		# Disable HDD standby timer.
-		if self.internal:
-			runCommand(f"hdparm -S0 {self.disk_path}")
-		else:
-			exitCode = runCommand(f"sdparm --set=SCT=0 {self.disk_path}")
-			if exitCode:
-				runCommand(f"hdparm -S0 {self.disk_path}")
+		command = f"hdparm -S0 {self.disk_path}"
+		if not self.internal:
+			command = f"sdparm --set=SCT=0 {self.disk_path} || {command}"
+		self.console.ePopen(command, self.startIdleCallback)
 		self.timer = eTimer()
 		self.timer.callback.append(self.runIdle)
 		self.idle_running = True
 		self.setIdleTime(self.max_idle_time)  # Kick the idle polling loop.
+
+	def startIdleCallback(self, data, retVal, extraArgs):
+		if retVal:
+			print(f"[Harddisk][startIdle] Error {retVal}: could not disable the standby timer of '{self.disk_path}'!")
 
 	def runIdle(self):
 		if not self.max_idle_time:
