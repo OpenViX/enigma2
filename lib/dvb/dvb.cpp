@@ -12,6 +12,7 @@
 #include <lib/dvb/fbc.h>
 #include <lib/dvb/fcc.h>
 #include <lib/dvb/specs.h>
+#include <lib/dvb/t2mi.h>
 #include "filepush.h"
 
 #include <errno.h>
@@ -1717,6 +1718,8 @@ eDVBChannel::eDVBChannel(eDVBResourceManager *mgr, eDVBAllocatedFrontend *fronte
 	m_pvr_thread = 0;
 	m_pvr_fd_dst = -1;
 	m_stream_users = 0;
+	m_t2mi_pipe = 0;
+	m_t2mi_mode = false;
 
 	m_skipmode_n = m_skipmode_m = m_skipmode_frames = 0;
 
@@ -1732,6 +1735,7 @@ eDVBChannel::~eDVBChannel()
 	if (!m_stream_url.empty())
 		m_mgr->m_stream_channels.remove(this);
 
+	stopT2MI();
 	stop();
 }
 
@@ -1746,10 +1750,12 @@ void eDVBChannel::frontendStateChanged(iDVBFrontend*fe)
 	if (fe->getState(state))
 		return;
 
+	bool t2mi_ok = updateT2MI(state == iDVBFrontend::stateLock);
+
 	if (state == iDVBFrontend::stateLock)
 	{
 		eDebug("[eDVBChannel] OURSTATE: ok");
-		ourstate = state_ok;
+		ourstate = t2mi_ok ? state_ok : state_failed;
 	} else if (state == iDVBFrontend::stateTuning)
 	{
 		eDebug("[eDVBChannel] OURSTATE: tuning");
@@ -1788,6 +1794,64 @@ void eDVBChannel::frontendStateChanged(iDVBFrontend*fe)
 		m_state = ourstate;
 		m_stateChanged(this);
 	}
+}
+
+void eDVBChannel::stopT2MI()
+{
+	delete m_t2mi_pipe;
+	m_t2mi_pipe = 0;
+}
+
+/* false if the tuned transponder needs software T2-MI and it could not be set up */
+bool eDVBChannel::updateT2MI(bool locked)
+{
+	int pid = -1, plp = -1;
+	ePtr<iDVBTransponderData> data;
+	m_frontend->get().getTransponderData(data, true);
+	if (data)
+	{
+		plp = data->getT2MIPlpId();
+		pid = data->getT2MIPid();
+	}
+
+	m_t2mi_mode = plp >= 0 && pid >= 0 && !eDVBFrontendHasNativeT2MI(m_frontend->get().getSlotID());
+
+	if (m_t2mi_pipe && (!locked || !m_t2mi_mode || !m_t2mi_pipe->matches(pid, plp)))
+		stopT2MI();
+
+	if (!locked || !m_t2mi_mode || m_t2mi_pipe)
+		return true;
+
+	eDVBRegisteredFrontend *registered = (eDVBRegisteredFrontend*)*m_frontend;
+
+		/* the demux connected to the tuner */
+	ePtr<eDVBAllocatedDemux> source = m_demux ? m_demux : m_decoder_demux;
+	if (!source)
+	{
+		int cap = 0;
+		if (m_mgr->allocateDemux(registered, m_demux, cap))
+			return false;
+		source = m_demux;
+	}
+
+		/* kept for the lifetime of the channel, users hold on to it over a retune */
+	if (!m_t2mi_demux)
+	{
+		int cap = capDecode;
+		if (m_mgr->allocateDemux(0, m_t2mi_demux, cap))
+		{
+			eDebug("[eDVBChannel] no free demux for the T2-MI inner stream");
+			return false;
+		}
+	}
+
+	m_t2mi_pipe = new eDVBT2MIPipe(pid, plp);
+	if (m_t2mi_pipe->start(source->get(), m_t2mi_demux->get()))
+	{
+		stopT2MI();
+		return false;
+	}
+	return true;
 }
 
 void eDVBChannel::pvrEvent(int event)
@@ -2285,6 +2349,12 @@ RESULT eDVBChannel::getDemux(ePtr<iDVBDemux> &demux, int cap)
 	ePtr<eDVBAllocatedDemux> &our_demux = (cap & capDecode) ? m_decoder_demux : m_demux;
 
 	eDebug("[eDVBChannel] getDemux cap=%02X", cap);
+
+	if (m_t2mi_mode && m_t2mi_demux)
+	{
+		demux = *m_t2mi_demux;
+		return 0;
+	}
 
 	if (!m_frontend)
 	{

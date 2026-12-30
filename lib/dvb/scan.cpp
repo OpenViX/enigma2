@@ -294,6 +294,10 @@ RESULT eDVBScan::startFilter()
 {
 	bool startSDT=true;
 	int system;
+
+		/* after a tune the channel may hand out another demux (software T2-MI) */
+	if (m_channel->getDemux(m_demux))
+		SCAN_eDebug("[eDVBScan] failed to allocate demux!");
 	ASSERT(m_demux);
 
 			/* only start required filters filter */

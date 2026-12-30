@@ -36,6 +36,8 @@ dvb_libenigma_dvb_a_SOURCES = \
 	dvb/sec.cpp \
 	dvb/servicetsfilter.cpp \
 	dvb/streamserver.cpp \
+	dvb/t2mi.cpp \
+	dvb/t2miunpack.cpp \
 	dvb/subtitle.cpp \
 	dvb/teletext.cpp \
 	dvb/tstools.cpp \
@@ -84,6 +86,8 @@ dvbinclude_HEADERS = \
 	dvb/servicetsfilter.h \
 	dvb/specs.h \
 	dvb/streamserver.h \
+	dvb/t2mi.h \
+	dvb/t2miunpack.h \
 	dvb/subtitle.h \
 	dvb/teletext.h \
 	dvb/tstools.h \
