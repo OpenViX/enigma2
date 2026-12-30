@@ -909,6 +909,18 @@ int LinuxDvbVideoPts(unsigned long long *pts)
     return (fd != -1 && ioctl(fd, VIDEO_GET_PTS, pts) == 0) ? 0 : -1;
 }
 
+/* AUDIO_GET_PTS. A file without video that plays TrueHD through bcm_ao.c: the
+ * position of that output, the DVB decoder gets no data */
+static int LinuxDvbAudioClock(unsigned long long *pts)
+{
+    if (videofd == -1 && BcmAoRunning())
+    {
+        *pts = (unsigned long long)BcmAoPts();
+        return 0;
+    }
+    return ioctl(audiofd, AUDIO_GET_PTS, (void*)pts);
+}
+
 static int LinuxDvbMapBypassMode(int bypass, bool primary)
 {
     if (STB_DREAMBOX == GetSTBType()) {
@@ -2190,10 +2202,11 @@ int LinuxDvbPts(Context_t  *context __attribute__((unused)), unsigned long long 
     }
     else if (ret != cERR_LINUXDVB_NO_ERROR)
     {
-        if (audiofd > -1 && audioDataWritten && !ioctl(audiofd, AUDIO_GET_PTS, (void*)&current))
+        if (audiofd > -1 && audioDataWritten && !LinuxDvbAudioClock(&current))
         {
             ret = cERR_LINUXDVB_NO_ERROR;
-            if (videofd < 0)
+            /* the TrueHD output gives the PTS of the data itself */
+            if (videofd < 0 && !BcmAoRunning())
                 current = AudioJoinClock(AudioOnlyClock(&audioPosBound, current));
             current = PosBoundApply(&audioPosBound, current);
         }
@@ -3338,7 +3351,7 @@ void LinuxDvbDiag(LinuxDvbDiag_t *diag)
             if (pts != 0)
                 videoPtsSeen = 1;
         }
-        if (audiofd >= 0 && audioDataWritten && !ioctl(audiofd, AUDIO_GET_PTS, (void*)&pts))
+        if (audiofd >= 0 && audioDataWritten && !LinuxDvbAudioClock(&pts))
             cachedAudioPts = (int64_t)pts;
         cachedAtMs = nowMs;
         cachedValid = 1;
@@ -3346,7 +3359,7 @@ void LinuxDvbDiag(LinuxDvbDiag_t *diag)
     diag->videoPts = videoPtsWritten ? cachedVideoPts : -1;
     diag->audioPts = audioDataWritten ? cachedAudioPts : -1;
     /* audio only after a seek: compared with source PTS (lead_limit.c) */
-    if (videofd < 0 && diag->audioPts >= 0 && (audioJoined || audioClockBase > 0))
+    if (videofd < 0 && !BcmAoRunning() && diag->audioPts >= 0 && (audioJoined || audioClockBase > 0))
         diag->audioPts = (int64_t)AudioJoinClock((unsigned long long)diag->audioPts +
                                                  (audioClockBase > 0 ? audioClockBase : 0));
     diag->writeDev = __atomic_load_n(&diagWriteDev, __ATOMIC_ACQUIRE);

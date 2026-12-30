@@ -23,6 +23,10 @@ int BcmAoRunning(void);
 /* silence while the playback is paused */
 void BcmAoPause(int pause);
 
+/* the time stamp (90 kHz) that is heard now, 0: none yet. For files without
+ * video, where the DVB audio decoder has no position for it */
+int64_t BcmAoPts(void);
+
 /* in linuxdvb_mipsel.c: the clock of the video decoder, 0 on success */
 int LinuxDvbVideoPts(unsigned long long *pts);
 

@@ -934,6 +934,30 @@ static struct {
     unsigned late;                        /* the output thread came too late for the buffer */
 } sync_state;
 
+/* The position without a picture: the last burst given to the buffer and when
+ * it is heard. 0 as pts: none since the start */
+static struct { int64_t pts, time; } heard;
+
+/* the time stamp that is heard now, 0: none yet */
+int64_t BcmAoPts(void)
+{
+    int64_t pts = 0, passed;
+
+    if (!running)
+        return 0;
+    pthread_mutex_lock(&clk_lock);
+    if (heard.pts)
+    {
+        /* not beyond the end of it, when no other follows */
+        passed = now_90k() - heard.time;
+        pts = heard.pts + (passed < BURST_MS * 90 ? passed : BURST_MS * 90);
+        if (pts < 1)
+            pts = 1;
+    }
+    pthread_mutex_unlock(&clk_lock);
+    return pts;
+}
+
 static void silence(piece_t *piece, int64_t ms)
 {
     piece->data = NULL;
@@ -1031,6 +1055,13 @@ static void next_piece(piece_t *piece, size_t free_bytes)
         silence(piece, 1);
         return;
     }
+    if (burst_pts != NO_PTS)
+    {
+        pthread_mutex_lock(&clk_lock);
+        heard.pts = burst_pts ? burst_pts : 1;
+        heard.time = now + (int64_t)((fifo_size - free_bytes) / BYTES_PER_MS) * 90;
+        pthread_mutex_unlock(&clk_lock);
+    }
     piece->data = burst;
     piece->len = BURST_BYTES;
     piece->used = 0;
@@ -1115,6 +1146,7 @@ static void *output_thread(void *arg)
     /* nxserver: it is tried again below, the player goes on meanwhile */
     opened = 1;
     memset(&sync_state, 0, sizeof(sync_state));
+    heard.pts = 0;
     resync();
     /* before the priority is raised, it would inherit it */
     have_clock = pthread_create(&clock, NULL, clock_thread, NULL) == 0;
