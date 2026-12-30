@@ -1612,13 +1612,17 @@ static void audio_backlog_keep_streams(const Track_t *selected)
             !drm_audio_stream_dropped(st))
             st->discard = AVDISCARD_DEFAULT;
     }
-}
+} 
 
 static void audio_backlog_store(const AVPacket *packet, const AVStream *stream)
 {
     AudioBacklog_t *entry = &audioBacklog[audioBacklogHead % AUDIO_BACKLOG_PACKETS];
     int64_t pts = INVALID_PTS_VALUE;
-    if (packet->pts != AV_NOPTS_VALUE && stream->time_base.den > 0 && stream->time_base.num > 0)
+    /* before the clock has its base it maps to the timestamp of the source
+     * itself: a replay from such a packet puts the audio hours ahead and the
+     * decoder waits for it, silent. Only the first packets of a playback. */
+    if (ptsClock.base_ready && packet->pts != AV_NOPTS_VALUE &&
+        stream->time_base.den > 0 && stream->time_base.num > 0)
     {
         /* reads the clock only, it does not move it */
         pts = pts_clock_map(&ptsClock, 1, av_rescale_q(packet->pts, stream->time_base, (AVRational){1, 90000}));
