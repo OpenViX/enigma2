@@ -4,8 +4,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 00:07+0200\n"
-"PO-Revision-Date: 2026-12-29 07:54+0200\n"
+"POT-Creation-Date: 2026-12-30 14:15+0200\n"
+"PO-Revision-Date: 2026-12-30 19:18+0200\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: timoj/Kojo/Samzam/Orlandox\n"
 "Language: fi\n"
@@ -3567,9 +3567,6 @@ msgstr "Valitse, muunnetaanko DTS / DTS-HD -ääniraidat Dolby Digital -muotoon.
 msgid "Choose whether Dolby TrueHD sound tracks should be transcoded to Dolby Digital."
 msgstr "Valitse, muunnetaanko Dolby TrueHD -ääniraidat Dolby Digital -muotoon."
 
-msgid "Choose whether HE-AAC sound tracks should be transcoded to AAC-LC in the FFPlayer."
-msgstr "Valitse, muunnetaanko HE-AAC-ääniraidat AAC-LC-muotoon FFPlayerillä."
-
 msgid "Choose whether WMA Pro sound tracks should be downmixed."
 msgstr "Valitse muunnetaanko WMA Pro-ääniraidat stereoksi."
 
@@ -4847,10 +4844,10 @@ msgid "Debug+ Logs"
 msgstr "Debug+ lokit"
 
 msgid "Decode MP3 in software in the FFPlayer instead of using the box decoder."
-msgstr "Pura MP3-ääni ohjelmallisesti FFPlayer:llä laitteen oman purun sijaan."
+msgstr "Pura MP3-ääni ohjelmallisesti FFPlayerillä laitteen oman purun sijaan."
 
 msgid "Decode WMA in software in the FFPlayer instead of using the box decoder."
-msgstr "Pura WMA-ääni ohjelmallisesti FFPlayer:llä laitteen oman purun sijaan."
+msgstr "Pura WMA-ääni ohjelmallisesti FFPlayerillä laitteen oman purun sijaan."
 
 msgid "Decoder start delay"
 msgstr "Dekooderin käynnistysviive"
@@ -5227,7 +5224,7 @@ msgid "Disable Fast Channel Change"
 msgstr "Poista nopea kanavanvaihto käytöstä"
 
 msgid "Disable PCM resampling (FFPlayer)"
-msgstr "Poista PCM-uudelleennäytteistys käytöstä (FFPlayer)"
+msgstr "Estä PCM-uudelleennäytteistys (FFPlayer)"
 
 msgid "Disable Picture in Picture"
 msgstr "Sulje PiP-kuva"
@@ -5302,7 +5299,7 @@ msgid "Do not record"
 msgstr "Älä tallenna"
 
 msgid "Do not resample PCM audio in the FFPlayer."
-msgstr "Älä uudelleennäytteistä PCM-ääntä FFPlayer:llä."
+msgstr "Kyllä = ääni välitetään muokkaamattomana. Ei = soitin muuntaa näytetaajuuden tarvittaessa."
 
 msgid "Do nothing"
 msgstr "Älä tee mitään"
@@ -10805,6 +10802,9 @@ msgstr "Lisää Mediasoittimen pikakuvakkeen päävalikkoon."
 msgid "Play"
 msgstr "Jatka toistoa"
 
+msgid "Play 4097 services with FFPlayer"
+msgstr "Toista 4097-palveluita FFPlayerilla"
+
 msgid "Play Audio-CD..."
 msgstr "Toista ääni-CD..."
 
@@ -10813,6 +10813,9 @@ msgstr "Toista DVD"
 
 msgid "Play Music..."
 msgstr "Soita musiikkia..."
+
+msgid "Play and record 4097 services with the built in FFPlayer instead of the default player. Takes effect with the next service that is started."
+msgstr "Toista ja tallenna 4097-palveluita sisäänrakennetulla FFPlayerilla oletussoittimen sijaan. Muutos tulee voimaan seuraavalla kanavanvaihdolla."
 
 msgid "Play archive"
 msgstr "Toista arkisto"
@@ -10856,6 +10859,12 @@ msgstr "Toista edellinen"
 msgid "Play recorded movies"
 msgstr "Toista tallenteet"
 
+msgid "Play service with FFPlayer"
+msgstr "Toista kanava FFPlayerilla"
+
+msgid "Play service with GStreamer"
+msgstr "Toista kanava GStreamerilla"
+
 msgid "Play service with Stream Relay"
 msgstr "Toista kanava striimin välityksellä"
 
@@ -10879,7 +10888,10 @@ msgid "Play the selected recording"
 msgstr "Toista valittu tallennus"
 
 msgid "Play with FFPlayer"
-msgstr "Toista FFPlayer:lla"
+msgstr "Toista FFPlayerilla"
+
+msgid "Play with GStreamer"
+msgstr "Toista GStreamerilla"
 
 msgid "Playback"
 msgstr "Toisto"
@@ -13510,7 +13522,7 @@ msgid "Send DiSEqC only on satellite change"
 msgstr "Lähetä DiSEqC vain satelliitin vaihdossa"
 
 msgid "Send LPCM audio to the box as injected PCM in the FFPlayer."
-msgstr "Lähetä LPCM-ääni laitteelle injektoituna PCM-äänenä FFPlayer:ssä."
+msgstr "Lähetä LPCM-ääni laitteelle injektoituna PCM-äänenä FFPlayerissä."
 
 msgid "Senegal"
 msgstr "Senegal"
@@ -15407,7 +15419,7 @@ msgstr ""
 "Suomenkielinen käännös: timoj, Kojo, Samzam, Orlandox\n"
 "\n"
 "Ylläpito : Orlandox\n"
-"--- 29.12.2026 ---\n"
+"--- 30.12.2026 ---\n"
 "\n"
 "http://www.huoltovalikko.com"
 
@@ -16393,9 +16405,6 @@ msgstr "Perinteinen Musiikki"
 
 msgid "Tragödie"
 msgstr "Tragedia"
-
-msgid "Transcode HE-AAC (FFPlayer)"
-msgstr "Muunna HE-AAC-ääni (FFPlayer)"
 
 msgid "Transcoding: "
 msgstr "Transkoodaus: "
@@ -17893,7 +17902,7 @@ msgid "Write player log (FFPlayer)"
 msgstr "Kirjoita soittimen loki (FFPlayer)"
 
 msgid "Write the timeline of the FFPlayer to /tmp/ffplayer.log."
-msgstr "Tallenna FFPlayer:n aikajana tiedostoon /tmp/ffplayer.log."
+msgstr "Tallenna FFPlayerin aikajana tiedostoon /tmp/ffplayer.log."
 
 msgid "Write to /tmp/positionersetup.log"
 msgstr "Kirjoita /tmp/positionersetup.log:iin"
