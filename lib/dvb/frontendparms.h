@@ -64,7 +64,8 @@ public:
 	};
 
 	enum {
-		No_T2MI_PLP_Id = eDVBFrontendParametersSatellite::No_Stream_Id_Filter, T2MI_Default_Pid = 4096
+		No_T2MI_PLP_Id = eDVBFrontendParametersSatellite::No_Stream_Id_Filter, T2MI_Default_Pid = 4096,
+		T2MI_Raw_PLP_Id = 256 /* the PID payload is the inner TS itself, handled in software only */
 	};
 
 	bool no_rotor_command_on_tune;

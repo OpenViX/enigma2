@@ -266,6 +266,7 @@ SWIG_EXTEND(ePtr<eDVBResourceManager>,
 class eDVBChannelFilePush;
 
 class eDVBT2MIPipe;
+class eDVBT2MIDescrambler;
 
 	/* iDVBPVRChannel includes iDVBChannel. don't panic. */
 class eDVBChannel: public iDVBPVRChannel, public iFilePushScatterGather, public sigc::trackable
@@ -324,6 +325,7 @@ private:
 		/* software T2-MI: the tuner feeds m_demux, users of this channel get the inner stream on m_t2mi_demux */
 	ePtr<eDVBAllocatedDemux> m_t2mi_demux;
 	eDVBT2MIPipe *m_t2mi_pipe;
+	eDVBT2MIDescrambler *m_t2mi_descrambler;
 	bool m_t2mi_mode;
 	bool updateT2MI(bool locked);
 	void stopT2MI();
