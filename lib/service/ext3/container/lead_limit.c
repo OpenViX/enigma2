@@ -31,6 +31,9 @@
 #include "misc.h"
 
 #define LEAD_DEFAULT_MS 15000
+/* audio only PCM: what the decoder holds is heard before a seek takes effect
+ * (it is not cleared, see linuxdvb_mipsel.c), so it gets little */
+#define LEAD_AUDIO_PCM_MS 500
 #define LEAD_STUCK_MS   3000
 #define LEAD_WAIT_MS    40
 /* farther ahead: a jump of the stream or of the clock, not a full buffer */
@@ -61,6 +64,7 @@ static int64_t g_lead_run[2] = { -1, -1 };
 /* The output gives the clocks. Weak: the unit tests link the container
  * without an output. */
 extern void LinuxDvbDiag(LinuxDvbDiag_t *diag) __attribute__((weak));
+extern int LinuxDvbAudioOnlyPcm(void) __attribute__((weak));
 
 static int64_t LeadNowMs(void)
 {
@@ -126,7 +130,10 @@ static void LeadLimitWait(Context_t *ctx, int32_t audio, int64_t pts)
     int32_t limitMs = LeadLimitMs();
     int64_t limit, clock, lastClock, ahead, start, lastMove, now, last;
     void *stamp;
+    const int shortLead = audio && LinuxDvbAudioOnlyPcm && LinuxDvbAudioOnlyPcm();
 
+    if (shortLead && (!limitMs || limitMs > LEAD_AUDIO_PCM_MS))
+        limitMs = LEAD_AUDIO_PCM_MS;
     if (!limitMs || !ctx || !ctx->playback || pts < 0 || pts == (int64_t)INVALID_PTS_VALUE)
         return;
     stamp = __atomic_load_n(&ctx->playback->stamp, __ATOMIC_SEQ_CST);
@@ -148,7 +155,9 @@ static void LeadLimitWait(Context_t *ctx, int32_t audio, int64_t pts)
     if (clock <= 0)
         return;
     /* the decoder does not play this run yet: its clock says nothing */
-    if (LeadAhead(g_lead_run[audio], clock) > 0)
+    /* audio only PCM: the clock and the PTS are shifted alike after a seek, so
+     * the lead is right from the second packet of the run on */
+    if ((!shortLead || pts == g_lead_run[audio]) && LeadAhead(g_lead_run[audio], clock) > 0)
         return;
     limit = (int64_t)limitMs * 90LL;
     ahead = LeadAhead(pts, clock);

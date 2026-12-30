@@ -397,6 +397,8 @@ static int PlaybackPlay(Context_t  *context)
 
 #ifdef HAVE_KEYFRAME_TRICK
 static int32_t PlaybackContinue(Context_t  *context);
+/* smooth fast forward runs, see PlaybackTrick() */
+static int smoothForward;
 static int32_t PlaybackSeekCmd(Context_t  *context, int64_t *pos, ContainerCmd_t containerCmd);
 
 /* the stream PTS to play on from after the trick play */
@@ -415,11 +417,33 @@ static void PlaybackTrickSync(Context_t *context)
 #endif
 }
 
+/* Smooth fast forward: the video decoder gets every frame and plays it at the
+ * speed, as dvbvideosink does for servicemp3. No audio is written. Forwards up
+ * to this speed, above and backwards the player winds on keyframes. */
+#define SMOOTH_FF_MAX 8
+
+/* the decoder back to its normal pace; the caller resets the flags */
+static void PlaybackSmoothOff(Context_t *context)
+{
+    smoothForward = 0;
+    context->playback->isForwarding = 0;
+    context->playback->Speed        = 1;
+    context->output->Command(context, OUTPUT_FASTFORWARD, NULL);
+}
+
 static void PlaybackTrickEnd(Context_t *context)
 {
     int64_t pts = 0;
 
-    if (context->container->selectedContainer->Command(context, CONTAINER_TRICK, &pts) == 0 && pts != INVALID_PTS_VALUE)
+    if (smoothForward)
+    {
+        /* play on from the picture on screen: audio and video start there
+         * together again */
+        if (context->output->Command(context, OUTPUT_PTS, &pts) == 0 && pts > 0)
+            trickResumePts = pts;
+        PlaybackSmoothOff(context);
+    }
+    else if (context->container->selectedContainer->Command(context, CONTAINER_TRICK, &pts) == 0 && pts != INVALID_PTS_VALUE)
     {
         trickResumePts = pts;
     }
@@ -465,6 +489,30 @@ static int32_t PlaybackTrick(Context_t *context, int32_t speed)
         playback_err("trick play not possible\n");
         return cERR_PLAYBACK_ERROR;
     }
+    if (speed > 1 && speed <= SMOOTH_FF_MAX && context->playback->isVideo)
+    {
+        /* from a winding on keyframes: that ends first, with its seek */
+        if (!smoothForward && (context->playback->isForwarding || context->playback->BackWard))
+            PlaybackContinue(context);
+        if (context->playback->isPaused)
+        {
+            set_pause_timeout(0);
+            context->output->Command(context, OUTPUT_CONTINUE, NULL);
+            context->playback->isPaused = 0;
+        }
+        trickResumePts = INVALID_PTS_VALUE;
+        smoothForward = 1;
+        context->playback->isForwarding = 1;
+        context->playback->BackWard     = 0;
+        context->playback->Speed        = speed;
+        context->output->Command(context, OUTPUT_FASTFORWARD, NULL);
+        PlaybackTrickSync(context);
+        PlaybackChanged();
+        return cERR_PLAYBACK_NO_ERROR;
+    }
+    /* to a winding on keyframes, which clears the output itself */
+    if (smoothForward)
+        PlaybackSmoothOff(context);
     if (context->container->selectedContainer->Command(context, CONTAINER_TRICK, &arg) != 0)
     {
         return cERR_PLAYBACK_ERROR;

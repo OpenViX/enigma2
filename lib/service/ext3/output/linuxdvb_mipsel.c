@@ -356,11 +356,100 @@ static PosBound_t *PosBoundOf(const char *type, int i)
     return NULL;
 }
 
+/* Audio only: some decoders (gbquad4kpro, PCM) do not report the PTS of the
+ * data but count from 0 after a clear. The first PTS written is then added,
+ * until the next reset. -1: not seen. Under posBoundMutex. */
+static long long audioClockBase = -1;
+
+/* Audio only PCM: a seek does not touch the decoder. After AUDIO_CLEAR_BUFFER
+ * it takes all data without playing it, and a restart of it hung in the driver
+ * (gbquad4kpro). The data of the new position is written as the continuation of
+ * the old one (PTS minus audioShift), what the decoder still holds is played
+ * out, and the decoder clock plus audioShift is the position. Under
+ * posBoundMutex. */
+static long long audioShift;
+static bool audioJoin;          /* a seek: the next data continues the old */
+static bool audioJoined;        /* there was a seek */
+static long long audioEnd = -1; /* written PTS after the last data */
+static long long audioLast = -1;
+
+static void AudioJoinReset(void)
+{
+    pthread_mutex_lock(&posBoundMutex);
+    audioShift = 0;
+    audioJoin = audioJoined = false;
+    audioEnd = audioLast = -1;
+    pthread_mutex_unlock(&posBoundMutex);
+}
+
+static void PosBoundStart(const char *type);
+
+/* the PTS to write for the source PTS of a PCM packet, audio only */
+static unsigned long long AudioJoinWrite(unsigned long long pts)
+{
+    long long written, step, base;
+    bool joined = false;
+
+    if (pts == INVALID_PTS_VALUE)
+        return pts;
+    pthread_mutex_lock(&posBoundMutex);
+    if (audioJoin && audioEnd >= 0)
+    {
+        audioShift = (long long)pts - audioEnd;
+        audioLast = -1;
+        audioJoin = false;
+        joined = audioJoined = true;
+    }
+    written = ((long long)pts - audioShift) & (long long)POS_BOUND_MASK;
+    step = audioLast >= 0 ? written - audioLast : 0;
+    audioLast = written;
+    audioEnd = written + (step > 0 && step < 90000 ? step : 0);
+    base = audioClockBase;
+    pthread_mutex_unlock(&posBoundMutex);
+    if (joined)
+    {
+        unsigned long long played = 0;
+        /* how long the new data waits behind what the decoder still holds */
+        if (audiofd >= 0 && !ioctl(audiofd, AUDIO_GET_PTS, (void*)&played))
+            linuxdvb_err("seek: first new data written, %lld ms of old audio queued before it\n",
+                         (written - (long long)played - (base > 0 ? base : 0)) / 90);
+        /* what the decoder still holds counts as before the new position */
+        PosBoundStart("audio");
+        pthread_mutex_lock(&posBoundMutex);
+        audioClockBase = base;
+        pthread_mutex_unlock(&posBoundMutex);
+    }
+    return (unsigned long long)written;
+}
+
+/* the source PTS of what the audio decoder plays */
+static unsigned long long AudioJoinClock(unsigned long long pts)
+{
+    pthread_mutex_lock(&posBoundMutex);
+    pts = (unsigned long long)((long long)pts + audioShift) & POS_BOUND_MASK;
+    pthread_mutex_unlock(&posBoundMutex);
+    return pts;
+}
+
+static unsigned long long AudioOnlyClock(const PosBound_t *bound, unsigned long long pts)
+{
+    pthread_mutex_lock(&posBoundMutex);
+    /* counting (not 0), and more than 2 s before all that was written */
+    if (audioClockBase < 0 && !audioJoined && pts != 0 && bound->have_first && pts + 2 * 90000 < bound->first)
+        audioClockBase = bound->first;
+    if (audioClockBase >= 0)
+        pts = (pts + audioClockBase) & POS_BOUND_MASK;
+    pthread_mutex_unlock(&posBoundMutex);
+    return pts;
+}
+
 static void PosBoundReset(const char *type)
 {
     int i;
 
     pthread_mutex_lock(&posBoundMutex);
+    if (!strcmp("audio", type))
+        audioClockBase = -1;
     for (i = 0; i < 2; i++)
     {
         PosBound_t *bound = PosBoundOf(type, i);
@@ -855,12 +944,11 @@ static int LinuxDvbMapBypassMode(int bypass, bool primary)
  * mode before the frame goes out, see LinuxDvbDtsHdStart().
  *
  * Only where the driver's DTS-HD mode is known to cope with a receiver that
- * has no DTS-HD: the drivers with /proc/stb/audio/dtshd, and the Vu+ Uno 4K
- * SE, Ultimo 4K and Duo 4K SE, which have no such file.  On the Uno 4K SE an
- * AV receiver with DTS-HD shows DTS-HD MA in this mode, and a TV without any
- * DTS, connected directly, plays the same sound with and without it; OpenBh
- * uses the mode on the Ultimo 4K and Duo 4K SE.  Other drivers may give such
- * a receiver no sound at all, so everything else stays on plain DTS.
+ * has no DTS-HD: the drivers with /proc/stb/audio/dtshd, and all Vu+ 4K
+ * models, whose drivers oe-alliance-core patches so that a receiver with DTS
+ * alone gets the DTS core.  Other drivers, those of the older Vu+ models
+ * included, may give such a receiver no sound at all, so everything else stays
+ * on plain DTS.
  * EP3_DTS_HD_MODE=1 / EP3_DTS_HD_MODE=0 in the environment forces it on / off.
  * Decided once, at the first DTS start or switch; it reads /proc files, so
  * LinuxDvbSwitch() asks before it takes the mutex.
@@ -882,8 +970,7 @@ static int LinuxDvbDtsHdModeUsable(void)
         else
             usable = STB_VUPLUS == GetSTBType() &&
                      LinuxDvbReadProcLine("/proc/stb/info/vumodel", model, sizeof(model)) &&
-                     (!strcmp(model, "uno4kse") || !strcmp(model, "ultimo4k") ||
-                      !strcmp(model, "duo4kse"));
+                     strstr(model, "4k") != NULL;
     }
     return usable;
 }
@@ -1497,9 +1584,8 @@ int LinuxDvbPlay(Context_t  *context, char *type) {
         writer = getWriter(Encoding);
         if (writer && Encoding && 0 == strncmp(Encoding, "A_HIAO/", 7))
             HisiAoPrepare();
-        if (writer && Encoding && 0 == strncmp(Encoding, "A_BCMAO/", 8))
-            BcmAoPrepare();
-        else
+        const int bcmAo = writer && Encoding && 0 == strncmp(Encoding, "A_BCMAO/", 8);
+        if (!bcmAo)
             BcmAoRelease();
         dts_hd_pending = writer && AUDIOTYPE_DTS == writer->caps->dvbStreamType && LinuxDvbDtsHdModeUsable();
 
@@ -1539,6 +1625,11 @@ int LinuxDvbPlay(Context_t  *context, char *type) {
             }
             timing_after_switch = 1;
         }
+        /* After the bypass mode, as in LinuxDvbSwitch(): with that the driver of
+         * the Vu+ 4K models connects its own decoder to HDMI again, and takes
+         * the output from a TrueHD output that runs already */
+        if (bcmAo)
+            BcmAoPrepare();
         /* OpenBh: armed at every audio start, as the OpenBh version that
          * works on the Vu+ Ultimo 4K / Duo 4K SE did */
         eac3Restart = 0;
@@ -1989,27 +2080,18 @@ int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type)
                 }
                 if (writer && writer->caps->dvbStreamType == AUDIOTYPE_RAW)
                 {
+                    /* PCM: the clear only, as dvbaudiosink does. A restart of
+                     * the running decoder (AUDIO_PLAY, with or without
+                     * AUDIO_STOP) hung in the driver on the gbquad4kpro */
                     if (writer->reset)
                         writer->reset();
-                    currentAudioBypass = AUDIOTYPE_RAW;
-                    if (ioctl(audiofd, AUDIO_SET_BYPASS_MODE,
-                              LinuxDvbMapBypassMode(AUDIOTYPE_RAW, true)) < 0 &&
-                        ioctl(audiofd, AUDIO_SET_BYPASS_MODE,
-                              LinuxDvbMapBypassMode(AUDIOTYPE_RAW, false)) < 0)
-                    {
-                        linuxdvb_err("AUDIO_SET_BYPASS_MODE: %s\n", strerror(errno));
-                        ret = cERR_LINUXDVB_ERROR;
-                    }
-                    /* The buffer is cleared at this point. Restarting a decoder
-                     * that still runs is not an error of the clear. */
-                    audioRunning = true;
-                    if (ioctl(audiofd, AUDIO_PLAY, 0) < 0)
-                    {
-                        linuxdvb_err("AUDIO_PLAY: %s\n", strerror(errno));
-                    }
-                    LinuxDvbRestoreAudioChannel();
                 }
-                else if (writer && audioRunning && LinuxDvbClearRestartsDecoder(writer->caps->dvbStreamType, eac3Box))
+                /* Not for TrueHD (bcm_ao.c), which has the codec number of AC3:
+                 * the DVB decoder has no data then. Its bypass mode takes HDMI
+                 * from the TrueHD output, which opens it again 0.2 s later, and
+                 * the next skip in that moment hung in the driver (Vu+ Duo 4K) */
+                else if (writer && audioRunning && 0 != strncmp(encoding, "A_BCMAO/", 8) &&
+                         LinuxDvbClearRestartsDecoder(writer->caps->dvbStreamType, eac3Box))
                 {
                     /* AC-3, E-AC-3 and DTS can go to the HDMI output as a
                      * bitstream. After a backward seek, a clear alone leaves the
@@ -2111,6 +2193,8 @@ int LinuxDvbPts(Context_t  *context __attribute__((unused)), unsigned long long 
         if (audiofd > -1 && audioDataWritten && !ioctl(audiofd, AUDIO_GET_PTS, (void*)&current))
         {
             ret = cERR_LINUXDVB_NO_ERROR;
+            if (videofd < 0)
+                current = AudioJoinClock(AudioOnlyClock(&audioPosBound, current));
             current = PosBoundApply(&audioPosBound, current);
         }
         else if (audiofd > -1 && audioDataWritten)
@@ -2136,6 +2220,11 @@ int LinuxDvbGetFrameCount(Context_t  *context __attribute__((unused)), unsigned 
 
 /* the writer of the data the audio decoder got last */
 static const Writer_t *lastAudioWriter = NULL;
+
+int LinuxDvbAudioOnlyPcm(void)
+{
+    return videofd < 0 && lastAudioWriter && AUDIOTYPE_RAW == lastAudioWriter->caps->dvbStreamType;
+}
 
 /* 1: an audio track switch to this writer needs no restart of the decoder: the
  * same writer and bypass mode, and a codec whose frames describe themselves
@@ -3256,6 +3345,10 @@ void LinuxDvbDiag(LinuxDvbDiag_t *diag)
     }
     diag->videoPts = videoPtsWritten ? cachedVideoPts : -1;
     diag->audioPts = audioDataWritten ? cachedAudioPts : -1;
+    /* audio only after a seek: compared with source PTS (lead_limit.c) */
+    if (videofd < 0 && diag->audioPts >= 0 && (audioJoined || audioClockBase > 0))
+        diag->audioPts = (int64_t)AudioJoinClock((unsigned long long)diag->audioPts +
+                                                 (audioClockBase > 0 ? audioClockBase : 0));
     diag->writeDev = __atomic_load_n(&diagWriteDev, __ATOMIC_ACQUIRE);
     diag->writeMs = diag->writeDev ? (int64_t)(uint32_t)(DiagNowMs() - diagWriteStartMs) : 0;
     diag->writeTotalMs[0] = diagWriteTotalMs[LINUXDVB_DIAG_VIDEO];
@@ -3425,6 +3518,9 @@ static int Write(void  *_context, void *_out)
             call.Version        = 0;
             call.WriteV         = isBufferedOutput ? BufferingWriteV : writev_with_retry;
 
+            if (videofd < 0 && AUDIOTYPE_RAW == writer->caps->dvbStreamType)
+                call.Pts = AudioJoinWrite(call.Pts);
+
             if (dts_hd_pending && AUDIOTYPE_DTS == writer->caps->dvbStreamType)
                 LinuxDvbDtsHdStart(context, out->data, out->len);
 
@@ -3513,6 +3609,8 @@ static int Command(void  *_context, OutputCmd_t command, void * argument) {
     }
     case OUTPUT_CLOSE: {
         ret = LinuxDvbClose(context, (char*)argument);
+        if (!strcmp("audio", (char*)argument))
+            AudioJoinReset();
         reset(context, (char*)argument);
         PosBoundReset((char*)argument);
         sCURRENT_PTS = 0;
@@ -3522,6 +3620,8 @@ static int Command(void  *_context, OutputCmd_t command, void * argument) {
         break;
     }
     case OUTPUT_PLAY: {	// 4
+        if (!strcmp("audio", (char*)argument))
+            AudioJoinReset();
         PosBoundStart((char*)argument);
         sCURRENT_PTS = 0;
         videoPtsWritten = 0;
@@ -3570,7 +3670,50 @@ static int Command(void  *_context, OutputCmd_t command, void * argument) {
         ret = LinuxDvbAVSync(context, (char*)argument);
         break;
     }
+    case OUTPUT_FASTFORWARD: {
+        /* smooth fast forward (playback.c): Speed while isForwarding, else off */
+        int speed = context->playback->isForwarding && context->playback->Speed > 1 ? context->playback->Speed : 0;
+        getLinuxDVBMutex();
+        if (!strcmp("video", (char*)argument) && videofd != -1)
+        {
+            if (ioctl(videofd, VIDEO_SLOWMOTION, 0) == -1)
+                linuxdvb_err("VIDEO_SLOWMOTION: ERROR %d, %s\n", errno, strerror(errno));
+            if (ioctl(videofd, VIDEO_FAST_FORWARD, speed) == -1)
+            {
+                linuxdvb_err("VIDEO_FAST_FORWARD: ERROR %d, %s\n", errno, strerror(errno));
+                ret = cERR_LINUXDVB_ERROR;
+            }
+            if (ioctl(videofd, VIDEO_CONTINUE, 0) == -1)
+                linuxdvb_err("VIDEO_CONTINUE: ERROR %d, %s\n", errno, strerror(errno));
+            LinuxDvbVideoClockReset();
+        }
+        /* what is queued would play on at its own pace */
+        else if (!strcmp("audio", (char*)argument) && audiofd != -1 && speed)
+        {
+            if (ioctl(audiofd, AUDIO_CLEAR_BUFFER, 0) == -1)
+                linuxdvb_err("AUDIO_CLEAR_BUFFER: ERROR %d, %s\n", errno, strerror(errno));
+        }
+        releaseLinuxDVBMutex();
+        break;
+    }
     case OUTPUT_CLEAR: {
+        if (videofd < 0 && !strcmp("audio", (char*)argument))
+        {
+            char *encoding = NULL;
+            context->manager->audio->Command(context, MANAGER_GETENCODING, &encoding);
+            Writer_t *writer = encoding ? getWriter(encoding) : NULL;
+            bool join = writer && AUDIOTYPE_RAW == writer->caps->dvbStreamType && audioDataWritten;
+            free(encoding);
+            if (join)
+            {
+                /* see audioShift: the decoder is left alone */
+                pthread_mutex_lock(&posBoundMutex);
+                audioJoin = true;
+                linuxdvb_err("seek: requested, the decoder is not cleared\n");
+                pthread_mutex_unlock(&posBoundMutex);
+                break;
+            }
+        }
         reset(context, (char*)argument);
         ret = LinuxDvbClear(context, (char*)argument);
         reset(context, (char*)argument);

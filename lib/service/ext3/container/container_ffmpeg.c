@@ -2061,6 +2061,10 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_PCM_U32LE:
     case AV_CODEC_ID_PCM_U32BE:
         return pcm_resampling ? "A_IPCM" : "A_PCM";
+    /* DVD and Blu-ray LPCM: decoded, and written as DVD LPCM */
+    case AV_CODEC_ID_PCM_DVD:
+    case AV_CODEC_ID_PCM_BLURAY:
+        return "A_LPCM";
     case AV_CODEC_ID_AMR_NB:
     case AV_CODEC_ID_AMR_WB:
         return amr_software_decode ? "A_IPCM" : "A_AMR";
@@ -6031,6 +6035,10 @@ static void FFMPEGThread(Context_t *context)
                     }
                 }
 
+                /* smooth fast forward: the picture alone */
+                if (context->playback->isForwarding)
+                    skipPacket = 1;
+
                 if (skipPacket)
                 {
                     wrapped_packet_unref(&packet);
@@ -8306,6 +8314,13 @@ static int32_t update_tracks(Context_t *context, char *filename, int32_t initial
 
             /* the HDMI output runs at 192 kHz for it: not for 44.1, 88.2 and 176.4 kHz */
             if (encoding != NULL && !strcmp(encoding, BCM_AO_TRUEHD) && get_codecpar(stream)->sample_rate % 48000)
+            {
+                encoding = "A_IPCM";
+            }
+
+            /* DVD LPCM knows no more than 96 kHz (Blu-ray has 192 kHz too) */
+            if (encoding != NULL && !strcmp(encoding, "A_LPCM") && get_codecpar(stream)->sample_rate != 48000 &&
+                get_codecpar(stream)->sample_rate != 96000)
             {
                 encoding = "A_IPCM";
             }
