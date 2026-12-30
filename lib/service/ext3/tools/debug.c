@@ -62,13 +62,27 @@ static int log_file_fd = -1;
 
 int log_file_open(const char *path)
 {
-	int fd;
+	char head[96];
+	struct timespec up;
+	struct tm local;
+	ssize_t unused;
+	time_t now;
+	int fd, len;
 
 	if (!path || !path[0])
 		return -1;
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
 		return -1;
+	/* the lines have the local time only: the date, and the uptime to compare with dmesg */
+	now = time(NULL);
+	localtime_r(&now, &local);
+	clock_gettime(CLOCK_MONOTONIC, &up);
+	len = strftime(head, sizeof(head), "log started %Y-%m-%d %H:%M:%S %z", &local);
+	len += snprintf(head + len, sizeof(head) - len, ", uptime %ld.%03ld s\n",
+	                (long)up.tv_sec, (long)(up.tv_nsec / 1000000));
+	unused = write(fd, head, len);
+	(void)unused;
 	pthread_mutex_lock(&log_ring_lock);
 	if (log_file_fd >= 0)
 		close(log_file_fd);
@@ -85,12 +99,16 @@ int log_file_is_open(void)
 void log_ring_addv(const char *fmt, va_list vl)
 {
 	char line[LOG_RING_WIDTH];
-	struct timespec up;
+	struct timeval now;
+	struct tm local;
 	int len;
 	size_t n;
 
-	clock_gettime(CLOCK_MONOTONIC, &up);
-	len = snprintf(line, sizeof(line), "[%5ld.%03ld] ", (long)up.tv_sec, (long)(up.tv_nsec / 1000000));
+	/* local time, as in the log of enigma2 */
+	gettimeofday(&now, NULL);
+	localtime_r(&now.tv_sec, &local);
+	len = snprintf(line, sizeof(line), "[%02d:%02d:%02d.%03d] ", local.tm_hour, local.tm_min, local.tm_sec,
+	               (int)(now.tv_usec / 1000));
 	if (len < 0 || len >= (int)sizeof(line))
 		len = 0;
 	vsnprintf(line + len, sizeof(line) - len, fmt, vl);
