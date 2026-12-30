@@ -238,6 +238,13 @@ std::string extensionOf(const std::string &path)
 	return lower(p.substr(dot + 1));
 }
 
+/* a .ts file, "...x.ts?..." or "...x.ts&...": MPEG-TS has no ClearKey keys, those in its url are for the server, a proxy
+ * that decrypts (on this box under its LAN address too, or on another one) */
+bool isTsUrl(const std::string &url)
+{
+	return extensionOf(url.substr(0, url.find_first_of("?&#"))) == "ts";
+}
+
 std::string fileDirName(const std::string &p) { size_t s = p.rfind('/'); return s == std::string::npos ? "." : p.substr(0, s); }
 std::string fileBaseName(const std::string &p) { size_t s = p.rfind('/'); return s == std::string::npos ? p : p.substr(s + 1); }
 
@@ -332,6 +339,74 @@ const char *playerOptionFor(const std::string &name)
 	return NULL;
 }
 
+/* a KID or key as 32 hex digits if it is one of these with "0x" or in the UUID form, else as it is */
+std::string plainKey(const std::string &in)
+{
+	std::string k = startsWith(in, "0x") || startsWith(in, "0X") ? in.substr(2) : in;
+	k.erase(std::remove(k.begin(), k.end(), '-'), k.end());
+	return isHex32(k) ? lower(k) : in;
+}
+
+/* The options of serviceapp after the "#" of a url, so that its bouquets play here too: "sapp_key=KID:KEY,..." (hex,
+ * UUID or base64), "sapp_5", "sapp_6", "sapp_7" (the keys without KID), "sapp_ffmpeg_option=name=value" and
+ * "sapp_audio_id" (index of the audio track to start with). Every "sapp_" name is for a player: true, also if this one
+ * has no such option, and it does not go to the server. */
+bool serviceappOption(const std::string &name, const std::string &raw, std::vector<std::string> &args)
+{
+	if (!startsWith(name, "sapp_"))
+		return false;
+	std::string value;
+	if (!percentDecode(raw, value) || value.empty())
+		return true;
+	if (name == "sapp_audio_id")
+	{
+		if (value.size() < 4 && value.find_first_not_of("0123456789") == std::string::npos)
+		{
+			args.push_back("-t");
+			args.push_back(value);
+		}
+	}
+	else if (name == "sapp_5" || name == "sapp_6" || name == "sapp_7")
+	{
+		args.push_back(std::string("-") + name[5]);
+		args.push_back(plainKey(value));
+	}
+	else if (name == "sapp_ffmpeg_option")
+	{
+		size_t eq = value.find('=');
+		if (eq != std::string::npos && eq > 0)
+		{
+			args.push_back("-f");
+			args.push_back(value);
+		}
+	}
+	else if (name == "sapp_key")
+	{
+		size_t i = 0;
+		while (i < value.size())
+		{
+			size_t e = std::min(value.find_first_of(",;", i), value.size());
+			std::string pair = value.substr(i, e - i);
+			i = e + 1;
+			size_t sep = pair.find(':');
+			if (sep == std::string::npos || sep == 0 || sep + 1 == pair.size())
+				continue;
+			args.push_back("--key");
+			args.push_back(plainKey(pair.substr(0, sep)) + ":" + plainKey(pair.substr(sep + 1)));
+		}
+	}
+	return true;
+}
+
+/* the value of an option of the player in args, NULL if it is not there */
+const std::string *playerArg(const std::vector<std::string> &args, const char *option)
+{
+	for (size_t i = 0; i + 1 < args.size(); i += 2)
+		if (args[i] == option)
+			return &args[i + 1];
+	return NULL;
+}
+
 /* takes the player parameters out of the url itself ("...mpd&cenc_decryption_key=..." or "?name=value&...") */
 void extractUrlPlayerOptions(std::string &url, std::vector<std::string> &extra)
 {
@@ -405,6 +480,23 @@ void extractUrlPlayerOptions(std::string &url, std::vector<std::string> &extra)
 	}
 }
 
+/* the end of the item at i after the "#" of a url: "&", or another "#" when a "name=" follows it ("#a=1#User-Agent=x",
+ * as servicemp3 has it; the "#" in "Referer=http://host/#/live" is part of the value) */
+size_t fragmentItemEnd(const std::string &s, size_t i)
+{
+	for (; (i = s.find_first_of("&#", i)) != std::string::npos; ++i)
+	{
+		if (s[i] == '&')
+			return i;
+		size_t e = i + 1;
+		while (e < s.size() && (isalnum((unsigned char)s[e]) || s[e] == '-' || s[e] == '_'))
+			++e;
+		if (e > i + 1 && e < s.size() && s[e] == '=')
+			return i;
+	}
+	return std::string::npos;
+}
+
 void parsePath(const std::string &path, std::string &url, std::string &useragent, std::string &headers, std::vector<std::string> *playerArgs = NULL)
 {
 	useragent = "Enigma2 Mediaplayer";
@@ -417,19 +509,19 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 	if (pos == std::string::npos || !isHttp(p))
 	{
 		url = p;
-		if (playerArgs && isHttp(url) && !isLoopbackUrl(url))
+		if (playerArgs && isHttp(url) && !isLoopbackUrl(url) && !isTsUrl(url))
 			extractUrlPlayerOptions(url, *playerArgs);
 		return;
 	}
 	url = p.substr(0, pos);
 	const bool proxy = isLoopbackUrl(url); /* a local proxy: pass it everything untouched */
-	if (playerArgs && !proxy)
+	if (playerArgs && !proxy && !isTsUrl(url))
 		extractUrlPlayerOptions(url, *playerArgs);
 	std::string extra = p.substr(pos + 1);
 	size_t i = 0;
 	while (i < extra.size())
 	{
-		size_t amp = extra.find('&', i);
+		size_t amp = fragmentItemEnd(extra, i);
 		std::string item = extra.substr(i, amp == std::string::npos ? std::string::npos : amp - i);
 		i = amp == std::string::npos ? extra.size() : amp + 1;
 		size_t eq = item.find('=');
@@ -448,6 +540,9 @@ void parsePath(const std::string &path, std::string &url, std::string &useragent
 				playerArgs->push_back(value);
 			}
 		}
+		/* the start track is for the player with a local proxy too */
+		else if (playerArgs && (!proxy || name == "sapp_audio_id") && serviceappOption(name, value, *playerArgs))
+			;
 		else
 			headers += name + ": " + value + "\r\n"; /* the form ffmpeg and exteplayer3 take */
 	}
@@ -540,7 +635,7 @@ bool shareable(const std::string &path)
 	std::string url, ua, headers;
 	std::vector<std::string> playerArgs;
 	parsePath(path, url, ua, headers, &playerArgs);
-	if (!playerArgs.empty())
+	if (playerArgs.size() > (playerArg(playerArgs, "-t") ? 2 : 0))
 		return false; /* keys and representations are DASH */
 	/* HLS: a recording that started first hands on what it writes */
 	return extensionOf(url) != "mpd";
@@ -929,7 +1024,9 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 		for (std::vector<eIPTVDBItem>::iterator it = iptv.begin(); it != iptv.end(); ++it)
 			if (!it->s_ref.empty() && sref.find(it->s_ref) != std::string::npos)
 			{
-				m_stored_audio = it->ampeg_pid;
+				/* a track given with the url (sapp_audio_id) comes first, as in serviceapp */
+				if (!playerArg(m_player_args, "-t"))
+					m_stored_audio = it->ampeg_pid;
 				m_sub_cached = it->subtitle_pid;
 				eTrace(EXT3_TAG "remembered tracks of this service: audio %d, subtitle %d", m_stored_audio, m_sub_cached);
 				break;
@@ -2558,6 +2655,10 @@ RESULT eServiceExt3::selectTrack(unsigned int i)
 	m_br_a_prev = -1; /* another track: the counter starts over */
 	m_br_audio_kbps = -1;
 	setCacheEntry(true, (int)i);
+	/* a live stream that is started again keeps this track, not the one given with the url */
+	for (size_t n = 0; n + 1 < m_player_args.size(); n += 2)
+		if (m_player_args[n] == "-t")
+			m_player_args[n + 1] = std::to_string(i);
 	send("a" + std::to_string(m_audio[i].id) + "\n");
 	return 0;
 }
@@ -2854,6 +2955,8 @@ eServiceExt3Record::eServiceExt3Record(const eServiceReference &ref)
 			f == "-7" ? "cenc_decryption_audio_key" : f == "-0" ? "video_rep_index" : f == "-1" ? "audio_rep_index" : NULL;
 		if (name && playerArgs[i + 1].find('\n') == std::string::npos)
 			m_options += std::string(name) + "=" + playerArgs[i + 1] + "\n";
+		else if (f == "-f" && playerArgs[i + 1].find('\n') == std::string::npos)
+			m_options += playerArgs[i + 1] + "\n"; /* sapp_ffmpeg_option: name=value */
 	}
 	/* the ClearKey keys per KID (--key kid:key of the player): kid=key:kid=key for the DASH (cenc_decryption_keys) and
 	 * MP4 (decryption_keys) demuxers, and for the fMP4 segments of HLS */
