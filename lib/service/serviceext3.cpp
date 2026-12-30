@@ -783,15 +783,17 @@ bool ext3ServiceAvailable()
 		access(eEnv::resolve("${libdir}/enigma2/libenigma2_ext3player.so").c_str(), R_OK) == 0;
 }
 
-/* for HiSilicon receivers: the 4097 services (servicemp3, servicehisilicon) are played and recorded by this player */
-void ext3TakeOverServiceMP3()
+/* config.misc.ext3_4097: the 4097 services (servicemp3, servicehisilicon) are played and recorded by this player,
+ * or (enable false) by their own factory again. Takes effect with the next service that is started. */
+void ext3TakeOverServiceMP3(bool enable)
 {
 	ePtr<eServiceCenter> sc;
 	eServiceCenter::getPrivInstance(sc);
 	if (sc && ext3ServiceAvailable())
 	{
-		sc->redirectPlayback(0x1001 /* 4097 */, eServiceFactoryExt3::id);
-		eDebug(EXT3_TAG "4097 services are played by the 5002 player");
+		/* a type redirected to itself is not redirected */
+		sc->redirectPlayback(0x1001 /* 4097 */, enable ? (int)eServiceFactoryExt3::id : 0x1001);
+		eDebug(EXT3_TAG "4097 services are played by %s", enable ? "the 5002 player" : "their own player");
 	}
 }
 
@@ -819,8 +821,9 @@ eServiceFactoryExt3::eServiceFactoryExt3()
 	eServiceCenter::getPrivInstance(sc);
 	if (sc && !serviceAppInstalled())
 	{
-		std::list<std::string> extensions; /* 5002 is only ever used by reference type */
+		std::list<std::string> extensions; /* 5001 and 5002 are only ever used by reference type */
 		sc->addServiceFactory(eServiceFactoryExt3::id, this, extensions);
+		sc->addServiceFactory(eServiceFactoryExt3::idGst, this, extensions);
 	}
 	provideExteplayer3();
 	m_service_info = new eStaticServiceExt3Info();
@@ -831,7 +834,10 @@ eServiceFactoryExt3::~eServiceFactoryExt3()
 	ePtr<eServiceCenter> sc;
 	eServiceCenter::getPrivInstance(sc);
 	if (sc && !serviceAppInstalled())
+	{
 		sc->removeServiceFactory(eServiceFactoryExt3::id);
+		sc->removeServiceFactory(eServiceFactoryExt3::idGst);
+	}
 }
 
 RESULT eServiceFactoryExt3::play(const eServiceReference &ref, ePtr<iPlayableService> &ptr)

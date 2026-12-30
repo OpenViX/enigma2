@@ -1,6 +1,7 @@
 from Screens.Screen import Screen
 from Screens.Dish import Dishpip
 from enigma import ePoint, eSize, eRect, eServiceCenter, getBestPlayableServiceReference, eServiceReference, eTimer
+from Components.ServicePlayer import serviceplayer
 from Components.SystemInfo import SystemInfo
 from Components.VideoWindow import VideoWindow
 from Components.Sources.StreamService import StreamServiceList
@@ -253,8 +254,10 @@ class PictureInPicture(Screen):
 		if not checkParentalControl or parentalControl.isServicePlayable(ref, boundFunction(self.playService, checkParentalControl=False), pip_service=self.pipservice):
 			from Screens.InfoBarGenerics import streamrelay
 			service = streamrelay.streamrelayChecker(self.resolveAlternatePipService(ref))[0]
+			source_service = service
 			for f in PictureInPicture.playServiceExtensions:
 				service = f(self, service)
+			serviceplayer.follow(source_service, service)
 			if service:
 				if SystemInfo["CanNotDoSimultaneousTranscodeAndPIP"] and StreamServiceList:
 					self.pipservice = None
@@ -263,7 +266,8 @@ class PictureInPicture(Screen):
 					if not config.usage.hide_zap_errors.value:
 						Tools.Notifications.AddPopup(text="PiP...\n" + _("Connected transcoding, limit - no PiP!"), type=MessageBox.TYPE_ERROR, timeout=5, id="ZapPipError")
 					return 0
-				if service.toString().startswith("5002") and SystemInfo["Ext3Service"]:
+				player = serviceplayer.chosen(service)  # chosen for this service in the channel list, or None
+				if SystemInfo["Ext3Service"] and (player == 5002 or not player and service.toString().startswith(("5001", "5002"))):
 					# The built in ffmpeg player (FFPlayer): video only on the second decoder.
 					# If it refuses the PiP target (no video1 device) the service is not played as PiP.
 					ext3pip = eServiceCenter.getInstance().play(service)
@@ -278,7 +282,7 @@ class PictureInPicture(Screen):
 					if not config.usage.hide_zap_errors.value:
 						Tools.Notifications.AddPopup(text="PiP...\n" + _("Incorrect service type for PiP!"), type=MessageBox.TYPE_ERROR, timeout=5, id="ZapPipError")
 					return 0
-				if service.toString().startswith("4097"):
+				if player == 4097 or service.toString().startswith("4097"):
 					# Try servicemp3 first (needs a dvbvideosink with the "decoder" property and a driver
 					# that accepts memory writes on the PiP video device).
 					# If it refuses the PiP target, change to service type 1 and try to play as type 1.

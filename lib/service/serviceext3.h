@@ -2,7 +2,7 @@
 #define __serviceext3_h
 
 /*
- * Built in handler for 5002 (ffmpeg) services.
+ * Built in handler for 5001 and 5002 (ffmpeg) services.
  *
  * The player is the one of exteplayer3 (lib/service/ext3): ffmpeg demuxes, the audio and video go to the hardware
  * decoders. It is built as a module (libenigma2_ext3player.so) that is loaded for every playback and runs in a thread
@@ -155,6 +155,7 @@ public:
 	eServiceFactoryExt3();
 	virtual ~eServiceFactoryExt3();
 	enum { id = 0x138A }; /* 5002 */
+	enum { idGst = 0x1389 }; /* 5001, played by this player too */
 
 	RESULT play(const eServiceReference &, ePtr<iPlayableService> &ptr);
 	RESULT record(const eServiceReference &, ePtr<iRecordableService> &ptr);

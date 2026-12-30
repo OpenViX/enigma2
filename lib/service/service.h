@@ -17,7 +17,9 @@ class eServiceCenter: public iServiceHandler
 	std::map<int,ePtr<iServiceHandler> > handler;
 	std::map<std::string, int> extensions_r;
 	std::map<int, int> playback_redirect;
-	iServiceHandler *playbackHandler(int type);
+	static std::map<std::string, int> player_override;
+	int playbackType(const eServiceReference &ref);
+	iServiceHandler *playbackHandler(const eServiceReference &ref);
 	static eServiceCenter *instance;
 #ifdef SWIG
 	eServiceCenter();
@@ -47,6 +49,11 @@ public:
 	RESULT addFactoryExtension(int id, const char *extension);
 	RESULT removeFactoryExtension(int id, const char *extension);
 #endif
+	/* player chosen for one service, the factory type that plays and records it (0: no choice). Kept by
+	 * eServiceReference::toCompareString, filled by Components/ServicePlayer.py */
+	static void setPlayer(const eServiceReference &ref, int type);
+	/* the factory type that plays and records this reference */
+	static int getPlayer(const eServiceReference &ref);
 	static SWIG_VOID(RESULT) getInstance(ePtr<iServiceHandler> &SWIG_NAMED_OUTPUT(ptr)) { ptr = instance; return 0; }
 };
 

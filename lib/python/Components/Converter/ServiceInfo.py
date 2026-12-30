@@ -230,7 +230,7 @@ def getCurrentVideoCodec(info):
 	videoType = info.getInfo(iServiceInformation.sVideoType)
 	# Some stream-relay paths never report a video type; assume HEVC as that is
 	# the only codec such relays are used for.
-	if videoType == -1 and info.getInfoString(iServiceInformation.sServiceref).startswith("5002"):
+	if videoType == -1 and info.getInfoString(iServiceInformation.sServiceref).startswith(("5001", "5002")):
 		return 7
 	return videoType
 
