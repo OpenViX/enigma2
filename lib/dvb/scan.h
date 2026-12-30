@@ -34,12 +34,14 @@ struct service
 class eDVBScan: public sigc::trackable, public iObject
 {
 	DECLARE_REF(eDVBScan);
+public:
 		/* chid helper functions: */
 
 		/* heuristically determine if onid/tsid is valid */
-	int isValidONIDTSID(int orbital_position, eOriginalNetworkID onid, eTransportStreamID tsid);
+	static int isValidONIDTSID(int orbital_position, eOriginalNetworkID onid, eTransportStreamID tsid);
 		/* build dvb namespace */
-	eDVBNamespace buildNamespace(eOriginalNetworkID onid, eTransportStreamID tsid, unsigned long hash);
+	static eDVBNamespace buildNamespace(eOriginalNetworkID onid, eTransportStreamID tsid, unsigned long hash);
+private:
 
 		/* scan resources */
 	eUsePtr<iDVBChannel> m_channel;

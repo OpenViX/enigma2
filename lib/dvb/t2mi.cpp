@@ -10,7 +10,10 @@
 
 #include <lib/base/eerror.h>
 #include <lib/dvb/demux.h>
+#include <lib/dvb/frontendparms.h>
 #include <lib/dvb/t2mi.h>
+
+static_assert((int)eT2MIUnpacker::rawPlp == (int)eDVBFrontendParametersSatellite::T2MI_Raw_PLP_Id, "raw PLP id mismatch");
 
 static const size_t T2MI_READ_SIZE = 188 * 512;
 static const unsigned long T2MI_DEMUX_BUFFER = 188 * 1024 * 16;
@@ -135,7 +138,7 @@ void eDVBT2MIPipe::thread()
 	std::vector<uint8_t> in(T2MI_READ_SIZE), out;
 	size_t fill = 0;
 	int idle = 0;
-	bool have_output = false;
+	bool have_output = false, warned_scrambled = false;
 
 	while (!m_stop)
 	{
@@ -168,6 +171,11 @@ void eDVBT2MIPipe::thread()
 		size_t length = (fill - start) / 188 * 188;
 		out.clear();
 		m_unpacker.push(&in[start], length, out);
+		if (!warned_scrambled && m_unpacker.scrambled())
+		{
+			warned_scrambled = true;
+			eDebug("[eDVBT2MIPipe] pid %d is scrambled, waiting for the softcam", m_pid);
+		}
 		start += length;
 		fill -= start;
 		memmove(&in[0], &in[start], fill);

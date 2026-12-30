@@ -52,7 +52,7 @@ namespace
 }
 
 eT2MIUnpacker::eT2MIUnpacker(int pid, int plp):
-	m_pid(pid), m_plp(plp)
+	m_pid(pid), m_plp(plp), m_scrambled(false)
 {
 	reset();
 }
@@ -81,8 +81,13 @@ void eT2MIUnpacker::pushPacket(const uint8_t *packet, std::vector<uint8_t> &out)
 		reset();
 		return;
 	}
-	if (!(packet[3] & 0x10) || (packet[3] & 0xC0)) /* no payload, or scrambled */
+	if (!(packet[3] & 0x10)) /* no payload */
 		return;
+	if (packet[3] & 0xC0)
+	{
+		m_scrambled = true;
+		return;
+	}
 
 	int cc = packet[3] & 0x0F;
 	if (m_cc >= 0)
@@ -99,6 +104,13 @@ void eT2MIUnpacker::pushPacket(const uint8_t *packet, std::vector<uint8_t> &out)
 		offset += 1 + packet[4];
 	if (offset >= TS_SIZE)
 		return;
+
+	if (m_plp == rawPlp)
+	{
+		m_t2mi.insert(m_t2mi.end(), packet + offset, packet + TS_SIZE);
+		outputRaw(out);
+		return;
+	}
 
 	if (packet[1] & 0x40) /* payload unit start: pointer field */
 	{
@@ -141,6 +153,37 @@ void eT2MIUnpacker::pushPacket(const uint8_t *packet, std::vector<uint8_t> &out)
 		if (t2[0] == T2MI_BASEBAND_FRAME && payload >= BB_PREFIX_SIZE + BBHEADER_SIZE && body[1] == m_plp)
 			processFrame(body + BB_PREFIX_SIZE, payload - BB_PREFIX_SIZE, out);
 		used += total;
+	}
+	m_t2mi.erase(m_t2mi.begin(), m_t2mi.begin() + used);
+}
+
+/* the buffered bytes are a plain TS which is not aligned to the outer packets */
+void eT2MIUnpacker::outputRaw(std::vector<uint8_t> &out)
+{
+	size_t used = 0;
+	while (m_t2mi.size() - used > TS_SIZE)
+	{
+		/* a packet counts when the next one starts right behind it */
+		if (m_t2mi[used] != 0x47 || m_t2mi[used + TS_SIZE] != 0x47)
+		{
+			m_sync = false;
+			++used;
+			continue;
+		}
+		/* to find the alignment one sync byte more is asked for */
+		if (!m_sync)
+		{
+			if (m_t2mi.size() - used <= 2 * TS_SIZE)
+				break;
+			if (m_t2mi[used + 2 * TS_SIZE] != 0x47)
+			{
+				++used;
+				continue;
+			}
+			m_sync = true;
+		}
+		out.insert(out.end(), m_t2mi.begin() + used, m_t2mi.begin() + used + TS_SIZE);
+		used += TS_SIZE;
 	}
 	m_t2mi.erase(m_t2mi.begin(), m_t2mi.begin() + used);
 }

@@ -13,6 +13,7 @@
 #include <lib/dvb/fcc.h>
 #include <lib/dvb/specs.h>
 #include <lib/dvb/t2mi.h>
+#include <lib/dvb/t2mica.h>
 #include "filepush.h"
 
 #include <errno.h>
@@ -1719,6 +1720,7 @@ eDVBChannel::eDVBChannel(eDVBResourceManager *mgr, eDVBAllocatedFrontend *fronte
 	m_pvr_fd_dst = -1;
 	m_stream_users = 0;
 	m_t2mi_pipe = 0;
+	m_t2mi_descrambler = 0;
 	m_t2mi_mode = false;
 
 	m_skipmode_n = m_skipmode_m = m_skipmode_frames = 0;
@@ -1798,6 +1800,8 @@ void eDVBChannel::frontendStateChanged(iDVBFrontend*fe)
 
 void eDVBChannel::stopT2MI()
 {
+	delete m_t2mi_descrambler;
+	m_t2mi_descrambler = 0;
 	delete m_t2mi_pipe;
 	m_t2mi_pipe = 0;
 }
@@ -1814,7 +1818,7 @@ bool eDVBChannel::updateT2MI(bool locked)
 		pid = data->getT2MIPid();
 	}
 
-	m_t2mi_mode = plp >= 0 && pid >= 0 && !eDVBFrontendHasNativeT2MI(m_frontend->get().getSlotID());
+	m_t2mi_mode = plp >= 0 && pid >= 0 && (plp == eT2MIUnpacker::rawPlp || !eDVBFrontendHasNativeT2MI(m_frontend->get().getSlotID()));
 
 	if (m_t2mi_pipe && (!locked || !m_t2mi_mode || !m_t2mi_pipe->matches(pid, plp)))
 		stopT2MI();
@@ -1851,6 +1855,11 @@ bool eDVBChannel::updateT2MI(bool locked)
 		stopT2MI();
 		return false;
 	}
+
+		/* the outer PID may be scrambled */
+	unsigned long hash = ((unsigned long)data->getOrbitalPosition() << 16)
+		| ((data->getFrequency() / 1000) & 0xFFFF) | ((data->getPolarization() & 1) << 15);
+	m_t2mi_descrambler = new eDVBT2MIDescrambler(ePtr<iDVBDemux>(&source->get()), pid, hash);
 	return true;
 }
 
