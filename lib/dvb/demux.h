@@ -54,6 +54,7 @@ private:
 	friend class eDVBPCR;
 	friend class eDVBTText;
 	friend class eDVBTSRecorder;
+	friend class eDVBT2MIPipe;
 	friend class eDVBCAService;
 	friend class eTSMPEGDecoder;
 	sigc::signal<void(int)> m_event;

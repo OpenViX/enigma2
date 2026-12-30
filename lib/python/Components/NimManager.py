@@ -672,9 +672,8 @@ class NIM:
 		return multistream
 
 	def isT2MI(self):
-		# Check if t2mi feature exists using procfs due to missing FE_CAN_T2MI in DVB API
-		# TODO: Ask manufactures to add /proc/stb/frontend/%d/t2mi entry on supported frontends
-		return path.exists("/proc/stb/frontend/%d/t2mi" % self.frontend_id)
+		# Drivers with /proc/stb/frontend/%d/t2mi decapsulate themselves, for all others eDVBChannel does it in software
+		return True
 
 	def supportsBlindScan(self):
 		return self.supports_blind_scan
