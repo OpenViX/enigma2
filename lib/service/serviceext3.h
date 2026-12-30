@@ -295,6 +295,10 @@ private:
 	void showGraphicCue(const GraphicCue &cue);
 	void clearSubtitles();
 	int positionMs();
+	void startTrick(int ratio);
+	void startJumps(int ratio);
+	void jump();
+	void endWinding();
 	void emit(int event);
 	void setCacheEntry(bool isAudio, int index);
 	std::string cutsFile() const; /* empty: not a local file, the cuts are kept in memory only */
@@ -318,6 +322,11 @@ private:
 	GThread *m_thread;
 	std::shared_ptr<eExt3ThreadState> m_state;
 	bool m_started, m_playing, m_paused, m_stopped, m_eof_sent;
+	/* fast winding: by the player on keyframes, or by jumps where it cannot (audio only ...) */
+	int m_wind; /* speed, < 0 backwards, 0 off */
+	bool m_wind_jumps; /* m_wind is done by m_wind_timer */
+	bool m_trick_ok; /* the player has said it can wind */
+	ePtr<eTimer> m_wind_timer;
 	ePtr<eTimer> m_poll_timer, m_sub_timer, m_gfx_timer, m_gfx_hide_timer, m_passthrough_fix_timer, m_restart_timer;
 	int64_t m_launch_us; /* when the player was started */
 

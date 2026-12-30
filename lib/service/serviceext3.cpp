@@ -912,6 +912,7 @@ struct PlayerThreadArgs
 eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	: m_ref(ref), m_pump(eApp, 1, "ffplayer"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
+	  m_wind(0), m_wind_jumps(false), m_trick_ok(false),
 	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_pip_decoder(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
 	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1),
 	  m_ac3_delay(0), m_pcm_delay(0), m_cuesheet_changed(false)
@@ -939,6 +940,8 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	m_restart_timer = eTimer::create(eApp);
 	CONNECT(m_restart_timer->timeout, eServiceExt3::restartLive);
 	m_poll_timer = eTimer::create(eApp);
+	m_wind_timer = eTimer::create(eApp);
+	CONNECT(m_wind_timer->timeout, eServiceExt3::jump);
 	m_sub_timer = eTimer::create(eApp);
 	m_gfx_timer = eTimer::create(eApp);
 	m_gfx_hide_timer = eTimer::create(eApp);
@@ -1414,6 +1417,7 @@ RESULT eServiceExt3::stop()
 		return 0;
 	m_stopped = true;
 	m_restart_timer->stop();
+	endWinding();
 	saveCuesheet();
 	/* the next service may be SDR: the OSD must not stay in HDR mode */
 	if (m_osd_gamma_set)
@@ -1477,6 +1481,8 @@ void eServiceExt3::gotMessage(const eExt3Msg &m)
 		eTrace(EXT3_TAG "the player ended (%d)", m.value);
 		m_playing = false;
 		m_poll_timer->stop();
+		endWinding();
+		m_trick_ok = false;
 		/* not for a stream that ended within a minute: it would go round and round */
 		if (!m_stopped && m_length_ms <= 0 && isHttp(m_url) && extensionOf(m_url) == "m3u8" &&
 			g_get_monotonic_time() - m_launch_us > 60 * G_USEC_PER_SEC)
@@ -1874,6 +1880,8 @@ void eServiceExt3::handleLine(const std::string &line)
 	}
 	else if (key == "J")
 	{
+		if (m_wind && m_wind_jumps)
+			return; /* the position is the one of the jumps */
 		m_pos_ms = v.getInt("ms");
 		m_pos_stamp_us = g_get_monotonic_time();
 		m_pos_valid = true;
@@ -1905,6 +1913,21 @@ void eServiceExt3::handleLine(const std::string &line)
 			m_error_message = t.substr(8);
 		eTrace(EXT3_TAG "%s", text.c_str());
 	}
+	else if (key == "EPLAYER3_EXTENDED")
+		m_trick_ok = v.getInt("trick") == 1; /* sent again with 0 when the input turns out not to be windable */
+	else if (key == "PLAYBACK_FASTFORWARD" || key == "PLAYBACK_FASTBACKWARD" || key == "PLAYBACK_TRICK_FAILED")
+	{
+		/* sts: the player refused to wind (MPEG-4 part 2, live, ...); TRICK_FAILED: it gave up */
+		if (m_wind && !m_wind_jumps && (key == "PLAYBACK_TRICK_FAILED" || v.getInt("sts")))
+			startJumps(m_wind);
+	}
+	else if (key == "PLAYBACK_TRICK_END")
+	{
+		/* the winding stands at the start or the end */
+		int dir = v.getInt("dir");
+		if (m_wind && !m_wind_jumps && (dir < 0) == (m_wind < 0))
+			emit(dir < 0 ? evSOF : evEOF);
+	}
 	else if (key == "PLAYBACK_PAUSE")
 	{
 		if (!v.getInt("sts"))
@@ -1920,7 +1943,9 @@ void eServiceExt3::handleLine(const std::string &line)
 	}
 	else if (key == "PLAYBACK_OPEN" || key == "OUTPUT_OPEN")
 		eTrace(EXT3_TAG "%s", text.c_str());
-	else if (key == "PLAYBACK_STOP" || key == "PLAYBACK_SEEK" || key == "PLAYBACK_SEEK_ABS" || key == "s_c" || key == "s_s" || key == "BR" ||
+	else if (key == "PLAYBACK_SEEK" || key == "PLAYBACK_SEEK_ABS")
+		eDebug(EXT3_TAG "%s", text.c_str());
+	else if (key == "PLAYBACK_STOP" || key == "s_c" || key == "s_s" || key == "BR" ||
 		key == "EXTENDED" || key == "c_l" || key == "a_m")
 	{
 	}
@@ -2088,10 +2113,14 @@ int eServiceExt3::positionMs()
 	if (!m_pos_valid)
 		return 0;
 	int ms = m_pos_ms;
-	if (m_playing && !m_paused)
+	/* not while the player winds: it reports the keyframe on screen, carried on by the speed the position
+	 * ran ahead (at 128x by up to two minutes) and fell back with the next report */
+	if (m_playing && !m_paused && !(m_wind && !m_wind_jumps))
 	{
 		gint64 d = (g_get_monotonic_time() - m_pos_stamp_us) / 1000;
-		ms += (int)std::min<gint64>(std::max<gint64>(d, 0), 1000);
+		d = std::min<gint64>(std::max<gint64>(d, 0), 1000);
+		ms += (int)d;
+		ms = std::max(0, m_length_ms > 0 ? std::min(ms, m_length_ms) : ms);
 	}
 	return ms;
 }
@@ -2116,7 +2145,8 @@ RESULT eServiceExt3::isCurrentlySeekable()
 {
 	/* also without a length (catchup, live), as eServiceMP3: without it the skins and plugins do not ask for the play
 	 * position. A seek in such a stream still fails in seekTo() / seekRelative() */
-	return m_playing ? 1 : 0;
+	/* 2: fast winding (InfoBarSeek) */
+	return m_playing ? (m_length_ms > 0 ? 3 : 1) : 0;
 }
 
 RESULT eServiceExt3::seekTo(pts_t to)
@@ -2124,10 +2154,18 @@ RESULT eServiceExt3::seekTo(pts_t to)
 	if (!m_playing || m_length_ms <= 0)
 		return -1;
 	int ms = (int)(to / 90);
+	/* negative: from the end (InfoBar does this when a winding reaches it) */
+	if (to < 0)
+		ms = std::max(0, m_length_ms + ms - 5000);
+	if (to < 0)
+		endWinding();
+	eDebug(EXT3_TAG "seek to %d s (at %d ms of %d ms)", ms / 1000, positionMs(), m_length_ms);
 	send("gc" + std::to_string(ms / 1000) + "\n");
 	m_pos_ms = ms;
 	m_pos_stamp_us = g_get_monotonic_time();
 	clearSubtitles();
+	if (m_wind)
+		startJumps(m_wind); /* the seek ends the winding of the player: it goes on from here by jumps */
 	return 0;
 }
 
@@ -2138,16 +2176,93 @@ RESULT eServiceExt3::seekRelative(int direction, pts_t to)
 	int sec = (int)(direction * (to / 90000));
 	if (!sec)
 		return 0;
+	eDebug(EXT3_TAG "seek by %d s (at %d ms of %d ms)", sec, positionMs(), m_length_ms);
 	send("kc" + std::to_string(sec) + "\n");
 	m_pos_ms = std::max(0, positionMs() + sec * 1000);
 	m_pos_stamp_us = g_get_monotonic_time();
 	clearSubtitles();
+	if (m_wind)
+		startJumps(m_wind);
 	return 0;
 }
 
 RESULT eServiceExt3::setTrickmode(int trick) { return -1; }
 RESULT eServiceExt3::setSlowMotion(int ratio) { return -1; }
-RESULT eServiceExt3::setFastForward(int ratio) { return (ratio == 0 || ratio == 1) ? unpause() : -1; }
+
+RESULT eServiceExt3::setFastForward(int ratio)
+{
+	if (ratio == 0 || ratio == 1)
+		return unpause();
+	if (!m_playing || !m_pos_valid || m_length_ms <= 0)
+		return -1;
+	/* the player winds on the keyframes of the picture; audio only goes by jumps.
+	 * /tmp/ffplayer_no_trick: jumps always, to compare */
+	if (m_trick_ok && !m_video.description.empty() && access("/tmp/ffplayer_no_trick", F_OK) != 0)
+		startTrick(ratio);
+	else
+		startJumps(ratio);
+	return 0;
+}
+
+void eServiceExt3::startTrick(int ratio)
+{
+	m_pos_ms = positionMs();
+	m_pos_stamp_us = g_get_monotonic_time();
+	m_wind_timer->stop();
+	m_wind = ratio;
+	m_wind_jumps = false;
+	m_paused = false;
+	clearSubtitles();
+	eTrace(EXT3_TAG "wind %dx on keyframes from %d ms", ratio, m_pos_ms);
+	send((ratio > 0 ? "f" : "b") + std::to_string(std::abs(ratio)) + "\n");
+}
+
+void eServiceExt3::startJumps(int ratio)
+{
+	m_pos_ms = positionMs();
+	m_pos_stamp_us = g_get_monotonic_time();
+	/* the player does not seek while paused, and ends a winding of its own with c */
+	if (m_paused || (m_wind && !m_wind_jumps))
+		send("c\n");
+	m_paused = false;
+	m_wind = ratio;
+	m_wind_jumps = true;
+	eTrace(EXT3_TAG "wind %dx by jumps from %d ms", ratio, m_pos_ms);
+	/* a seek in a network stream takes longer than in a file */
+	m_wind_timer->start(m_url.find("://") != std::string::npos && m_url.compare(0, 7, "file://") != 0 ? 1000 : 500, false);
+}
+
+void eServiceExt3::jump()
+{
+	if (!m_playing || !m_wind || !m_wind_jumps || m_length_ms <= 0)
+	{
+		endWinding();
+		return;
+	}
+	gint64 now = g_get_monotonic_time();
+	/* the time since the last jump at the speed asked for, what played meanwhile included */
+	int ms = m_pos_ms + (int)((now - m_pos_stamp_us) / 1000) * m_wind;
+	bool end = m_wind > 0 && ms >= m_length_ms - 2000;
+	bool start = m_wind < 0 && ms <= 0;
+	if (end || start)
+	{
+		endWinding();
+		emit(end ? evEOF : evSOF);
+		return;
+	}
+	m_pos_ms = ms;
+	m_pos_stamp_us = now;
+	send("gc" + std::to_string(ms / 1000) + "\n");
+	clearSubtitles();
+}
+
+/* forgets a winding, the player is not told */
+void eServiceExt3::endWinding()
+{
+	m_wind_timer->stop();
+	m_wind = 0;
+	m_wind_jumps = false;
+}
 
 RESULT eServiceExt3::pause()
 {
@@ -2155,6 +2270,8 @@ RESULT eServiceExt3::pause()
 		return -1;
 	m_pos_ms = positionMs();
 	m_pos_stamp_us = g_get_monotonic_time();
+	/* a winding of the player ends with the pause, its picture stays */
+	endWinding();
 	m_paused = true;
 	send("p\n");
 	return 0;
@@ -2164,6 +2281,8 @@ RESULT eServiceExt3::unpause()
 {
 	if (!m_playing)
 		return -1;
+	m_pos_ms = m_paused ? m_pos_ms : positionMs();
+	endWinding();
 	m_paused = false;
 	m_pos_stamp_us = g_get_monotonic_time();
 	send("c\n");
