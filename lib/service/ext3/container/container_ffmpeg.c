@@ -67,6 +67,7 @@
 #include "common.h"
 #include "misc.h"
 #include "hisi_ao.h"
+#include "bcm_ao.h"
 #include "debug.h"
 #include "aac.h"
 #include "pcm.h"
@@ -1960,6 +1961,7 @@ static char* VideoCodec2Encoding(int32_t codec_id, int32_t *version)
 
 static int TrueHDPassthrough(void);
 static int HisiPassthrough(void);
+static int BcmPassthrough(void);
 static int HisiSetToDownmix(void);
 
 static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extradata, int extradata_size, int profile, int32_t *version)
@@ -2030,6 +2032,8 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_MLP:
         if (AV_CODEC_ID_TRUEHD == codec_id && HisiPassthrough())
             return HISI_AO_TRUEHD;
+        if (AV_CODEC_ID_TRUEHD == codec_id && BcmPassthrough())
+            return BCM_AO_TRUEHD;
         return TrueHDPassthrough() ? "A_TRUEHD" : "A_IPCM";
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 21, 100)
     /* no receiver decodes AC-4: always the software decoder */
@@ -4360,6 +4364,16 @@ static int HisiPassthrough(void)
     if (truehd_ac3_transcode)
         return 0;
     return HisiAoAvailable();
+}
+
+/* the same on Broadcom receivers (output/bcm_ao.c) */
+static int BcmPassthrough(void)
+{
+    if (pcm_audio_export_enabled || stereo_software_decoder)
+        return 0;
+    if (truehd_ac3_transcode)
+        return 0;
+    return BcmAoAvailable();
 }
 
 /* the encoders of the linked FFmpeg: AUDIO_XCODE_AC3 | AUDIO_XCODE_AAC | AUDIO_XCODE_EAC3 */
@@ -8290,6 +8304,12 @@ static int32_t update_tracks(Context_t *context, char *filename, int32_t initial
                                       (int)get_codecpar(stream)->extradata_size, \
                                       (int)get_codecpar(stream)->profile, &version);
 
+            /* the HDMI output runs at 192 kHz for it: not for 44.1, 88.2 and 176.4 kHz */
+            if (encoding != NULL && !strcmp(encoding, BCM_AO_TRUEHD) && get_codecpar(stream)->sample_rate % 48000)
+            {
+                encoding = "A_IPCM";
+            }
+
             if(encoding != NULL && !strncmp(encoding, "A_IPCM", 6) && insert_pcm_as_lpcm)
             {
                 encoding = "A_LPCM";
@@ -9538,6 +9558,15 @@ static int32_t container_ffmpeg_switch_audio(Context_t *context, int32_t *arg)
             audioBacklogEnd - audioBacklogNext);
     }
     audioCheckUntilUs = audioBacklogNext != audioBacklogEnd ? av_gettime_relative() + AUDIO_CHECK_US : 0;
+    {
+        /* TrueHD through bcm_ao.c: the DVB audio decoder, whose clock is watched,
+         * does not play it */
+        Track_t *selected = NULL;
+        if (context->manager->audio)
+            context->manager->audio->Command(context, MANAGER_GET_TRACK, &selected);
+        if (selected && selected->Encoding && !strcmp(selected->Encoding, BCM_AO_TRUEHD))
+            audioCheckUntilUs = 0;
+    }
     audioCheckAheadUs = 0;
     audioCheckTries = 0;
     /* the seek resets all of this and more */

@@ -34,6 +34,7 @@
 #include "misc.h"
 #include "writer.h"
 #include "hisi_ao.h"
+#include "bcm_ao.h"
 #include "common.h"
 #include "debug.h"
 
@@ -417,9 +418,13 @@ Writer_t* getWriter(char* encoding)
         return &WriterAudioHisiAoAC3;
     if (0 == strcmp(encoding, HISI_AO_EAC3))
         return &WriterAudioHisiAoEAC3;
+    if (0 == strcmp(encoding, BCM_AO_TRUEHD))
+        return &WriterAudioBcmAoTrueHD;
     /* another audio codec: the DVB device plays it, the output is free */
     if (0 == strncmp(encoding, "A_", 2))
+    {
         HisiAoRelease();
+    }
 
     for (i = 0; AvailableWriter[i] != NULL; i++)
     {

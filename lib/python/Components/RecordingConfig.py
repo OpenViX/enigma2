@@ -32,8 +32,8 @@ def InitRecordingConfig():
 	config.misc.ext3_wma_swdec = ConfigYesNo(default=False)
 	config.misc.ext3_lpcm_injection = ConfigYesNo(default=False)
 	config.misc.ext3_no_pcm_resampling = ConfigYesNo(default=False)
-	# HD audio the box can neither pass through nor decode: transcoded to Dolby Digital (+)
-	config.misc.ext3_heaac_aaclc = ConfigYesNo(default=False)
+	# HE-AAC to AAC-LC: Must be enabled otherwise HE-AAC audio will always be silent
+	config.misc.ext3_heaac_aaclc = ConfigYesNo(default=True)
 	# writes the timeline of the FFPlayer to /tmp/ffplayer.log
 	config.misc.ext3_debug = ConfigYesNo(default=False)
 	config.recording.margin_before = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=3, wraparound=True)

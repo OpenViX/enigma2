@@ -48,6 +48,7 @@
 #include "output.h"
 #include "writer.h"
 #include "hisi_ao.h"
+#include "bcm_ao.h"
 #include "misc.h"
 #include "pes.h"
 
@@ -811,7 +812,7 @@ int LinuxDvbAudioHold(int hold)
     return ioctl(fd, AUDIO_CONTINUE, 0);
 }
 
-/* for hisi_ao.c, which paces its audio by the picture; no mutex, the caller
+/* for hisi_ao.c and bcm_ao.c, which pace their audio by the picture; no mutex, the caller
  * is a thread that is joined while it is held */
 int LinuxDvbVideoPts(unsigned long long *pts)
 {
@@ -1117,7 +1118,10 @@ int LinuxDvbClose(Context_t  *context, char *type)
     /* the process must not end holding the audio track of the SoC: what plays
      * next on the DVB audio device gets no bitstream passthrough then */
     if (audio)
+    {
         HisiAoRelease();
+        BcmAoRelease();
+    }
 
     /* closing stand alone is not allowed, so prevent
      * user from closing and don't call stop. stop will
@@ -1493,6 +1497,10 @@ int LinuxDvbPlay(Context_t  *context, char *type) {
         writer = getWriter(Encoding);
         if (writer && Encoding && 0 == strncmp(Encoding, "A_HIAO/", 7))
             HisiAoPrepare();
+        if (writer && Encoding && 0 == strncmp(Encoding, "A_BCMAO/", 8))
+            BcmAoPrepare();
+        else
+            BcmAoRelease();
         dts_hd_pending = writer && AUDIOTYPE_DTS == writer->caps->dvbStreamType && LinuxDvbDtsHdModeUsable();
 
         if (writer == NULL)
@@ -1753,6 +1761,8 @@ int LinuxDvbPause(Context_t  *context __attribute__((unused)), char *type) {
         }
     }
 
+    if (audio)
+        BcmAoPause(1);
     if (audio && audiofd != -1)
     {
         if (ioctl(audiofd, AUDIO_PAUSE, NULL) == -1)
@@ -1783,6 +1793,8 @@ int LinuxDvbContinue(Context_t  *context __attribute__((unused)), char * type) {
         }
     }
 
+    if (audio)
+        BcmAoPause(0);
     if (audio && audiofd != -1)
     {
         if (ioctl(audiofd, AUDIO_CONTINUE, NULL) == -1)
@@ -1891,6 +1903,9 @@ int LinuxDvbAVSync(Context_t  *context, char *type __attribute__((unused))) {
     return ret;
 }
 
+/* LinuxDvbClear() has ended the TrueHD output for a switch that comes next */
+static int bcmReleased = 0;
+
 /* Whether a clear of the audio buffer restarts the decoder too, for a codec
  * the receiver can pass on as a bitstream. EP3_CLEAR_RESTART=0 in the
  * environment keeps the clear alone. eac3Box: LinuxDvbEac3NeedsRestart(),
@@ -1960,9 +1975,18 @@ int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type)
                     linuxdvb_err("failed to obtain audio encoding\n");
                     ret = cERR_LINUXDVB_ERROR;
                 }
-                /* hi_ao.c: drops what is queued from before the seek */
-                if (writer && writer->reset && 0 == strncmp(encoding, "A_HIAO/", 7))
+                /* hisi_ao.c, bcm_ao.c: drops what is queued from before the seek */
+                if (writer && writer->reset && (0 == strncmp(encoding, "A_HIAO/", 7) ||
+                                                0 == strncmp(encoding, "A_BCMAO/", 8)))
                     writer->reset();
+                /* A switch away from TrueHD can seek first, with the new track
+                 * selected already. The restart below would take the decoder from
+                 * the output that still plays, and leave its buffer full */
+                if (writer && encoding && 0 != strncmp(encoding, "A_BCMAO/", 8) && BcmAoRunning())
+                {
+                    BcmAoRelease();
+                    bcmReleased = 1;
+                }
                 if (writer && writer->caps->dvbStreamType == AUDIOTYPE_RAW)
                 {
                     if (writer->reset)
@@ -2189,7 +2213,21 @@ int LinuxDvbSwitch(Context_t  *context, char *type)
                  * stop leaves them silent. The first switch after a DD+ start
                  * (eac3Settled == 0) still takes the full restart below, which
                  * is what un-sticks that first start. */
-                if (writer && LinuxDvbSwitchByFlush(context, writer, eac3Box))
+                /* from one TrueHD track to another: what is queued of the old one
+                 * must not play on, the new one starts at the position */
+                const int bcmAo = writer && Encoding && 0 == strncmp(Encoding, "A_BCMAO/", 8);
+                const int bcmRunning = BcmAoRunning() || bcmReleased;
+                bcmReleased = 0;
+                if (bcmAo && !context->playback->isDash)
+                    writer->reset();
+                /* another codec: the DVB decoder gets the audio output back */
+                if (!bcmAo)
+                    BcmAoRelease();
+
+                /* To TrueHD or away from it takes the restart: it has the codec
+                 * number of AC3, and a packet of the new track that is written
+                 * just before the switch makes it look like the last writer */
+                if (writer && bcmAo == bcmRunning && LinuxDvbSwitchByFlush(context, writer, eac3Box))
                 {
                     linuxdvb_err("audio switch: codec %d, flush only, decoder kept running\n", currentAudioBypass);
                     if (ioctl(audiofd, AUDIO_CLEAR_BUFFER, 0) == -1)
@@ -2271,6 +2309,12 @@ int LinuxDvbSwitch(Context_t  *context, char *type)
                         goto audio_switch_done;
                     }
                     timing_after_switch = 1;
+                }
+                /* before the DVB decoder is started, as in LinuxDvbPlay() */
+                if (bcmAo)
+                {
+                    BcmAoPrepare();
+                    BcmAoPause(context->playback->isPaused);
                 }
                 audioRunning = true;
                 if (ioctl(audiofd, AUDIO_PLAY, 0) == -1)
