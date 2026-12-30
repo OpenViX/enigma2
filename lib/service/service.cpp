@@ -235,19 +235,48 @@ eServiceCenter::~eServiceCenter()
 
 DEFINE_REF(eServiceCenter);
 
-/* the factory that plays and records references of this type, NULL if there is none */
-iServiceHandler *eServiceCenter::playbackHandler(int type)
+std::map<std::string, int> eServiceCenter::player_override;
+
+void eServiceCenter::setPlayer(const eServiceReference &ref, int type)
 {
-	std::map<int,int>::const_iterator r = playback_redirect.find(type);
+	if (type)
+		player_override[ref.toCompareString()] = type;
+	else
+		player_override.erase(ref.toCompareString());
+}
+
+int eServiceCenter::getPlayer(const eServiceReference &ref)
+{
+	return instance ? instance->playbackType(ref) : ref.type;
+}
+
+/* the choice made for the service comes first, then the redirect of its type */
+int eServiceCenter::playbackType(const eServiceReference &ref)
+{
+	if (ref.flags & eServiceReference::noRedirect)
+		return ref.type;
+	if (!player_override.empty())
+	{
+		std::map<std::string, int>::const_iterator o = player_override.find(ref.toCompareString());
+		if (o != player_override.end() && handler.count(o->second))
+			return o->second;
+	}
+	std::map<int,int>::const_iterator r = playback_redirect.find(ref.type);
 	if (r != playback_redirect.end() && handler.count(r->second))
-		type = r->second;
-	std::map<int,ePtr<iServiceHandler> >::iterator i = handler.find(type);
+		return r->second;
+	return ref.type;
+}
+
+/* the factory that plays and records this reference, NULL if there is none */
+iServiceHandler *eServiceCenter::playbackHandler(const eServiceReference &ref)
+{
+	std::map<int,ePtr<iServiceHandler> >::iterator i = handler.find(playbackType(ref));
 	return i == handler.end() ? nullptr : (iServiceHandler*)i->second;
 }
 
 RESULT eServiceCenter::play(const eServiceReference &ref, ePtr<iPlayableService> &ptr)
 {
-	iServiceHandler *h = playbackHandler(ref.type);
+	iServiceHandler *h = playbackHandler(ref);
 	if (!h)
 	{
 		ptr = nullptr;
@@ -258,7 +287,7 @@ RESULT eServiceCenter::play(const eServiceReference &ref, ePtr<iPlayableService>
 
 RESULT eServiceCenter::record(const eServiceReference &ref, ePtr<iRecordableService> &ptr)
 {
-	iServiceHandler *h = playbackHandler(ref.type);
+	iServiceHandler *h = playbackHandler(ref);
 	if (!h)
 	{
 		ptr = nullptr;

@@ -24,6 +24,7 @@ from Components.Sources.List import List
 from Components.Sources.RdsDecoder import RdsDecoder
 from Components.Sources.ServiceEvent import ServiceEvent
 from Components.Sources.StaticText import StaticText
+from Components.ServicePlayer import serviceplayer
 from Components.SystemInfo import SystemInfo
 from Plugins.Plugin import PluginDescriptor
 from RecordTimer import AFTEREVENT
@@ -350,6 +351,8 @@ class ChannelContextMenu(Screen):
 							add(_("Stop using as startup service"), self.unsetStartupService, 0, "1")
 						else:
 							add(_("Set as startup service"), self.setStartupService, 0, "1")
+						if SystemInfo["Ext3Service"] and serviceplayer.isIPTV(current):
+							add(_("Play service with GStreamer") if serviceplayer.player(current) == 5002 else _("Play service with FFPlayer"), self.togglePlayer, 1, "2")
 						if not (current_sel_path):
 							add(_("Play service without streamrelay") if Screens.InfoBar.InfoBar.instance.checkStreamrelay(current) else _("Play service with streamrelay"), self.toggleStreamrelay, 1, "2")
 							add(_("Uncover dashed flickering line for this service") if Screens.InfoBar.InfoBar.instance.checkHideVBI(current) else _("Cover dashed flickering line for this service"), self.toggleVBI, 1, "3")
@@ -454,6 +457,10 @@ class ChannelContextMenu(Screen):
 	def toggleVBI(self):
 		Screens.InfoBar.InfoBar.instance.ToggleHideVBI(self.csel.getCurrentSelection())
 		Screens.InfoBar.InfoBar.instance.showHideVBI()
+		self.close()
+
+	def togglePlayer(self):
+		serviceplayer.toggle(self.session.nav, self.csel.getCurrentSelection())
 		self.close()
 
 	def toggleStreamrelay(self):

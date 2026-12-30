@@ -259,6 +259,7 @@
 		<item level="2" text="Initial rewind speed" description="Configure the initial rewind speed. When you press the rewind button, rewinding will start at this speed.">config.seek.enter_backward</item>
 		<item level="2" text="Display message before playing next movie" description="When enabled, a popup message will be shown when a movie has finished and the next one will start.">config.usage.next_movie_msg</item>
 		<item level="2" text="Offline decode delay (ms)" description="Configure the offline decoding delay (in milliseconds). The configured delay is observed at each control word parity change.">config.recording.offline_decode_delay</item>
+		<item level="1" text="Play 4097 services with FFPlayer" description="Play and record 4097 services with the built in FFPlayer instead of the default player. Takes effect with the next service that is started." requires="Ext3Service">config.misc.ext3_4097</item>
 		<item level="2" text="MP3 software decoding (FFPlayer)" description="Decode MP3 in software in the FFPlayer instead of using the box decoder." requires="Ext3Service">config.misc.ext3_mp3_swdec</item>
 		<item level="2" text="WMA software decoding (FFPlayer)" description="Decode WMA in software in the FFPlayer instead of using the box decoder." requires="Ext3Service">config.misc.ext3_wma_swdec</item>
 		<item level="2" text="LPCM injection (FFPlayer)" description="Send LPCM audio to the box as injected PCM in the FFPlayer." requires="Ext3Service">config.misc.ext3_lpcm_injection</item>

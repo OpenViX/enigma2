@@ -9,6 +9,7 @@ from Components.Sources.StreamService import StreamServiceList
 from Components.SystemInfo import SystemInfo
 from Screens.InfoBar import InfoBar
 from Screens.InfoBarGenerics import streamrelay
+from Components.ServicePlayer import serviceplayer
 import Screens.Standby
 from ServiceReference import ServiceReference  # noqa: F401
 from Tools.BoundFunction import boundFunction
@@ -231,6 +232,7 @@ class Navigation:
 						playref, is_async_play = ret
 					if is_async_play or playref.toString() != playref_str_orig:
 						break
+				serviceplayer.follow(self.currentlyPlayingServiceReference, playref)
 
 				self.currentlyPlayingServiceOrGroup = ref
 
@@ -377,8 +379,10 @@ class Navigation:
 			if ref.flags & eServiceReference.isGroup:
 				ref = getBestPlayableServiceReference(ref, eServiceReference(), simulate)
 			ref = streamrelay.streamrelayChecker(ref)[0]
+			source_ref = ref
 			for f in Navigation.recordServiceExtensions:
 				ref = f(self, ref)
+			serviceplayer.follow(source_ref, ref)
 			service = ref and self.pnav and self.pnav.recordService(ref, simulate)
 			if service is None:
 				print("[Navigation] record returned non-zero")

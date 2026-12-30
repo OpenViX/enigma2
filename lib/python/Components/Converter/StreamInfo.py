@@ -1,5 +1,6 @@
 from Components.Converter.Converter import Converter
 from Components.Element import cached
+from Components.SystemInfo import SystemInfo
 from Screens.InfoBarGenerics import streamrelay
 import NavigationInstance
 from enigma import iPlayableService
@@ -32,7 +33,7 @@ class StreamInfo(Converter):
 			elif '%3a' in refstr and strtype.startswith('4097:0:'):
 				return 'MediaPlayer'
 			elif '%3a' in refstr and strtype.startswith('5001:0:'):
-				return 'GstPlayer'
+				return 'ExtePlayer3' if SystemInfo["Ext3Service"] else 'GstPlayer'  # the built in FFPlayer plays 5001 too
 			elif '%3a' in refstr and strtype.startswith('5002:0:'):
 				return 'ExtePlayer3'
 		return ''

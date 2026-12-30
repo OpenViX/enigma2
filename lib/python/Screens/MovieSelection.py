@@ -481,6 +481,7 @@ class MovieContextMenu(Screen, ProtectedScreen):
 			# Plugins expect a valid selection, so only include them if we selected a non-dir
 			if not (service.flags & eServiceReference.mustDescent):
 				append_to_menu(menu, (_("Play with FFPlayer"), csel.playWithFfmpeg), key="bullet")
+				append_to_menu(menu, (_("Play with GStreamer"), csel.playWithGstreamer), key="bullet")
 				for p in plugins.getPlugins(PluginDescriptor.WHERE_MOVIELIST):
 					append_to_menu(menu, (p.description, boundFunction(p, session, service)), key="bullet")
 
@@ -1176,14 +1177,21 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 			print("[MovieSelection] DVD Player not installed:", e)
 
 	def playWithFfmpeg(self):
-		# plays the selected file with the built in 5002 (ffmpeg) player instead of the default one
+		# plays the selected file with the built in 5002 (ffmpeg) player
+		self.playWithPlayer(5002, 0)
+
+	def playWithGstreamer(self):
+		# plays the selected file with the 4097 player, also when 4097 is redirected to FFPlayer
+		self.playWithPlayer(4097, eServiceReference.noRedirect)
+
+	def playWithPlayer(self, servicetype, flags):
 		current = self.getCurrent()
 		if current is not None and not (current.flags & eServiceReference.mustDescent):
-			Screens.InfoBar.InfoBar.instance.checkTimeshiftRunning(boundFunction(self.playWithFfmpegCallback, current))
+			Screens.InfoBar.InfoBar.instance.checkTimeshiftRunning(boundFunction(self.playWithPlayerCallback, current, servicetype, flags))
 
-	def playWithFfmpegCallback(self, current, answer):
+	def playWithPlayerCallback(self, current, servicetype, flags, answer):
 		if answer:
-			ref = eServiceReference(5002, 0, current.getPath())
+			ref = eServiceReference(servicetype, flags, current.getPath())
 			ref.setName(current.getName())
 			self.saveconfig()
 			self.closeMoviePlayerOnExit = False
