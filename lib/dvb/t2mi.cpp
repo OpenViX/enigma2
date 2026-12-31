@@ -9,6 +9,7 @@
 #include <linux/dvb/dmx.h>
 
 #include <lib/base/eerror.h>
+#include <lib/base/ebase.h>
 #include <lib/dvb/demux.h>
 #include <lib/dvb/frontendparms.h>
 #include <lib/dvb/t2mi.h>
@@ -31,13 +32,19 @@ static void t2mi_signal_handler(int)
 
 eDVBT2MIPipe::eDVBT2MIPipe(int pid, int plp):
 	m_pid(pid), m_plp(plp), m_source_fd(-1), m_target_fd(-1), m_stop(false), m_running(false),
-	m_unpacker(pid, plp)
+	m_unpacker(pid, plp), m_messagepump(eApp, 0, "eDVBT2MIPipe")
 {
+	CONNECT(m_messagepump.recv_msg, eDVBT2MIPipe::recvMessage);
 }
 
 eDVBT2MIPipe::~eDVBT2MIPipe()
 {
 	stop();
+}
+
+void eDVBT2MIPipe::recvMessage(const int &)
+{
+	scrambled();
 }
 
 int eDVBT2MIPipe::start(eDVBDemux &source, eDVBDemux &target)
@@ -175,6 +182,7 @@ void eDVBT2MIPipe::thread()
 		{
 			warned_scrambled = true;
 			eDebug("[eDVBT2MIPipe] pid %d is scrambled, waiting for the softcam", m_pid);
+			m_messagepump.send(0);
 		}
 		start += length;
 		fill -= start;
