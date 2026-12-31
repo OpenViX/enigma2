@@ -2060,7 +2060,9 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_PCM_S32BE:
     case AV_CODEC_ID_PCM_U32LE:
     case AV_CODEC_ID_PCM_U32BE:
-        return pcm_resampling ? "A_IPCM" : "A_PCM";
+        /* HiSilicon set to downmix: always through the resampler, which
+         * makes stereo of at most 48 kHz */
+        return (pcm_resampling || (STB_HISILICON == GetSTBType() && HisiSetToDownmix())) ? "A_IPCM" : "A_PCM";
     /* DVD and Blu-ray LPCM: decoded, and written as DVD LPCM */
     case AV_CODEC_ID_PCM_DVD:
     case AV_CODEC_ID_PCM_BLURAY:
@@ -6277,14 +6279,13 @@ static void FFMPEGThread(Context_t *context)
                                 out_sample_rate = *rate ? *rate : 44100;
                             }
 
-                            /* HiSilicon set to downmix: the multichannel and high
-                             * rate PCM of TrueHD/MLP does not play there. In any
+                            /* HiSilicon set to downmix: multichannel and high
+                             * rate PCM does not play there, of any codec. In any
                              * other setting the channels stay, the box may encode
                              * them again (Dolby Digital +) */
-                            const int32_t hisi_truehd = STB_HISILICON == GetSTBType() &&
-                                (AV_CODEC_ID_TRUEHD == c->codec_id || AV_CODEC_ID_MLP == c->codec_id) &&
+                            const int32_t hisi_downmix = STB_HISILICON == GetSTBType() &&
                                 HisiSetToDownmix();
-                            if (hisi_truehd)
+                            if (hisi_downmix && out_sample_rate > 48000)
                             {
                                 out_sample_rate = 48000;
                             }
@@ -6313,7 +6314,7 @@ static void FFMPEGThread(Context_t *context)
                             out_channel_layout = c->channel_layout;
 #endif
 
-                            uint8_t downmix = (stereo_software_decoder || hisi_truehd) && out_channels > 2 ? 1 : 0;
+                            uint8_t downmix = (stereo_software_decoder || hisi_downmix) && out_channels > 2 ? 1 : 0;
 #ifdef __sh__
                             // player2 won't play mono
                             if (out_channel_layout == AV_CH_LAYOUT_MONO)
