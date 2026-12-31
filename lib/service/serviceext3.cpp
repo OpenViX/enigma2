@@ -1353,6 +1353,16 @@ void eServiceExt3::launch()
 	}
 	/* how far behind the live edge a live DASH stream starts: 0 leaves it to the demuxer (12 s or more), a value in the
 	 * url (sapp_ffmpeg_option=live_delay=...) comes first */
+	if (extensionOf(m_url) == "mpd" && m_pip_decoder < 0 && !playerArg(m_player_args, "-t"))
+	{
+		/* the player opens only the audio track it starts with: the one that will be selected anyway */
+		const int track = m_audio_restored ? getCurrentTrack() : m_stored_audio;
+		if (track >= 0)
+		{
+			args.push_back("-t");
+			args.push_back(std::to_string(track));
+		}
+	}
 	if (extensionOf(m_url) == "mpd")
 	{
 		const int delay = eConfigManager::getConfigIntValue("config.misc.ext3_dash_live_delay", 0);
