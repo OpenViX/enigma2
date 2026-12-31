@@ -1,0 +1,1243 @@
+/*
+ * Playback on HiSilicon receivers through HI_UNF_AVPLAY (libhi_msp.so) instead
+ * of the DVB audio and video devices.
+ *
+ * Video: the writers of the DVB output build the packets, the PES header is
+ * taken off and the elementary stream goes into the AVPLAY buffer. Only codecs
+ * whose writer puts nothing but the elementary stream behind that header.
+ * Audio: always decoded to PCM by FFmpeg (container_ffmpeg.c), played by the
+ * PCM decoder of the box on a slave sound track, which needs no master role.
+ *
+ * Not used with passthrough (/proc/stb/audio/ac3).
+ *
+ * The structures and numbers are declared here as the public HiSTB SDK
+ * (V100R005C00SPC050) has them; there are no SDK headers in the build.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ */
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/uio.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "common.h"
+#include "debug.h"
+#include "misc.h"
+#include "output.h"
+#include "pcm.h"
+#include "pes.h"
+#include "writer.h"
+#include "hisi_avplay.h"
+
+#define HISI_LIBDIR          "/usr/lib/hisilicon/"
+
+#define STREAM_TYPE_ES       1
+#define CHAN_AUD             1
+#define CHAN_VID             2
+#define BUF_VID              0
+#define BUF_AUD              1
+#define ATTR_ADEC            1
+#define ATTR_VDEC            2
+#define ATTR_SYNC            6
+#define SYNC_NONE            0
+#define SYNC_AUDIO           1
+#define STOP_STILL           0
+#define STOP_BLACK           1
+#define TRACK_SLAVE          1
+#define DISPLAY1             1
+#define ZORDER_MOVETOP       0             /* HI_LAYER_ZORDER_E */
+#define CAP_LEVEL_FULLHD     4             /* HI_UNF_VCODEC_CAP_LEVEL_E */
+#define PRTCL_LEVEL_H264     1             /* HI_UNF_VCODEC_PRTCL_LEVEL_E */
+#define ASPECT_IGNORE        0             /* HI_UNF_VO_ASPECT_CVRS_E */
+#define ASPECT_LETTERBOX     1             /* whole picture, black bars */
+#define ASPECT_PAN_SCAN      2             /* screen filled, picture cut */
+#define HA_AUDIO_ID_PCM      0x81000000u
+#define VCODEC_MPEG2         0
+#define VCODEC_MPEG4         1
+#define VCODEC_H264          4
+#define VCODEC_HEVC          36
+#define NO_PTS_MS            0xffffffffu
+#define ES_PIECE_MAX         (64 * 1024)   /* audio */
+
+/* HI_UNF_STREAM_BUF_S */
+typedef struct {
+    uint8_t  *data;
+    uint32_t  size;
+} stream_buf_t;
+
+/* HI_UNF_AVPLAY_STOP_OPT_S */
+typedef struct {
+    uint32_t  timeout_ms;
+    int32_t   mode;
+} stop_opt_t;
+
+/* WAV_FORMAT_S */
+typedef struct {
+    uint16_t  format_tag;
+    uint16_t  channels;
+    uint32_t  sample_rate;
+    uint32_t  byte_rate;
+    uint16_t  block_align;
+    uint16_t  bits;
+    uint16_t  cb_size;
+    uint16_t  ext[16];
+} wav_format_t;
+
+/* HI_UNF_AVPLAY_TPLAY_OPT_S */
+typedef struct {
+    int32_t   direction;           /* 0: forward */
+    uint32_t  speed;
+    uint32_t  speed_thousandths;
+} tplay_opt_t;
+
+/* HI_UNF_ACODEC_ATTR_S: the codec, then HI_HADECODE_OPENPARAM_S */
+typedef struct {
+    uint32_t  type;
+    int32_t   dec_mode;            /* 0: PCM */
+    uint32_t  out_channels;
+    int32_t   interleaved;
+    uint32_t  out_bits;
+    uint32_t  out_rate;
+    int32_t   channel_map[8];
+    void     *private_data;
+    uint32_t  private_size;
+} acodec_attr_t;
+
+/* HI_UNF_WINDOW_ATTR_S, all zero but the display is the whole screen */
+typedef struct {
+    int32_t   disp;
+    int32_t   is_virtual;
+    int32_t   video_format;
+    int32_t   aspect[4];
+    int32_t   use_crop;
+    int32_t   crop[4];
+    int32_t   in_rect[4];
+    int32_t   out_rect[4];
+    int32_t   spare[32];
+} window_attr_t;
+
+static struct {
+    int32_t (*sys_init)(void);
+    int32_t (*init)(void);
+    int32_t (*register_acodec)(const char *);
+    int32_t (*get_default)(void *, int);
+    int32_t (*create)(const void *, uint32_t *);
+    int32_t (*destroy)(uint32_t);
+    int32_t (*chn_open)(uint32_t, int, const void *);
+    int32_t (*chn_close)(uint32_t, int);
+    int32_t (*get_attr)(uint32_t, int, void *);
+    int32_t (*set_attr)(uint32_t, int, void *);
+    int32_t (*start)(uint32_t, int, const void *);
+    int32_t (*stop)(uint32_t, int, const void *);
+    int32_t (*pause)(uint32_t, const void *);
+    int32_t (*resume)(uint32_t, const void *);
+    int32_t (*get_buf)(uint32_t, int, uint32_t, stream_buf_t *, uint32_t);
+    int32_t (*put_buf)(uint32_t, int, uint32_t, uint32_t);
+    int32_t (*get_status)(uint32_t, void *);
+    int32_t (*tplay)(uint32_t, const tplay_opt_t *);       /* optional */
+    int32_t (*get_stream_info)(uint32_t, void *);          /* optional */
+    int32_t (*set_window_attr)(uint32_t, const window_attr_t *);   /* optional */
+    int32_t (*disp_init)(void);                                    /* optional */
+    int32_t (*virtual_screen)(int, uint32_t *, uint32_t *);        /* optional */
+    int32_t (*window_zorder)(uint32_t, int);                       /* optional */
+    int32_t (*vo_init)(int);
+    int32_t (*create_window)(const window_attr_t *, uint32_t *);
+    int32_t (*destroy_window)(uint32_t);
+    int32_t (*attach_window)(uint32_t, uint32_t);
+    int32_t (*detach_window)(uint32_t, uint32_t);
+    int32_t (*enable_window)(uint32_t, int);
+    int32_t (*snd_init)(void);
+    int32_t (*snd_get_open_attr)(int, void *);
+    int32_t (*snd_open)(int, void *);
+    int32_t (*snd_get_track_attr)(int, void *);
+    int32_t (*snd_create_track)(int, void *, uint32_t *);
+    int32_t (*snd_destroy_track)(uint32_t);
+    int32_t (*snd_attach)(uint32_t, uint32_t);
+    int32_t (*snd_detach)(uint32_t, uint32_t);
+} api;
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static int requested;
+static int pip;                /* 0: the main picture, else the decoder of enigma2's picture in picture */
+static int have_player, have_video, have_audio, have_window, have_track;
+static uint32_t player, window, track;
+static window_attr_t window_attr;
+static pthread_t window_thread;
+static int window_shown;
+static int window_thread_running;
+static volatile int window_thread_quit;
+static uint32_t screen_width, screen_height;   /* what the window positions are in */
+static int video_running, audio_running, audio_configured, muted;
+static volatile int paused;
+static volatile int trick;                 /* the decoder is in its fast or slow mode */
+static volatile unsigned generation;       /* stop or clear: what waits for room is dropped */
+static int sync_ref = -1;
+static int audio_rate, audio_channels;
+static int null_fd = -1;
+
+/* one packet of a writer */
+static uint8_t *packet;
+static size_t packet_size, packet_room;
+
+#define av_log_line(fmt, x...) log_write(0, "[avplay] " fmt "\n", ## x)
+
+/* ************************************************************ libraries */
+
+static int load_libraries(void)
+{
+    /* the vendor libraries name no dependencies: what they use is loaded first */
+    static const char *deps[] = { "librt.so.1", "libm.so.6", HISI_LIBDIR "libjpeg.so.62" };
+    void *common, *msp;
+    size_t i;
+    int missing = 0;
+
+    for (i = 0; i < sizeof(deps) / sizeof(deps[0]); i++)
+        dlopen(deps[i], RTLD_LAZY | RTLD_GLOBAL);
+    common = dlopen(HISI_LIBDIR "libhi_common.so", RTLD_LAZY | RTLD_GLOBAL);
+    msp = common ? dlopen(HISI_LIBDIR "libhi_msp.so", RTLD_LAZY | RTLD_GLOBAL) : NULL;
+    if (!msp)
+    {
+        const char *err = dlerror();
+        av_log_line("cannot load the HiSilicon libraries: %s", err ? err : "?");
+        return 0;
+    }
+
+#define LOAD(field, lib, name) \
+    do { *(void **)&api.field = dlsym(lib, name); if (!api.field) { av_log_line("missing %s", name); missing = 1; } } while (0)
+    LOAD(sys_init, common, "HI_SYS_Init");
+    LOAD(init, msp, "HI_UNF_AVPLAY_Init");
+    LOAD(register_acodec, msp, "HI_UNF_AVPLAY_RegisterAcodecLib");
+    LOAD(get_default, msp, "HI_UNF_AVPLAY_GetDefaultConfig");
+    LOAD(create, msp, "HI_UNF_AVPLAY_Create");
+    LOAD(destroy, msp, "HI_UNF_AVPLAY_Destroy");
+    LOAD(chn_open, msp, "HI_UNF_AVPLAY_ChnOpen");
+    LOAD(chn_close, msp, "HI_UNF_AVPLAY_ChnClose");
+    LOAD(get_attr, msp, "HI_UNF_AVPLAY_GetAttr");
+    LOAD(set_attr, msp, "HI_UNF_AVPLAY_SetAttr");
+    LOAD(start, msp, "HI_UNF_AVPLAY_Start");
+    LOAD(stop, msp, "HI_UNF_AVPLAY_Stop");
+    LOAD(pause, msp, "HI_UNF_AVPLAY_Pause");
+    LOAD(resume, msp, "HI_UNF_AVPLAY_Resume");
+    LOAD(get_buf, msp, "HI_UNF_AVPLAY_GetBuf");
+    LOAD(put_buf, msp, "HI_UNF_AVPLAY_PutBuf");
+    LOAD(get_status, msp, "HI_UNF_AVPLAY_GetStatusInfo");
+    LOAD(vo_init, msp, "HI_UNF_VO_Init");
+    LOAD(create_window, msp, "HI_UNF_VO_CreateWindow");
+    LOAD(destroy_window, msp, "HI_UNF_VO_DestroyWindow");
+    LOAD(attach_window, msp, "HI_UNF_VO_AttachWindow");
+    LOAD(detach_window, msp, "HI_UNF_VO_DetachWindow");
+    LOAD(enable_window, msp, "HI_UNF_VO_SetWindowEnable");
+    LOAD(snd_init, msp, "HI_UNF_SND_Init");
+    LOAD(snd_get_open_attr, msp, "HI_UNF_SND_GetDefaultOpenAttr");
+    LOAD(snd_open, msp, "HI_UNF_SND_Open");
+    LOAD(snd_get_track_attr, msp, "HI_UNF_SND_GetDefaultTrackAttr");
+    LOAD(snd_create_track, msp, "HI_UNF_SND_CreateTrack");
+    LOAD(snd_destroy_track, msp, "HI_UNF_SND_DestroyTrack");
+    LOAD(snd_attach, msp, "HI_UNF_SND_Attach");
+    LOAD(snd_detach, msp, "HI_UNF_SND_Detach");
+#undef LOAD
+    *(void **)&api.tplay = dlsym(msp, "HI_UNF_AVPLAY_Tplay");
+    *(void **)&api.get_stream_info = dlsym(msp, "HI_UNF_AVPLAY_GetStreamInfo");
+    *(void **)&api.set_window_attr = dlsym(msp, "HI_UNF_VO_SetWindowAttr");
+    *(void **)&api.disp_init = dlsym(msp, "HI_UNF_DISP_Init");
+    *(void **)&api.virtual_screen = dlsym(msp, "HI_UNF_DISP_GetVirtualScreen");
+    *(void **)&api.window_zorder = dlsym(msp, "HI_UNF_VO_SetWindowZorder");
+    return !missing;
+}
+
+void HisiAvPlayRequest(int on)
+{
+    requested = on;
+}
+
+void HisiAvPlayPipSet(int decoder)
+{
+    pip = decoder;
+}
+
+static int passthrough_set(void)
+{
+    char mode[32] = "";
+    FILE *file = fopen("/proc/stb/audio/ac3", "r");
+
+    if (!file)
+        return 0;
+    if (!fgets(mode, sizeof(mode), file))
+        mode[0] = 0;
+    fclose(file);
+    return 0 == strncmp(mode, "passthrough", 11);
+}
+
+int HisiAvPlayWanted(void)
+{
+    static int loaded = -1;
+
+    /* the picture in picture has no sound: passthrough does not matter there */
+    if (!requested || STB_HISILICON != GetSTBType() || (!pip && passthrough_set()))
+        return 0;
+    if (loaded < 0)
+    {
+        loaded = load_libraries();
+        av_log_line("%s", loaded ? "available" : "not available");
+    }
+    return loaded;
+}
+
+static int vcodec_of(const char *encoding)
+{
+    if (!encoding)
+        return -1;
+    if (!strcmp(encoding, "V_MPEG2") || !strcmp(encoding, "V_MPEG1"))
+        return VCODEC_MPEG2;
+    if (!strcmp(encoding, "V_MPEG4/ISO/AVC"))
+        return VCODEC_H264;
+    if (!strcmp(encoding, "V_MPEGH/ISO/HEVC"))
+        return VCODEC_HEVC;
+    if (!strcmp(encoding, "V_MPEG4/ISO/ASP"))
+        return VCODEC_MPEG4;
+    return -1;
+}
+
+int HisiAvPlayTakesVideo(const char *encoding)
+{
+    return vcodec_of(encoding) >= 0;
+}
+
+/* ************************************************************ the player */
+
+static void set_sync(int ref)
+{
+    uint32_t attr[64];
+
+    if (ref == sync_ref || !have_player)
+        return;
+    memset(attr, 0, sizeof(attr));
+    if (api.get_attr(player, ATTR_SYNC, attr) != 0)
+        return;
+    attr[0] = ref;
+    if (api.set_attr(player, ATTR_SYNC, attr) == 0)
+        sync_ref = ref;
+}
+
+static int create_player(void)
+{
+    static int initialised;
+    static uint32_t open_attr[512];
+    uint32_t attr[64];
+    int32_t ret;
+
+    if (have_player)
+        return 0;
+    if (!initialised)
+    {
+        api.sys_init();
+        api.init();
+        if (api.disp_init)
+            api.disp_init();
+        api.vo_init(0);
+        if (!pip)
+        {
+            api.snd_init();
+            /* the sound device is normally open already: a failure is not final */
+            if (api.snd_get_open_attr(0, open_attr) == 0)
+                api.snd_open(0, open_attr);
+            api.register_acodec(HISI_LIBDIR "libHA.AUDIO.PCM.decode.so");
+        }
+        initialised = 1;
+    }
+    memset(attr, 0, sizeof(attr));
+    ret = api.get_default(attr, STREAM_TYPE_ES);
+    if (ret == 0)
+        ret = api.create(attr, &player);
+    if (ret != 0)
+    {
+        av_log_line("create failed: 0x%x", (unsigned)ret);
+        return -1;
+    }
+    have_player = 1;
+    sync_ref = -1;
+    paused = 0;
+    muted = 0;
+    return 0;
+}
+
+/* Where enigma2 wants the picture (eVideoWidget: previews in menus and skins, the screen
+ * position setting): /proc/stb/vmpeg/0/dst_*, hex, on a grid of 720x576. All zero: the whole screen */
+static int window_position(int32_t rect[4])
+{
+    static const char *names[4] = { "left", "top", "width", "height" };
+    int value[4];
+    int i;
+
+    memset(rect, 0, 4 * sizeof(rect[0]));
+    for (i = 0; i < 4; i++)
+    {
+        char path[64], text[32];
+        FILE *file;
+
+        snprintf(path, sizeof(path), "/proc/stb/vmpeg/%d/dst_%s", pip, names[i]);
+        file = fopen(path, "r");
+        if (!file)
+            return 0;
+        value[i] = fgets(text, sizeof(text), file) ? (int)strtoul(text, NULL, 16) : -1;
+        fclose(file);
+        if (value[i] < 0 || value[i] > 4096)
+            return 0;
+    }
+    if (!value[2] || !value[3])
+        return 0;
+    if (!value[0] && !value[1] && 720 == value[2] && 576 == value[3])
+        return 1;                       /* all zero in rect: the whole screen */
+    /* even numbers, as the video layer wants them */
+    rect[0] = (value[0] * screen_width / 720) & ~1;
+    rect[1] = (value[1] * screen_height / 576) & ~1;
+    rect[2] = (value[2] * screen_width / 720) & ~1;
+    rect[3] = (value[3] * screen_height / 576) & ~1;
+    return 1;
+}
+
+static int open_video(const char *encoding)
+{
+    static uint32_t codec_attr[256];
+    const int codec = vcodec_of(encoding);
+    int32_t ret;
+
+    if (codec < 0 || create_player())
+        return -1;
+    ret = -1;
+    if (pip)
+    {
+        /* HI_UNF_AVPLAY_OPEN_OPT_S: a second decoder is small, ask no more than it needs */
+        static const uint32_t small[3] = { 0, CAP_LEVEL_FULLHD, PRTCL_LEVEL_H264 };
+
+        ret = api.chn_open(player, CHAN_VID, small);
+    }
+    if (ret != 0)
+        ret = api.chn_open(player, CHAN_VID, NULL);
+    if (ret != 0)
+    {
+        av_log_line("video channel failed: 0x%x", (unsigned)ret);
+        return -1;
+    }
+    have_video = 1;
+    ret = api.get_attr(player, ATTR_VDEC, codec_attr);
+    codec_attr[0] = codec;
+    if (ret == 0)
+        ret = api.set_attr(player, ATTR_VDEC, codec_attr);
+    if (ret != 0)
+    {
+        av_log_line("video codec %d refused: 0x%x", codec, (unsigned)ret);
+        return -1;
+    }
+    /* the shape of the picture is kept until the setting for it is known */
+    memset(&window_attr, 0, sizeof(window_attr));
+    window_attr.disp = DISPLAY1;
+    window_attr.aspect[0] = ASPECT_LETTERBOX;
+    screen_width = 1280;
+    screen_height = 720;
+    if (!api.virtual_screen || api.virtual_screen(DISPLAY1, &screen_width, &screen_height) != 0 ||
+        !screen_width || !screen_height)
+    {
+        screen_width = 1280;
+        screen_height = 720;
+        av_log_line("virtual screen unknown, taken as 1280x720");
+    }
+    /* before the window shows: it may be for a preview */
+    const int placed = window_position(window_attr.out_rect);
+    ret = api.create_window(&window_attr, &window);
+    if (ret == 0)
+    {
+        have_window = 1;
+        ret = api.attach_window(window, player);
+    }
+    /* a PiP without a place yet must not cover the main picture: hidden until there is one */
+    if (ret == 0)
+        ret = api.enable_window(window, !pip || placed);
+    window_shown = !pip || placed;
+    if (ret != 0)
+    {
+        av_log_line("window failed: 0x%x", (unsigned)ret);
+        return -1;
+    }
+    return 0;
+}
+
+static int open_audio(void)
+{
+    static uint32_t track_attr[64];
+    int32_t ret;
+
+    if (create_player())
+        return -1;
+    ret = api.chn_open(player, CHAN_AUD, NULL);
+    if (ret != 0)
+    {
+        av_log_line("audio channel failed: 0x%x", (unsigned)ret);
+        return -1;
+    }
+    have_audio = 1;
+    ret = api.snd_get_track_attr(TRACK_SLAVE, track_attr);
+    if (ret == 0)
+        ret = api.snd_create_track(0, track_attr, &track);
+    if (ret == 0)
+    {
+        have_track = 1;
+        ret = api.snd_attach(track, player);
+    }
+    if (ret != 0)
+    {
+        av_log_line("sound track failed: 0x%x", (unsigned)ret);
+        return -1;
+    }
+    audio_configured = 0;
+    return 0;
+}
+
+static void stop_channel(int chan, int mode)
+{
+    stop_opt_t opt = { 0, mode };
+    int *running = CHAN_VID == chan ? &video_running : &audio_running;
+
+    if (have_player && *running)
+        api.stop(player, chan, &opt);
+    *running = 0;
+    if (CHAN_VID == chan)
+        trick = 0;
+}
+
+static void start_channel(int chan)
+{
+    int *running = CHAN_VID == chan ? &video_running : &audio_running;
+    int32_t ret;
+
+    if (!have_player || *running)
+        return;
+    /* audio starts with its first packet, which gives the format */
+    if (CHAN_AUD == chan && !audio_configured)
+        return;
+    ret = api.start(player, chan, NULL);
+    if (ret != 0)
+        av_log_line("start of channel %d failed: 0x%x", chan, (unsigned)ret);
+    else
+        *running = 1;
+    if (paused)
+        api.pause(player, NULL);
+}
+
+static int configure_audio(int rate, int channels)
+{
+    static wav_format_t wav;
+    static uint32_t buffer[256];
+    acodec_attr_t *attr = (acodec_attr_t *)buffer;
+    int32_t ret;
+
+    stop_channel(CHAN_AUD, STOP_BLACK);
+    audio_configured = 0;
+    ret = api.get_attr(player, ATTR_ADEC, buffer);
+    if (ret != 0)
+    {
+        av_log_line("no audio attributes: 0x%x", (unsigned)ret);
+        return -1;
+    }
+    memset(&wav, 0, sizeof(wav));
+    wav.format_tag = 1;
+    wav.channels = channels;
+    wav.sample_rate = rate;
+    wav.bits = 16;
+    wav.block_align = channels * 2;
+    wav.byte_rate = rate * channels * 2;
+
+    attr->type = HA_AUDIO_ID_PCM;
+    attr->dec_mode = 0;
+    attr->out_channels = 2;
+    attr->interleaved = 1;
+    attr->out_bits = 16;
+    attr->out_rate = 48000;
+    memset(attr->channel_map, 0, sizeof(attr->channel_map));
+    attr->private_data = &wav;
+    attr->private_size = sizeof(wav);
+    ret = api.set_attr(player, ATTR_ADEC, buffer);
+    if (ret != 0)
+    {
+        av_log_line("PCM %d Hz, %d channels refused: 0x%x", rate, channels, (unsigned)ret);
+        return -1;
+    }
+    av_log_line("PCM %d Hz, %d channels", rate, channels);
+    audio_rate = rate;
+    audio_channels = channels;
+    audio_configured = 1;
+    start_channel(CHAN_AUD);
+    return 0;
+}
+
+static void close_player(void)
+{
+    stop_channel(CHAN_AUD, STOP_BLACK);
+    stop_channel(CHAN_VID, STOP_BLACK);
+    if (have_window)
+    {
+        api.enable_window(window, 0);
+        api.detach_window(window, player);
+        api.destroy_window(window);
+        have_window = 0;
+    }
+    if (have_track)
+    {
+        api.snd_detach(track, player);
+        api.snd_destroy_track(track);
+        have_track = 0;
+    }
+    if (have_audio)
+    {
+        api.chn_close(player, CHAN_AUD);
+        have_audio = 0;
+    }
+    if (have_video)
+    {
+        api.chn_close(player, CHAN_VID);
+        have_video = 0;
+    }
+    if (have_player)
+    {
+        api.destroy(player);
+        have_player = 0;
+    }
+    audio_configured = 0;
+}
+
+/* Fast and slow forward of the decoder: speed in thousandths, without sound */
+static int set_trick(uint32_t thousandths)
+{
+    const tplay_opt_t opt = { 0, thousandths / 1000, thousandths % 1000 };
+    int32_t ret;
+
+    if (!have_player || !video_running || !api.tplay)
+        return -1;
+    stop_channel(CHAN_AUD, STOP_STILL);
+    ret = api.tplay(player, &opt);
+    if (ret != 0)
+    {
+        av_log_line("trick mode %u/1000 refused: 0x%x", (unsigned)thousandths, (unsigned)ret);
+        if (!trick)
+            start_channel(CHAN_AUD);
+        return -1;
+    }
+    trick = 1;
+    paused = 0;
+    return 0;
+}
+
+static void end_trick(void)
+{
+    if (!trick)
+        return;
+    api.resume(player, NULL);
+    trick = 0;
+    paused = 0;
+    start_channel(CHAN_AUD);
+}
+
+/* The audio delay enigma2 has set for PCM (service and general one together):
+ * ms, later is positive. The proc holds it in 90 kHz ticks, hex. */
+static int audio_delay_ms(void)
+{
+    static time_t read_at;
+    static int delay;
+    const time_t now = time(NULL);
+    char text[32];
+    FILE *file;
+
+    if (now == read_at)
+        return delay;
+    read_at = now;
+    file = fopen("/proc/stb/audio/audio_delay_pcm", "r");
+    if (!file)
+        return delay;
+    if (fgets(text, sizeof(text), file))
+    {
+        const int value = (int32_t)strtoul(text, NULL, 16) / 90;
+
+        /* more than enigma2 offers: not the number expected there */
+        delay = value > -10000 && value < 10000 ? value : 0;
+    }
+    fclose(file);
+    return delay;
+}
+
+/* ************************************************************** writing */
+
+/* Waits for room without the lock. A pause waits here, as a write to the DVB
+ * device does. 1: written, 0: dropped, -1: error */
+static int push(Context_t *context, int buf_id, const uint8_t *data, uint32_t len, uint32_t pts_ms, int is_video)
+{
+    const unsigned entry = generation;
+
+    while (!PlaybackDieNow(0) && entry == generation && !context->playback->isSeeking &&
+           (is_video || !context->playback->isAudioSwitching))
+    {
+        stream_buf_t buf;
+        int32_t ret = -1;
+
+        pthread_mutex_lock(&lock);
+        /* a decoder that did not start takes nothing: do not wait for it */
+        if (!(is_video ? video_running : audio_running))
+        {
+            pthread_mutex_unlock(&lock);
+            return -1;
+        }
+        if (entry == generation)
+        {
+            ret = api.get_buf(player, buf_id, len, &buf, 0);
+            if (ret == 0)
+            {
+                memcpy(buf.data, data, len);
+                ret = api.put_buf(player, buf_id, len, pts_ms);
+                pthread_mutex_unlock(&lock);
+                return ret == 0 ? 1 : -1;
+            }
+        }
+        pthread_mutex_unlock(&lock);
+        usleep(5000);
+    }
+    return 0;
+}
+
+/* WriteV of the video writers: one PES packet, gathered */
+static ssize_t gather(int fd, const struct iovec *iov, int count)
+{
+    ssize_t total = 0;
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (packet_size + iov[i].iov_len > packet_room)
+        {
+            const size_t room = (packet_size + iov[i].iov_len) * 2;
+            uint8_t *grown = realloc(packet, room);
+
+            if (!grown)
+                return -1;
+            packet = grown;
+            packet_room = room;
+        }
+        memcpy(packet + packet_size, iov[i].iov_base, iov[i].iov_len);
+        packet_size += iov[i].iov_len;
+        total += iov[i].iov_len;
+    }
+    return total;
+}
+
+/* the elementary stream behind the PES header, if there is one: 00 00 01 Ex is
+ * no start code of the streams taken here. The H.264 and HEVC writers put a
+ * marker for the DVB driver behind the header (00 00 01 31 and a version). */
+static const uint8_t *payload(const uint8_t *data, size_t *size, int marker)
+{
+    if (*size >= 9 && 0 == data[0] && 0 == data[1] && 1 == data[2] && 0xe0 == (data[3] & 0xf0))
+    {
+        const size_t header = 9 + data[8];
+
+        if (header <= *size)
+        {
+            *size -= header;
+            data += header;
+            if (marker && *size >= 5 && 0 == data[0] && 0 == data[1] && 1 == data[2] &&
+                PES_VERSION_FAKE_START_CODE == data[3])
+            {
+                *size -= 5;
+                data += 5;
+            }
+        }
+    }
+    return data;
+}
+
+static int write_video(Context_t *context, AudioVideoOut_t *out)
+{
+    WriterAVCallData_t call;
+    Writer_t *writer;
+    char *encoding = NULL;
+    const uint8_t *es;
+    size_t size;
+    uint32_t pts_ms;
+    int codec;
+
+    context->manager->video->Command(context, MANAGER_GETENCODING, &encoding);
+    codec = vcodec_of(encoding);
+    writer = codec >= 0 ? getWriter(encoding) : NULL;
+    free(encoding);
+    if (!writer || !writer->writeData)
+        return -1;
+
+    memset(&call, 0, sizeof(call));
+    call.fd           = null_fd;   /* the writers want one; their ioctls fail on it */
+    call.data         = out->data;
+    call.len          = out->len;
+    call.Pts          = out->pts;
+    call.Dts          = out->dts;
+    call.private_data = out->extradata;
+    call.private_size = out->extralen;
+    call.FrameRate    = out->frameRate;
+    call.FrameScale   = out->timeScale;
+    call.Width        = out->width;
+    call.Height       = out->height;
+    call.InfoFlags    = out->infoFlags;
+    call.WriteV       = gather;
+
+    packet_size = 0;
+    if (writer->writeData(&call) < 0)
+        return -1;
+    size = packet_size;
+    if (!size)
+        return 0;
+    es = payload(packet, &size, VCODEC_H264 == codec || VCODEC_HEVC == codec);
+    pts_ms = out->pts >= 0 && out->pts != INVALID_PTS_VALUE ? (uint32_t)(out->pts / 90) : NO_PTS_MS;
+
+    pthread_mutex_lock(&lock);
+    /* winding shows the pictures as they come */
+    set_sync(context->playback->isForwarding || context->playback->BackWard || context->playback->SlowMotion ||
+             !have_audio ? SYNC_NONE : SYNC_AUDIO);
+    pthread_mutex_unlock(&lock);
+
+    return push(context, BUF_VID, es, size, pts_ms, 1) < 0 ? -1 : 0;
+}
+
+static int write_audio(Context_t *context, AudioVideoOut_t *out)
+{
+    const pcmPrivateData_t *pcm = (const pcmPrivateData_t *)out->extradata;
+    const uint8_t *data = out->data;
+    uint32_t left = out->len;
+    uint64_t done = 0;
+    int ready = 0;
+
+    /* only the decoded PCM of the container gets here */
+    if (!pcm || out->extralen < sizeof(*pcm) || pcm->sample_rate <= 0 || pcm->channels <= 0)
+        return -1;
+    if (muted || trick || context->playback->isForwarding || context->playback->BackWard || context->playback->SlowMotion)
+        return 0;
+
+    pthread_mutex_lock(&lock);
+    if (have_audio && (!audio_configured || pcm->sample_rate != audio_rate || pcm->channels != audio_channels))
+        configure_audio(pcm->sample_rate, pcm->channels);
+    else
+        start_channel(CHAN_AUD);
+    ready = audio_running;
+    pthread_mutex_unlock(&lock);
+    if (!ready)
+        return -1;
+
+    while (left)
+    {
+        const uint32_t piece = left > ES_PIECE_MAX ? ES_PIECE_MAX : left;
+        uint32_t pts_ms = NO_PTS_MS;
+        int ret;
+
+        if (out->pts >= 0 && out->pts != INVALID_PTS_VALUE)
+        {
+            int64_t ms = out->pts / 90 + done * 1000 / (pcm->sample_rate * pcm->channels * 2);
+
+            /* the audio clock leads: a later time stamp makes the sound come later */
+            if (have_video)
+                ms += audio_delay_ms();
+            pts_ms = ms > 0 ? (uint32_t)ms : 0;
+        }
+        ret = push(context, BUF_AUD, data, piece, pts_ms, 0);
+        if (ret <= 0)
+            return ret;
+        data += piece;
+        left -= piece;
+        done += piece;
+    }
+    return 0;
+}
+
+static int32_t Write(void *_context, void *_out)
+{
+    Context_t *context = (Context_t *)_context;
+    AudioVideoOut_t *out = (AudioVideoOut_t *)_out;
+
+    if (!out || !have_player)
+        return -1;
+    if (!strcmp("video", out->type))
+        return write_video(context, out);
+    if (!strcmp("audio", out->type))
+        return write_audio(context, out);
+    return -1;
+}
+
+/* ************************************************************* commands */
+
+/* the writers send their headers again after a stop of the decoder */
+static void reset_writer(Context_t *context)
+{
+    char *encoding = NULL;
+    Writer_t *writer;
+
+    context->manager->video->Command(context, MANAGER_GETENCODING, &encoding);
+    writer = vcodec_of(encoding) >= 0 ? getWriter(encoding) : NULL;
+    free(encoding);
+    if (writer && writer->reset)
+        writer->reset();
+}
+
+/* the PTS of what is on the screen, without video of what is heard */
+static uint64_t current_pts(void)
+{
+    uint32_t status[256];
+    uint32_t ms;
+
+    if (!have_player)
+        return 0;
+    memset(status, 0, sizeof(status));
+    if (api.get_status(player, status) != 0)
+        return 0;
+    /* HI_UNF_SYNC_STATUS_S: word 2 last audio PTS, word 3 last video PTS */
+    ms = status[have_video ? 3 : 2];
+    return NO_PTS_MS == ms ? 0 : (uint64_t)ms * 90;
+}
+
+/* the end of the file: until the clock stands still, 15 s at most */
+static void drain(Context_t *context)
+{
+    uint64_t last = 0;
+    int same = 0, i;
+
+    for (i = 0; i < 150 && same < 5; i++)
+    {
+        uint64_t pts;
+
+        if (PlaybackDieNow(0) || context->playback->isSeeking || paused)
+            return;
+        usleep(100000);
+        pthread_mutex_lock(&lock);
+        pts = current_pts();
+        pthread_mutex_unlock(&lock);
+        same = pts == last ? same + 1 : 0;
+        last = pts;
+    }
+}
+
+/* what the decoder says about the picture. 0: nothing decoded yet */
+typedef struct {
+    int width, height, frame_rate, progressive;
+    int aspect_width, aspect_height;   /* of the picture on the screen, 0 unknown */
+} video_info_t;
+
+static int decoder_video_info(video_info_t *info)
+{
+    uint32_t data[256];
+    int32_t ret = -1;
+
+    memset(data, 0, sizeof(data));
+    pthread_mutex_lock(&lock);
+    if (have_video && api.get_stream_info)
+        ret = api.get_stream_info(player, data);
+    pthread_mutex_unlock(&lock);
+    /* HI_UNF_VCODEC_STREAMINFO_S: progressive 6, aspect 7 and 8, frame rate 10 and 11, size 12 and 13 */
+    if (ret != 0 || 0 == data[12] || data[12] > 8192 || 0 == data[13] || data[13] > 8192)
+        return 0;
+    info->progressive = data[6] ? 1 : 0;
+    info->frame_rate = data[10] <= 300 && data[11] < 1000 ? (int)(data[10] * 1000 + data[11]) : 0;
+    info->width = data[12];
+    info->height = data[13];
+    info->aspect_width = data[7] <= 8192 ? data[7] : 0;
+    info->aspect_height = data[8] <= 8192 ? data[8] : 0;
+    return 1;
+}
+
+/* a line of /proc/stb/video, empty when there is none */
+static void video_setting(const char *name, char *value, size_t size)
+{
+    char path[64];
+    FILE *file;
+
+    value[0] = 0;
+    snprintf(path, sizeof(path), "/proc/stb/video/%s", name);
+    file = fopen(path, "r");
+    if (!file)
+        return;
+    if (!fgets(value, size, file))
+        value[0] = 0;
+    fclose(file);
+    value[strcspn(value, "\r\n")] = 0;
+}
+
+/* enigma2's "display 4:3 content as" (policy) and "display 16:9 content as" (policy2). The names of
+ * policy are the driver's: there "panscan" is pillarbox and "letterbox" is pan&scan, see AVSwitch.py */
+static int aspect_conversion(const video_info_t *info)
+{
+    double shape = (double)info->width / info->height;
+    char policy[32];
+
+    if (info->aspect_width > 0 && info->aspect_height > 0)
+    {
+        const double given = (double)info->aspect_width / info->aspect_height;
+
+        if (given > 1.0 && given < 2.8)
+            shape = given;
+    }
+    if (shape < 1.5)
+    {
+        video_setting("policy", policy, sizeof(policy));
+        if (!strcmp(policy, "letterbox"))
+            return ASPECT_PAN_SCAN;
+        if (!strcmp(policy, "bestfit") || !strcmp(policy, "scale") || !strcmp(policy, "nonlinear"))
+            return ASPECT_IGNORE;
+        return ASPECT_LETTERBOX;
+    }
+    video_setting("policy2", policy, sizeof(policy));
+    if (!strcmp(policy, "panscan"))
+        return ASPECT_PAN_SCAN;
+    if (!strcmp(policy, "scale") || !strcmp(policy, "bestfit"))
+        return ASPECT_IGNORE;
+    return ASPECT_LETTERBOX;
+}
+
+/* Follows the position (every 100 ms) and the aspect (every second): both change
+ * while paused too, when nothing is written */
+static void *window_follow(void *unused)
+{
+    unsigned tick = 0;
+
+    (void)unused;
+    while (!window_thread_quit)
+    {
+        int32_t rect[4];
+        video_info_t info;
+        int conversion = -1;
+        const int second = 0 == tick++ % 10;
+        int placed;
+
+        if (second && decoder_video_info(&info))
+            conversion = aspect_conversion(&info);
+        placed = window_position(rect);
+
+        pthread_mutex_lock(&lock);
+        if (have_window && pip)
+        {
+            if (placed != window_shown && 0 == api.enable_window(window, placed))
+                window_shown = placed;
+            /* above the main picture, also when that one is started later */
+            if (second && api.window_zorder)
+                api.window_zorder(window, ZORDER_MOVETOP);
+        }
+        if (have_window && (!pip || placed))
+        {
+            window_attr_t wanted = window_attr;
+
+            memcpy(wanted.out_rect, rect, sizeof(rect));
+            if (conversion >= 0)
+                wanted.aspect[0] = conversion;
+            if (memcmp(&wanted, &window_attr, sizeof(wanted)))
+            {
+                const int32_t ret = api.set_window_attr(window, &wanted);
+
+                av_log_line("window %d,%d %dx%d, aspect conversion %d: 0x%x", (int)rect[0], (int)rect[1],
+                            (int)rect[2], (int)rect[3], (int)wanted.aspect[0], (unsigned)ret);
+                if (0 == ret)
+                    window_attr = wanted;
+            }
+        }
+        pthread_mutex_unlock(&lock);
+        usleep(100000);
+    }
+    return NULL;
+}
+
+static void start_window_thread(void)
+{
+    if (window_thread_running || !have_window || !api.set_window_attr)
+        return;
+    window_thread_quit = 0;
+    window_thread_running = 0 == pthread_create(&window_thread, NULL, window_follow, NULL);
+}
+
+/* without the lock: the thread takes it */
+static void stop_window_thread(void)
+{
+    if (!window_thread_running)
+        return;
+    window_thread_quit = 1;
+    pthread_join(window_thread, NULL);
+    window_thread_running = 0;
+}
+
+static int open_type(Context_t *context, const char *type)
+{
+    int ret;
+
+    pthread_mutex_lock(&lock);
+    if (null_fd < 0)
+        null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (!strcmp(type, "video"))
+    {
+        char *encoding = NULL;
+
+        context->manager->video->Command(context, MANAGER_GETENCODING, &encoding);
+        ret = open_video(encoding);
+        free(encoding);
+        reset_writer(context);
+    }
+    else
+        ret = open_audio();
+    pthread_mutex_unlock(&lock);
+    start_window_thread();
+    return ret;
+}
+
+static int Command(void *_context, OutputCmd_t command, void *argument)
+{
+    Context_t *context = (Context_t *)_context;
+    int video = 0;
+    int ret = 0;
+
+    /* only these come with "video" or "audio": others bring numbers */
+    if (OUTPUT_OPEN == command || OUTPUT_CLOSE == command || OUTPUT_FLUSH == command ||
+        OUTPUT_PLAY == command || OUTPUT_STOP == command || OUTPUT_CLEAR == command ||
+        OUTPUT_SWITCH == command || OUTPUT_FASTFORWARD == command || OUTPUT_SLOWMOTION == command)
+        video = argument && !strcmp("video", (const char *)argument);
+
+    switch (command)
+    {
+    case OUTPUT_OPEN:
+        return open_type(context, (const char *)argument);
+    case OUTPUT_FLUSH:
+        /* once, video and audio end together */
+        if (video || !have_video)
+            drain(context);
+        return 0;
+    case OUTPUT_GET_FRAME_COUNT:
+    case OUTPUT_SET_BUFFER_SIZE:
+        return -1;
+    case OUTPUT_GET_PROGRESSIVE:
+    {
+        video_info_t info;
+
+        *(int *)argument = decoder_video_info(&info) ? info.progressive : -1;
+        return 0;
+    }
+    case OUTPUT_GET_VIDEO_INFO:
+    {
+        TrackDescription_t *description = (TrackDescription_t *)argument;
+        video_info_t info;
+
+        if (!decoder_video_info(&info))
+            return 0;
+        /* FFmpeg did not see a picture: its frame rate is a guess too */
+        if (description->width <= 0 || description->height <= 0)
+        {
+            description->width = info.width;
+            description->height = info.height;
+            if (info.frame_rate > 0)
+                description->frame_rate = info.frame_rate;
+        }
+        if (description->progressive == -1)
+            description->progressive = info.progressive;
+        return 0;
+    }
+    default:
+        break;
+    }
+
+    /* what waits for room in push() is not wanted any more */
+    if (OUTPUT_STOP == command || OUTPUT_CLOSE == command || OUTPUT_CLEAR == command || OUTPUT_SWITCH == command)
+        generation++;
+    if (OUTPUT_CLOSE == command)
+        stop_window_thread();
+
+    pthread_mutex_lock(&lock);
+    switch (command)
+    {
+    case OUTPUT_PLAY:
+        paused = 0;
+        start_channel(video ? CHAN_VID : CHAN_AUD);
+        break;
+    case OUTPUT_STOP:
+        stop_channel(video ? CHAN_VID : CHAN_AUD, STOP_BLACK);
+        break;
+    case OUTPUT_CLOSE:
+        /* one player: closed with whichever comes last */
+        if (video)
+            stop_channel(CHAN_VID, STOP_BLACK);
+        if (!video || !context->playback->isAudio)
+            close_player();
+        break;
+    case OUTPUT_CLEAR:
+    case OUTPUT_SWITCH:
+        stop_channel(video ? CHAN_VID : CHAN_AUD, STOP_STILL);
+        if (video)
+        {
+            reset_writer(context);
+            start_channel(CHAN_VID);
+        }
+        else if (OUTPUT_SWITCH == command)
+            audio_configured = 0;   /* the next packet starts it */
+        else
+            start_channel(CHAN_AUD);
+        break;
+    case OUTPUT_PAUSE:
+        if (!paused && have_player)
+            api.pause(player, NULL);
+        paused = 1;
+        break;
+    case OUTPUT_CONTINUE:
+        if (trick)
+            end_trick();
+        else if (have_player)
+            api.resume(player, NULL);
+        paused = 0;
+        break;
+    case OUTPUT_FASTFORWARD:
+        if (!video)
+            break;
+        if (context->playback->isForwarding && context->playback->Speed > 1)
+            ret = set_trick(context->playback->Speed * 1000);
+        else
+            end_trick();
+        break;
+    case OUTPUT_SLOWMOTION:
+        /* 1/2, 1/4, 1/8 of the normal speed */
+        if (video)
+            ret = context->playback->SlowMotion > 1 ? set_trick(1000 / context->playback->SlowMotion) : -1;
+        break;
+    case OUTPUT_REVERSE:
+        ret = -1;
+        break;
+    case OUTPUT_AUDIOMUTE:
+        muted = argument && '1' == *(const char *)argument;
+        break;
+    case OUTPUT_PTS:
+        *(unsigned long long *)argument = current_pts();
+        ret = *(unsigned long long *)argument ? 0 : -1;
+        break;
+    case OUTPUT_GET_BUFFER_SIZE:
+        *(uint32_t *)argument = 0;
+        break;
+    case OUTPUT_AVSYNC:
+    case OUTPUT_AUDIO_CHANNEL:
+    case OUTPUT_DISCONTINUITY_REVERSE:
+        break;
+    default:
+        ret = -1;
+        break;
+    }
+    pthread_mutex_unlock(&lock);
+    return ret;
+}
+
+static char *Capabilities[] = { "audio", "video", NULL };
+
+struct Output_s HisiAvPlayOutput = {
+    "HisiAvPlay",
+    &Command,
+    &Write,
+    Capabilities
+};

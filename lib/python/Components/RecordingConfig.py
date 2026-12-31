@@ -31,6 +31,7 @@ def InitRecordingConfig():
 	config.misc.ext3_mp3_swdec = ConfigYesNo(default=False)
 	config.misc.ext3_wma_swdec = ConfigYesNo(default=False)
 	config.misc.ext3_lpcm_injection = ConfigYesNo(default=False)
+	config.misc.ext3_hisi_avplay = ConfigYesNo(default=False)
 	config.misc.ext3_no_pcm_resampling = ConfigYesNo(default=False)
 	# HE-AAC to AAC-LC: Must be enabled otherwise HE-AAC audio will always be silent
 	config.misc.ext3_heaac_aaclc = ConfigYesNo(default=True)

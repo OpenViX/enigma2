@@ -28,6 +28,7 @@
 #include "debug.h"
 #include "common.h"
 #include "misc.h"
+#include "hisi_avplay.h"
 
 /* ***************************** */
 /* Macros/Constants              */
@@ -472,6 +473,34 @@ static void PlaybackTrickEndForSeek(Context_t *context)
     PlaybackChanged();
 }
 
+/* 1/speed of the normal pace, AVPLAY output only */
+static int32_t PlaybackSlowMotion(Context_t *context, int32_t speed)
+{
+    if (speed <= 1)
+        return PlaybackContinue(context);
+    if (!context->playback->isPlaying || context->playback->isSeeking || !context->playback->isVideo)
+    {
+        playback_err("slow motion not possible\n");
+        return cERR_PLAYBACK_ERROR;
+    }
+    if (context->playback->isForwarding || context->playback->BackWard)
+        PlaybackContinue(context);
+    if (context->playback->isPaused)
+    {
+        set_pause_timeout(0);
+        context->output->Command(context, OUTPUT_CONTINUE, NULL);
+        context->playback->isPaused = 0;
+    }
+    context->playback->SlowMotion = speed;
+    if (context->output->Command(context, OUTPUT_SLOWMOTION, NULL) != 0)
+    {
+        context->playback->SlowMotion = 0;
+        return cERR_PLAYBACK_ERROR;
+    }
+    PlaybackChanged();
+    return cERR_PLAYBACK_NO_ERROR;
+}
+
 /* Wind forwards (speed > 1) or backwards (speed < 0) on keyframes. */
 static int32_t PlaybackTrick(Context_t *context, int32_t speed)
 {
@@ -505,7 +534,13 @@ static int32_t PlaybackTrick(Context_t *context, int32_t speed)
         context->playback->isForwarding = 1;
         context->playback->BackWard     = 0;
         context->playback->Speed        = speed;
-        context->output->Command(context, OUTPUT_FASTFORWARD, NULL);
+        /* AVPLAY can refuse: then enigma2 winds by jumps */
+        if (context->output->Command(context, OUTPUT_FASTFORWARD, NULL) != 0 &&
+            context->output->video == &HisiAvPlayOutput)
+        {
+            PlaybackSmoothOff(context);
+            return cERR_PLAYBACK_ERROR;
+        }
         PlaybackTrickSync(context);
         PlaybackChanged();
         return cERR_PLAYBACK_NO_ERROR;
@@ -591,6 +626,14 @@ static int32_t PlaybackContinue(Context_t  *context)
         if (context->playback->isForwarding || context->playback->BackWard)
         {
             PlaybackTrickEnd(context);
+        }
+        /* after AVPLAY slow motion the sound has been read ahead: again from the picture */
+        else if (context->playback->SlowMotion && context->output->video == &HisiAvPlayOutput)
+        {
+            int64_t pts = 0;
+
+            if (context->output->Command(context, OUTPUT_PTS, &pts) == 0 && pts > 0)
+                trickResumePts = pts;
         }
 #endif
 
@@ -1098,6 +1141,13 @@ static int32_t Command(void* _context, PlaybackCmd_t command, void *argument)
             break;
         }
 #ifdef HAVE_KEYFRAME_TRICK
+        case PLAYBACK_SLOWMOTION:
+        {
+            /* the DVB output keeps its answer: not supported */
+            ret = context->output->video == &HisiAvPlayOutput ?
+                PlaybackSlowMotion(context, *(int32_t *)argument) : cERR_PLAYBACK_ERROR;
+            break;
+        }
         case PLAYBACK_FASTFORWARD:
         {
             ret = PlaybackTrick(context, *(int32_t *)argument);
