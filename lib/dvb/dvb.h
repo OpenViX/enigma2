@@ -328,6 +328,7 @@ private:
 	eDVBT2MIDescrambler *m_t2mi_descrambler;
 	bool m_t2mi_mode;
 	bool updateT2MI(bool locked);
+	void descrambleT2MI();
 	void stopT2MI();
 
 	ePtr<iDVBFrontendParameters> m_current_frontend_parameters;

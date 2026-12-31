@@ -1850,17 +1850,28 @@ bool eDVBChannel::updateT2MI(bool locked)
 	}
 
 	m_t2mi_pipe = new eDVBT2MIPipe(pid, plp);
+	m_t2mi_pipe->scrambled.connect(sigc::mem_fun(*this, &eDVBChannel::descrambleT2MI));
 	if (m_t2mi_pipe->start(source->get(), m_t2mi_demux->get()))
 	{
 		stopT2MI();
 		return false;
 	}
+	return true;
+}
 
-		/* the outer PID may be scrambled */
+/* only ask the softcam when needed, it is told about the outer service */
+void eDVBChannel::descrambleT2MI()
+{
+	ePtr<eDVBAllocatedDemux> source = m_demux ? m_demux : m_decoder_demux;
+	ePtr<iDVBTransponderData> data;
+	m_frontend->get().getTransponderData(data, true);
+	int pid = data ? data->getT2MIPid() : -1;
+	if (m_t2mi_descrambler || !source || pid < 0)
+		return;
+
 	unsigned long hash = ((unsigned long)data->getOrbitalPosition() << 16)
 		| ((data->getFrequency() / 1000) & 0xFFFF) | ((data->getPolarization() & 1) << 15);
 	m_t2mi_descrambler = new eDVBT2MIDescrambler(ePtr<iDVBDemux>(&source->get()), pid, hash);
-	return true;
 }
 
 void eDVBChannel::pvrEvent(int event)
