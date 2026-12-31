@@ -14,8 +14,14 @@ void HisiAvPlayRequest(int on);
 void HisiAvPlayPipSet(int decoder);
 
 /* 1: requested and usable here (HiSilicon, no passthrough, libraries there).
- * All audio is then decoded to PCM. */
+ * Audio is then decoded to PCM, unless HisiAvPlayPassthrough() says else. */
 int HisiAvPlayWanted(void);
+
+/* 1: audio of this encoding goes compressed to AVPLAY (passthrough set) */
+int HisiAvPlayPassthrough(const char *encoding);
+
+/* 0: the audio has to come as 48 kHz (no PCM decoder on the box) */
+int HisiAvPlayAnyRate(void);
 
 /* 1: the video of this encoding can be fed to AVPLAY */
 int HisiAvPlayTakesVideo(const char *encoding);
