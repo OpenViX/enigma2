@@ -91,6 +91,7 @@ service_libenigma2_ext3player_la_SOURCES = \
 	service/ext3/output/linuxdvb_buffering.c \
 	service/ext3/output/graphic_subtitle.c \
 	service/ext3/output/hisi_ao.c \
+	service/ext3/output/hisi_avplay.c \
 	service/ext3/output/bcm_ao.c \
 	service/ext3/output/linuxdvb_mipsel.c \
 	service/ext3/output/writer/common/pes.c \
@@ -187,6 +188,7 @@ EXTRA_DIST += \
 	service/ext3/include/ffmpeg_metadata.h \
 	service/ext3/include/hevc_hdr.h \
 	service/ext3/include/hisi_ao.h \
+	service/ext3/include/hisi_avplay.h \
 	service/ext3/include/manager.h \
 	service/ext3/include/misc.h \
 	service/ext3/include/output.h \

@@ -196,6 +196,7 @@ SystemInfo["Ext3Service"] = bool(ext3ServiceAvailable())
 # 4097 is played and recorded by the built in 5002 player, set from config.misc.ext3_4097 (RecordingConfig)
 SystemInfo["FFPlayerFor4097"] = False
 # default of that setting: 4K ARM receivers, and HiSilicon (servicehisilicon is being removed)
+SystemInfo["FFPlayerHisiAVPlay"] = SystemInfo["Ext3Service"] and SOC_BRAND == "hisi"
 SystemInfo["FFPlayerFor4097Default"] = SOC_BRAND == "hisi" or (ARCHITECTURE.startswith(("arm", "cortex", "aarch64")) and fileHas("/proc/stb/video/videomode_choices", "2160p"))
 SystemInfo["CanChangeOsdPosition"] = (access('/proc/stb/fb/dst_left', R_OK) or access('/proc/stb/vmpeg/0/dst_left', R_OK) or eglOsdRectSupported()) and True or False
 SystemInfo["OsdSetup"] = SystemInfo["CanChangeOsdPosition"]

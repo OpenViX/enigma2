@@ -912,7 +912,7 @@ struct PlayerThreadArgs
 eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	: m_ref(ref), m_pump(eApp, 1, "ffplayer"), m_link(NULL), m_thread(NULL), m_state(new eExt3ThreadState()),
 	  m_started(false), m_playing(false), m_paused(false), m_stopped(false), m_eof_sent(false),
-	  m_wind(0), m_wind_jumps(false), m_trick_ok(false),
+	  m_wind(0), m_wind_jumps(false), m_trick_ok(false), m_avplay(false), m_slow(0),
 	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_pip_decoder(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
 	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1),
 	  m_ac3_delay(0), m_pcm_delay(0), m_cuesheet_changed(false)
@@ -1117,6 +1117,9 @@ void eServiceExt3::launch()
 		else if (eConfigManager::getConfigBoolValue(options[i].key, false))
 			args.push_back(options[i].flag);
 	}
+	/* HiSilicon only (the player ignores it on other boxes), picture in picture included */
+	if (eConfigManager::getConfigBoolValue("config.misc.ext3_hisi_avplay", false))
+		args.push_back("--hisi-avplay");
 	/* the DTS / DTS-HD and TrueHD transcoding of the audio menu (config.av.*_playback, as servicemp3 follows it): "ac3"
 	 * to Dolby Digital, "eac3" to Dolby Digital + (the player falls back to Dolby Digital when FFmpeg has no E-AC-3
 	 * encoder), unless the own options of the player are on for the same codec */
@@ -1483,6 +1486,8 @@ void eServiceExt3::gotMessage(const eExt3Msg &m)
 		m_poll_timer->stop();
 		endWinding();
 		m_trick_ok = false;
+		m_avplay = false;
+		m_slow = 0;
 		/* not for a stream that ended within a minute: it would go round and round */
 		if (!m_stopped && m_length_ms <= 0 && isHttp(m_url) && extensionOf(m_url) == "m3u8" &&
 			g_get_monotonic_time() - m_launch_us > 60 * G_USEC_PER_SEC)
@@ -1911,6 +1916,11 @@ void eServiceExt3::handleLine(const std::string &line)
 		std::string t = v.type == Json::tStr ? v.str : std::string();
 		if (t.compare(0, 8, "ffmpeg: ") == 0)
 			m_error_message = t.substr(8);
+		/* the output the player took */
+		if (t == "output: HisiAvPlay")
+			m_avplay = true;
+		else if (t.compare(0, 19, "AVPLAY did not open") == 0)
+			m_avplay = false;
 		eTrace(EXT3_TAG "%s", text.c_str());
 	}
 	else if (key == "EPLAYER3_EXTENDED")
@@ -2119,6 +2129,8 @@ int eServiceExt3::positionMs()
 	{
 		gint64 d = (g_get_monotonic_time() - m_pos_stamp_us) / 1000;
 		d = std::min<gint64>(std::max<gint64>(d, 0), 1000);
+		if (m_slow > 1)
+			d /= m_slow;
 		ms += (int)d;
 		ms = std::max(0, m_length_ms > 0 ? std::min(ms, m_length_ms) : ms);
 	}
@@ -2153,6 +2165,9 @@ RESULT eServiceExt3::seekTo(pts_t to)
 {
 	if (!m_playing || m_length_ms <= 0)
 		return -1;
+	/* slow motion ends first: its resume seeks to the picture, the seek asked for comes after */
+	if (m_slow)
+		unpause();
 	int ms = (int)(to / 90);
 	/* negative: from the end (InfoBar does this when a winding reaches it) */
 	if (to < 0)
@@ -2173,6 +2188,9 @@ RESULT eServiceExt3::seekRelative(int direction, pts_t to)
 {
 	if (!m_playing || m_length_ms <= 0)
 		return -1;
+	/* slow motion ends first: its resume seeks to the picture, the seek asked for comes after */
+	if (m_slow)
+		unpause();
 	int sec = (int)(direction * (to / 90000));
 	if (!sec)
 		return 0;
@@ -2187,7 +2205,24 @@ RESULT eServiceExt3::seekRelative(int direction, pts_t to)
 }
 
 RESULT eServiceExt3::setTrickmode(int trick) { return -1; }
-RESULT eServiceExt3::setSlowMotion(int ratio) { return -1; }
+
+/* the DVB output has none: only with the HiSilicon AVPLAY output */
+RESULT eServiceExt3::setSlowMotion(int ratio)
+{
+	if (!m_avplay)
+		return -1;
+	if (ratio == 0 || ratio == 1)
+		return unpause();
+	if (!m_playing || m_video.description.empty())
+		return -1;
+	m_pos_ms = positionMs();
+	m_pos_stamp_us = g_get_monotonic_time();
+	endWinding();
+	m_paused = false;
+	m_slow = ratio;
+	send("m" + std::to_string(ratio) + "\n");
+	return 0;
+}
 
 RESULT eServiceExt3::setFastForward(int ratio)
 {
@@ -2195,6 +2230,8 @@ RESULT eServiceExt3::setFastForward(int ratio)
 		return unpause();
 	if (!m_playing || !m_pos_valid || m_length_ms <= 0)
 		return -1;
+	if (m_slow)
+		unpause();
 	/* the player winds on the keyframes of the picture; audio only goes by jumps.
 	 * /tmp/ffplayer_no_trick: jumps always, to compare */
 	if (m_trick_ok && !m_video.description.empty() && access("/tmp/ffplayer_no_trick", F_OK) != 0)
@@ -2262,6 +2299,7 @@ void eServiceExt3::endWinding()
 	m_wind_timer->stop();
 	m_wind = 0;
 	m_wind_jumps = false;
+	m_slow = 0;
 }
 
 RESULT eServiceExt3::pause()

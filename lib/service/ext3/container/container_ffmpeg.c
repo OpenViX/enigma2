@@ -68,6 +68,7 @@
 #include "misc.h"
 #include "hisi_ao.h"
 #include "bcm_ao.h"
+#include "hisi_avplay.h"
 #include "debug.h"
 #include "aac.h"
 #include "pcm.h"
@@ -1970,6 +1971,9 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     ffmpeg_printf(10, "Codec ID: %d (%.8x)\n", codec_id, codec_id);
     if (video)
         return video;
+    /* the AVPLAY output takes decoded audio only */
+    if (AVMEDIA_TYPE_AUDIO == media_type && HisiAvPlayWanted())
+        return "A_IPCM";
     switch (codec_id)
     {
     case AV_CODEC_ID_MP2:
@@ -4499,6 +4503,9 @@ static int AudioTranscoderSetupTrack(Track_t *track, uint32_t avIdx, AVStream *s
     const AVCodec *codec;
     AVCodecContext *c;
     const enum AVCodecID id = get_codecpar(stream)->codec_id;
+
+    if (HisiAvPlayWanted())
+        return 0;
 
     /* always logged: whether a DTS / TrueHD track is to be transcoded */
     if (id == AV_CODEC_ID_DTS || id == AV_CODEC_ID_TRUEHD || id == AV_CODEC_ID_MLP)

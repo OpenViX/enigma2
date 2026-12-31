@@ -326,6 +326,8 @@ private:
 	int m_wind; /* speed, < 0 backwards, 0 off */
 	bool m_wind_jumps; /* m_wind is done by m_wind_timer */
 	bool m_trick_ok; /* the player has said it can wind */
+	bool m_avplay; /* the player uses the HiSilicon AVPLAY output: it has slow motion */
+	int m_slow; /* slow motion, 1/m_slow of the normal speed, 0 off */
 	ePtr<eTimer> m_wind_timer;
 	ePtr<eTimer> m_poll_timer, m_sub_timer, m_gfx_timer, m_gfx_hide_timer, m_passthrough_fix_timer, m_restart_timer;
 	int64_t m_launch_us; /* when the player was started */

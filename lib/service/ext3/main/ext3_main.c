@@ -53,6 +53,7 @@
 #include "debug.h"
 #include <libavutil/avutil.h>
 #include "ext3player.h"
+#include "hisi_avplay.h"
 
 #define DUMP_BOOL(x) 0 == x ? "false"  : "true"
 
@@ -1923,6 +1924,7 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
         OPT_COVER = 0x202, /* --cover, neither */
         OPT_LOG = 0x203, /* --log, neither */
         OPT_PIP = 0x204, /* --pip N, neither: video only on the hardware decoder N (picture in picture) */
+        OPT_HISI_AVPLAY = 0x205, /* --hisi-avplay, neither: HiSilicon AVPLAY instead of the DVB devices */
         OPT_DTS_AC3 = 0x100,
         OPT_TRUEHD_AC3,
         OPT_DTS_EAC3,
@@ -1940,6 +1942,7 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
         {"cover",       required_argument, NULL, OPT_COVER},
         {"log",         required_argument, NULL, OPT_LOG},
         {"pip",         required_argument, NULL, OPT_PIP},
+        {"hisi-avplay", no_argument, NULL, OPT_HISI_AVPLAY},
         {"dts-ac3",     no_argument, NULL, OPT_DTS_AC3},
         {"truehd-ac3",  no_argument, NULL, OPT_TRUEHD_AC3},
         {"dts-eac3",    no_argument, NULL, OPT_DTS_EAC3},
@@ -2020,6 +2023,9 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
             if (log_file_open(optarg) < 0)
                 printf("--log: cannot write to %s\n", optarg);
             break;
+        case OPT_HISI_AVPLAY:
+            HisiAvPlayRequest(1);
+            break;
         case OPT_PIP:
         {
             int decoder = atoi(optarg);
@@ -2033,6 +2039,7 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
                 /* the audio of the streams is not played and nothing global of the main picture is touched */
                 pip_mode_set(decoder);
                 LinuxDvbPipSet(decoder);
+                HisiAvPlayPipSet(decoder);
             }
             break;
         }
@@ -2996,7 +3003,30 @@ int Ext3PlayerRun(int argc, char* argv[])
          * done beside its end */
         if (g_gateCb)
             g_gateCb(g_gateCtx);
+        /* HiSilicon AVPLAY instead of the DVB devices: for a video it takes, and for audio only */
+        if (HisiAvPlayWanted())
+        {
+            char *encoding = NULL;
+
+            if (g_player->playback->isVideo)
+                g_player->manager->video->Command(g_player, MANAGER_GETENCODING, &encoding);
+            if (!g_player->playback->isVideo || HisiAvPlayTakesVideo(encoding))
+            {
+                g_player->output->audio = &HisiAvPlayOutput;
+                g_player->output->video = &HisiAvPlayOutput;
+            }
+            E2iSendMsg("{\"log\":\"output: %s\"}\n", g_player->output->video->Name);
+            free(encoding);
+        }
         commandRetVal = g_player->output->Command(g_player, OUTPUT_OPEN, NULL);
+        if (commandRetVal && g_player->output->video == &HisiAvPlayOutput)
+        {
+            E2iSendMsg("{\"log\":\"AVPLAY did not open, DVB devices are used\"}\n");
+            g_player->output->Command(g_player, OUTPUT_CLOSE, NULL);
+            g_player->output->audio = &LinuxDvbOutput;
+            g_player->output->video = &LinuxDvbOutput;
+            commandRetVal = g_player->output->Command(g_player, OUTPUT_OPEN, NULL);
+        }
         E2iSendMsg("{\"OUTPUT_OPEN\":{\"sts\":%d}}\n", commandRetVal);
         commandRetVal = g_player->playback->Command(g_player, PLAYBACK_PLAY, NULL);
         E2iSendMsg("{\"PLAYBACK_PLAY\":{\"sts\":%d}}\n", commandRetVal);
