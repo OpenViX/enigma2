@@ -265,6 +265,7 @@
 		<item level="2" text="HiSilicon AVPLAY output (FFPlayer, experimental)" description="Play through the HiSilicon AVPLAY interface instead of the DVB devices: MPEG-2, H.264, HEVC, MPEG-4 and audio only, with audio as PCM. Not used for the main picture with audio passthrough." requires="FFPlayerHisiAVPlay">config.misc.ext3_hisi_avplay</item>
 		<item level="2" text="LPCM injection (FFPlayer)" description="Send LPCM audio to the box as injected PCM in the FFPlayer." requires="Ext3Service">config.misc.ext3_lpcm_injection</item>
 		<item level="2" text="Disable PCM resampling (FFPlayer)" description="Do not resample PCM audio in the FFPlayer." requires="Ext3Service">config.misc.ext3_no_pcm_resampling</item>
+		<item level="2" text="DASH distance to live (FFPlayer)" description="How far behind live a live DASH (.mpd) stream starts. Automatic is 12 seconds or more. A smaller value is closer to live, but the picture can stall when the value is too small for the stream. Takes effect with the next service that is started." requires="Ext3Service">config.misc.ext3_dash_live_delay</item>
 		<item level="2" text="Write player log (FFPlayer)" description="Write the timeline of the FFPlayer to /tmp/ffplayer.log." requires="Ext3Service">config.misc.ext3_debug</item>
 	</setup>
 	<setup key="HDMIRecord" title="HDMI Recording Settings" showOpenWebif="1">

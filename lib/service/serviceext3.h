@@ -13,6 +13,7 @@
  *  - recording of streams with ffmpeg (eServiceExt3Record), any source ffmpeg can read, copied to an MPEG-TS file.
  */
 
+#include <lib/base/console.h>
 #include <lib/base/ebase.h>
 #include <lib/base/message.h>
 #include <lib/service/iservice.h>
@@ -28,6 +29,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -166,6 +168,29 @@ private:
 	ePtr<eStaticServiceExt3Info> m_service_info;
 };
 
+/* resolve://<arguments>: /etc/enigma2/script is started with the arguments (separated by '|', no shell in between),
+ * the last line it prints is the real address. The main loop goes on meanwhile. The script has 30 s. */
+class eExt3Resolver: public sigc::trackable
+{
+public:
+	/* path: the whole path of the reference; done gets the address, empty when there is none */
+	eExt3Resolver(const std::string &path, const sigc::slot<void(const std::string&)> &done);
+	~eExt3Resolver();
+	static bool wanted(const std::string &path);
+
+private:
+	void gotOutput(std::pair<const char*, int> data);
+	void scriptClosed(int retval);
+	void timeout();
+	void deliver();
+	void killScript();
+
+	std::string m_path, m_output, m_result;
+	sigc::slot<void(const std::string&)> m_done;
+	ePtr<eConsoleAppContainer> m_console;
+	ePtr<eTimer> m_timeout, m_deliver;
+};
+
 class eServiceExt3: public iPlayableService, public iPauseableService, public iSeekableService,
 	public iServiceInformation, public iAudioTrackSelection, public iAudioChannelSelection,
 	public iSubtitleOutput, public iAudioDelay, public iCueSheet, public sigc::trackable
@@ -224,8 +249,8 @@ public:
 	int getCurrentTrack();
 
 		// iAudioChannelSelection
-	int getCurrentChannel() { return STEREO; }
-	RESULT selectChannel(int i) { return -1; }
+	int getCurrentChannel() { return m_audio_channel; }
+	RESULT selectChannel(int i);
 
 		// iSubtitleOutput
 	RESULT enableSubtitles(iSubtitleUser *user, SubtitleTrack &track);
@@ -279,8 +304,12 @@ private:
 		std::vector<eExt3Msg::Rect> rects;
 	};
 
+	void setPath(const std::string &path);
+	void resolve();
+	void resolved(const std::string &path);
 	void launch();
 	void restartLive();
+	void updateBuffer(int ahead_ms);
 	static gpointer playerThread(gpointer data);
 	static void messageCallback(const char *line, size_t len, void *context);
 	static void graphicCallback(uint32_t track, int64_t start_ms, int64_t end_ms, uint32_t count, const Ext3GraphicRect *rects, int32_t window_w, int32_t window_h, void *context);
@@ -312,6 +341,8 @@ private:
 	void updateLiveAudio(const AudioStream &live);
 
 	eServiceReference m_ref;
+	std::string m_path; /* the path that is played: the one of m_ref, or what the script of resolve:// gave for it */
+	std::unique_ptr<eExt3Resolver> m_resolver;
 	std::string m_url, m_useragent, m_headers;
 	std::vector<std::string> m_player_args; /* player options taken from the url (DASH keys, representations) */
 	std::string m_suburi;
@@ -367,6 +398,10 @@ private:
 	int m_ac3_delay, m_pcm_delay; /* of this service, on top of the general delays of the settings */
 	std::multimap<pts_t, unsigned int> m_cue_entries; /* position -> iCueSheet type, or 3: last position */
 	bool m_cuesheet_changed;
+	std::set<pts_t> m_chapter_marks; /* the chapters of the file: marks in m_cue_entries that do not go into the .cuts file */
+	int m_audio_channel; /* left, stereo or right of dual mono audio */
+	int m_buffer_percent; /* sBuffer of a stream, -1 unknown */
+	gint64 m_buffer_event_us;
 	std::string fileTag(const char *key) const;
 	int fileTagNumber(const char *key, int part) const;
 };
@@ -394,9 +429,14 @@ private:
 	static gpointer recordThread(gpointer data);
 	static void recordCallback(int event, int value, void *context);
 	void gotMessage(const eExt3Msg &m);
+	void setPath(const std::string &path);
+	void resolved(const std::string &path);
+	void startThread();
 
 	enum { stateIdle, statePrepared, stateRecording };
 	eServiceReference m_ref;
+	std::string m_path; /* as in eServiceExt3 */
+	std::unique_ptr<eExt3Resolver> m_resolver;
 	std::string m_filename;
 	int m_state, m_error;
 	bool m_simulate;
