@@ -68,9 +68,9 @@ public:
 	int getBufferSize() const;
 };
 
-/* the ClearKey keys and the other 5002 player parameters out of a service path, and the keys for a cencdec
- * element (servicemp3.cpp) */
-bool takeClearkeys(std::string &path, std::string &keys);
+/* the ClearKey keys and the other 5002 player parameters out of a service path (audio: the track to start with, -1 if
+ * none is given), and the keys for a cencdec element (servicemp3.cpp) */
+bool takeClearkeys(std::string &path, std::string &keys, int *audio = NULL);
 void setupCencdec(GstElement *element, const std::string &keys, const char *tag);
 /* the fragment sources of dashdemux/hlsdemux get the User-Agent and the cookies of the manifest request:
  * watchManifestCookies() on the manifest source, setupFragmentSource() on every element added to the pipeline

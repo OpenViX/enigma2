@@ -2239,6 +2239,108 @@ static std::string sanitiseClearkeys(const std::string &in)
 	return out;
 }
 
+/* one KID or key as 32 lowercase hex digits: hex ("0x" in front allowed), UUID or base64 form; empty if it is none */
+static std::string hexKey(const std::string &v)
+{
+	if (v.size() == 24 && v.compare(22, 2, "==") == 0)
+	{
+		gsize len = 0;
+		guchar *raw = g_base64_decode(v.c_str(), &len);
+		std::string k;
+		static const char hex[] = "0123456789abcdef";
+		for (gsize i = 0; raw && len == 16 && i < len; ++i)
+		{
+			k += hex[raw[i] >> 4];
+			k += hex[raw[i] & 15];
+		}
+		g_free(raw);
+		return k;
+	}
+	std::string k;
+	for (size_t i = v.compare(0, 2, "0x") == 0 || v.compare(0, 2, "0X") == 0 ? 2 : 0; i < v.size(); ++i)
+	{
+		if (v[i] == '-')
+			continue;
+		if (!ckIsHex(v[i]))
+			return std::string();
+		k += (char)((v[i] >= 'A' && v[i] <= 'F') ? v[i] + 32 : v[i]);
+	}
+	return k.size() == 32 ? k : std::string();
+}
+
+/* %xx decoding of a value, as it is if there is a bad escape in it */
+static std::string unescapeValue(const std::string &v)
+{
+	gchar *u = g_uri_unescape_string(v.c_str(), NULL);
+	std::string out = u ? u : v.c_str();
+	g_free(u);
+	return out;
+}
+
+/* The value of "keys=" / "sapp_key=" as "kid=key,..." pairs, a key without KID as "*=key" (see setupCencdec()).
+ * Taken as FFPlayer and ServiceApp do: "KID:KEY" or "KID=KEY" separated by ',' ';' or blanks, or a KEY for every KID,
+ * %xx escaped or not. Empty if there is no key in it. */
+static std::string readClearkeys(const std::string &in)
+{
+	std::string value = unescapeValue(in), out;
+	size_t i = 0;
+	while (i < value.size())
+	{
+		size_t e = value.find_first_of(",; \t\r\n", i);
+		std::string item = value.substr(i, e == std::string::npos ? std::string::npos : e - i);
+		i = e == std::string::npos ? value.size() : e + 1;
+		std::string pair = sanitiseClearkeys(item);
+		if (pair.empty())
+		{
+			size_t sep = item.find(':');
+			if (sep == std::string::npos && hexKey(item).empty())
+				sep = item.find('=');
+			std::string kid = sep == std::string::npos ? "*" : hexKey(item.substr(0, sep));
+			std::string key = hexKey(sep == std::string::npos ? item : item.substr(sep + 1));
+			if (kid.empty() || key.empty())
+				continue;
+			pair = kid + "=" + key;
+		}
+		out += (out.empty() ? "" : ",") + pair;
+	}
+	return out;
+}
+
+/* A .ts file ("...x.ts", "...x.ts?...", "...x.ts&..."): MPEG-TS has no ClearKey keys, those in its url are for the
+ * server, a proxy that decrypts. */
+static bool isTsUrl(const std::string &url)
+{
+	std::string p = url.substr(0, url.find_first_of("?&#"));
+	return p.size() > 3 && strcasecmp(p.c_str() + p.size() - 3, ".ts") == 0;
+}
+
+/* a server on this box: a proxy, which gets its url as it is */
+static bool isLoopbackUrl(const std::string &url)
+{
+	size_t s = url.find("://");
+	if (s == std::string::npos)
+		return false;
+	std::string host = url.substr(s + 3, url.find_first_of("/:?#", s + 3) - (s + 3));
+	return host == "localhost" || host.compare(0, 4, "127.") == 0 || url.compare(s + 3, 5, "[::1]") == 0;
+}
+
+/* The end of the item at i after the "#" of a url: "&", or another "#" when a "name=" follows it
+ * ("#a=1#User-Agent=x"; the "#" in "Referer=http://host/#/live" is part of the value). */
+static size_t fragmentItemEnd(const std::string &s, size_t i)
+{
+	for (; (i = s.find_first_of("&#", i)) != std::string::npos; ++i)
+	{
+		if (s[i] == '&')
+			return i;
+		size_t e = i + 1;
+		while (e < s.size() && (g_ascii_isalnum(s[e]) || s[e] == '-' || s[e] == '_'))
+			++e;
+		if (e > i + 1 && e < s.size() && s[e] == '=')
+			return i;
+	}
+	return std::string::npos;
+}
+
 /* ---- the fragments of the adaptive demuxers (dashdemux, hlsdemux) ----
  * dashdemux/hlsdemux fetch the fragments with http sources of their own. Two things of the manifest request do not
  * reach them on their own:
@@ -2337,8 +2439,9 @@ void setupFragmentSource(GstElement *top, GstElement *element, const std::string
 	gst_object_unref(manifest);
 }
 
-/* The "kid=key" pairs of an "&e2clearkeys=" / "&keys=" in the url, see the comment inside. */
-static bool takeUrlClearkeys(std::string &path, std::string &keys)
+/* The "kid=key" pairs of an "&e2clearkeys=" / "&keys=" in the url, see the comment inside.
+ * proxy: the url of a proxy, whose "keys=" stays in it; "e2clearkeys=" is always for enigma2. */
+static bool takeUrlClearkeys(std::string &path, std::string &keys, bool proxy)
 {
 	keys.clear();
 	/* "&e2clearkeys=<kid>=<key>[,<kid>=<key>...]" (hex) - ClearKey CENC keys
@@ -2353,7 +2456,7 @@ static bool takeUrlClearkeys(std::string &path, std::string &keys)
 	if (path.compare(0, 4, "http") == 0)
 	{
 		static const char *const names[] = { "&e2clearkeys=", "&keys=", "?keys=" };
-		for (size_t n = 0; n < sizeof(names) / sizeof(names[0]) && keys.empty(); ++n)
+		for (size_t n = 0; n < (proxy ? 1 : sizeof(names) / sizeof(names[0])) && keys.empty(); ++n)
 		{
 			pos = path.find(names[n]);
 			if (pos == std::string::npos)
@@ -2362,7 +2465,7 @@ static bool takeUrlClearkeys(std::string &path, std::string &keys)
 			size_t kstart = pos + strlen(names[n]);
 			size_t kend = path.find_first_of("&#", kstart);
 			std::string given = path.substr(kstart, kend == std::string::npos ? std::string::npos : kend - kstart);
-			const std::string cleaned = sanitiseClearkeys(given);
+			const std::string cleaned = readClearkeys(given);
 			if (cleaned.empty() && !e2)
 				continue;
 			if (query && kend != std::string::npos && path[kend] == '&')
@@ -2410,44 +2513,30 @@ static bool takeUrlClearkeys(std::string &path, std::string &keys)
 	return !keys.empty();
 }
 
-/* a key of the 5002 player's forms: 32 hex digits, "0x" in front allowed; lowercase, empty if it is none */
-static std::string bareKey(const std::string &v)
-{
-	std::string k = v.compare(0, 2, "0x") == 0 || v.compare(0, 2, "0X") == 0 ? v.substr(2) : v;
-	if (k.size() != 32)
-		return std::string();
-	for (size_t i = 0; i < k.size(); ++i)
-	{
-		if (!ckIsHex(k[i]))
-			return std::string();
-		if (k[i] >= 'A' && k[i] <= 'F')
-			k[i] += 'a' - 'A';
-	}
-	return k;
-}
-
 /* A parameter of the 5002 player (as serviceapp takes them), not for the server: added to keys, true if it is one.
  * The keys without KID (cenc_decryption_key, ..._video_key, ..._audio_key) go as "*=key", "v=key", "a=key", see
- * setupCencdec(); the representations to start with (sapp_dash_video_id / sapp_dash_audio_id) are left to
- * GStreamer (bandwidth, audio language settings). */
-static bool takePlayerOption(const std::string &name, const std::string &value, std::string &keys)
+ * setupCencdec(), and so do sapp_5, sapp_6, sapp_7; sapp_audio_id goes to audio (index of the track to start with).
+ * The representations to start with (sapp_dash_video_id / sapp_dash_audio_id) are left to GStreamer (bandwidth, audio
+ * language settings), the other "sapp_" options are for the players only. */
+static bool takePlayerOption(const std::string &name, const std::string &value, std::string &keys, int &audio)
 {
-	const char *tag = name == "cenc_decryption_key" ? "*" : name == "cenc_decryption_video_key" ? "v" :
-		name == "cenc_decryption_audio_key" ? "a" : NULL;
+	const char *tag = name == "cenc_decryption_key" || name == "sapp_5" ? "*" :
+		name == "cenc_decryption_video_key" || name == "sapp_6" ? "v" :
+		name == "cenc_decryption_audio_key" || name == "sapp_7" ? "a" : NULL;
 	if (tag)
 	{
-		std::string key = bareKey(value);
+		std::string key = hexKey(unescapeValue(value));
 		if (key.empty())
 			eDebug("[eServiceMP3] %s: not a 32 hex digit key, ignored", name.c_str());
 		else
 			keys += std::string(keys.empty() ? "" : ",") + tag + "=" + key;
 		return true;
 	}
-	if (name == "keys")
+	if (name == "keys" || name == "sapp_key")
 	{
-		std::string pairs = sanitiseClearkeys(value);
+		std::string pairs = readClearkeys(value);
 		if (pairs.empty())
-			return false;
+			return name != "keys";
 		keys += (keys.empty() ? "" : ",") + pairs;
 		return true;
 	}
@@ -2456,7 +2545,22 @@ static bool takePlayerOption(const std::string &name, const std::string &value, 
 		eDebug("[eServiceMP3] %s=%s: the stream is chosen by GStreamer, ignored", name.c_str(), value.c_str());
 		return true;
 	}
-	return false;
+	if (name == "sapp_audio_id")
+	{
+		if (!value.empty() && value.size() < 4 && value.find_first_not_of("0123456789") == std::string::npos)
+			audio = atoi(value.c_str());
+		return true;
+	}
+	if (name == "sapp_ffmpeg_option")
+	{
+			/* "name=value" for FFmpeg: only the keys mean something here */
+		std::string option = unescapeValue(value);
+		size_t eq = option.find('=');
+		if (eq != std::string::npos && option.compare(0, 16, "cenc_decryption_") == 0)
+			takePlayerOption(option.substr(0, eq), option.substr(eq + 1), keys, audio);
+		return true;
+	}
+	return name.compare(0, 5, "sapp_") == 0;
 }
 
 /* Takes the ClearKey keys and the other parameters of the 5002 player out of a service path, so that a 5002 reference
@@ -2464,22 +2568,31 @@ static bool takePlayerOption(const std::string &name, const std::string &value, 
  * - in the url: "&e2clearkeys=" / "&keys=" / "?keys=" KID=KEY pairs (with "&manifest=dash|mpd|hls"), see
  *   takeUrlClearkeys(), and "&cenc_decryption_key=", "&cenc_decryption_video_key=", "&cenc_decryption_audio_key=",
  *   "&sapp_dash_video_id=", "&sapp_dash_audio_id=" (also as "?name=");
- * - after the "#" (the request headers, "Name=Value&..."): the same as "name=value" items, "keys=KID=KEY,...";
- *   several "#" are taken as "&", as the 5002 player has them.
+ * - after the "#" (the request headers, "Name=Value&..."): the same as "name=value" items, "keys=KID=KEY,..."
+ *   and "sapp_key", "sapp_5", "sapp_6", "sapp_7", "sapp_audio_id"; another "#" before a "name=" is taken as "&", as
+ *   the 5002 player has them.
+ * The url of a proxy (on this box, or a .ts, see isTsUrl()) keeps its keys: the proxy decrypts. "&e2clearkeys=" is
+ * always taken.
  * keys gets "kid=key,..." pairs and the keys without KID ("*=", "v=", "a=", see setupCencdec()), empty when there are
  * none. Used by eServiceMP3 and eServiceMP3Record, so that both strip the same and their shared stream (eSharedStream)
- * has the same url. True when keys were found. */
-bool takeClearkeys(std::string &path, std::string &keys)
+ * has the same url. audio: the "sapp_audio_id", -1 without one. True when keys were found. */
+bool takeClearkeys(std::string &path, std::string &keys, int *audio)
 {
+	int audio_id = -1;
 	keys.clear();
+	if (audio)
+		*audio = -1;
 	if (path.compare(0, 4, "http") != 0)
 		return false;
 	size_t hash = path.find('#');
 	std::string url = path.substr(0, hash), frag = hash == std::string::npos ? std::string() : path.substr(hash + 1);
-	takeUrlClearkeys(url, keys);
+	const bool local = isLoopbackUrl(url), proxy = local || isTsUrl(url);
+	takeUrlClearkeys(url, keys, proxy);
+	std::string unused; /* the keys after the "#" of a .ts */
+	std::string &fragkeys = proxy ? unused : keys;
 	static const char *const names[] = { "cenc_decryption_key", "cenc_decryption_video_key", "cenc_decryption_audio_key",
 		"sapp_dash_video_id", "sapp_dash_audio_id" };
-	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); ++n)
+	for (size_t n = 0; !proxy && n < sizeof(names) / sizeof(names[0]); ++n)
 	{
 		for (int sep = 0; sep < 2; ++sep)
 		{
@@ -2488,7 +2601,7 @@ bool takeClearkeys(std::string &path, std::string &keys)
 			if (pos == std::string::npos)
 				continue;
 			size_t vstart = pos + key.size(), vend = url.find('&', vstart);
-			takePlayerOption(names[n], url.substr(vstart, vend == std::string::npos ? std::string::npos : vend - vstart), keys);
+			takePlayerOption(names[n], url.substr(vstart, vend == std::string::npos ? std::string::npos : vend - vstart), keys, audio_id);
 			if (vend == std::string::npos)
 				url.erase(pos);
 			else if (sep) /* the next parameter takes the place of the first one */
@@ -2504,11 +2617,14 @@ bool takeClearkeys(std::string &path, std::string &keys)
 		size_t i = 0;
 		while (i <= frag.size())
 		{
-			size_t e = frag.find_first_of("&#", i);
+			size_t e = fragmentItemEnd(frag, i);
 			std::string item = frag.substr(i, e == std::string::npos ? std::string::npos : e - i);
 			i = e == std::string::npos ? frag.size() + 1 : e + 1;
 			size_t eq = item.find('=');
-			if (item.empty() || (eq != std::string::npos && eq > 0 && takePlayerOption(item.substr(0, eq), item.substr(eq + 1), keys)))
+			std::string name = item.substr(0, eq == std::string::npos ? 0 : eq);
+				/* a proxy on this box gets everything but the start track */
+			if (item.empty() || (!name.empty() && (!local || name == "sapp_audio_id") &&
+				takePlayerOption(name, item.substr(eq + 1), fragkeys, audio_id)))
 				continue;
 			headers += (headers.empty() ? "" : "&") + item;
 		}
@@ -2516,7 +2632,9 @@ bool takeClearkeys(std::string &path, std::string &keys)
 	}
 	else
 		path = url;
-	if (!keys.empty())
+	if (audio)
+		*audio = audio_id;
+	if (!keys.empty() && !proxy)
 	{
 			/* "&manifest=dash" also with the keys of the 5002 player */
 		size_t h = path.find('#');
@@ -2773,7 +2891,14 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 	/* the ClearKey keys for cencdec, handed over in handleDeepElementAdded(): "&e2clearkeys=" or "&keys=", see
 	 * takeClearkeys(). Stripped from the path ahead of the extension/"#" parsing below, so that neither is thrown off
 	 * by them and they never reach the source element. */
-	takeClearkeys(m_ref.path, m_clearkeys);
+	int start_audio = -1;
+	takeClearkeys(m_ref.path, m_clearkeys, &start_audio);
+	if (start_audio >= 0)
+	{
+			/* as "&e2audiotrack=" below; an index the stream does not have is dropped once its tracks are known */
+		m_currentAudioStream = start_audio;
+		eDebug("[eServiceMP3] construct: sapp_audio_id=%d", start_audio);
+	}
 	size_t pos = m_ref.path.find('#');
 	size_t pos_q = m_ref.path.find('?');
 	if (pos != std::string::npos && (m_ref.path.compare(0, 4, "http") == 0 || m_ref.path.compare(0, 4, "rtsp") == 0))
@@ -2823,7 +2948,7 @@ eServiceMP3::eServiceMP3(eServiceReference ref):
 		m_sourceinfo.containertype = ctMPEGPS;
 		m_sourceinfo.is_video = TRUE;
 	}
-	else if (strcasecmp(ext, ".ts") == 0)
+	else if (strcasecmp(ext, ".ts") == 0 || (m_ref.path.compare(0, 4, "http") == 0 && isTsUrl(filename_str)))
 	{
 		m_sourceinfo.containertype = ctMPEGTS;
 		m_sourceinfo.is_video = TRUE;
