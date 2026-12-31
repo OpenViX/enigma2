@@ -263,7 +263,7 @@ void eT2MIUnpacker::processFrame(const uint8_t *data, size_t size, std::vector<u
 }
 
 eT2MIProbe::eT2MIProbe(int pid):
-	m_pid(pid), m_cc(-1), m_rejected(false), m_raw(false), m_sync(false)
+	m_pid(pid), m_cc(-1), m_rejected(false), m_scrambled(false), m_raw(false), m_sync(false)
 {
 }
 
@@ -286,7 +286,7 @@ void eT2MIProbe::push(const uint8_t *packet)
 		return;
 	if (packet[3] & 0xC0)
 	{
-		m_rejected = true;
+		m_scrambled = true;
 		return;
 	}
 
