@@ -258,7 +258,7 @@ class MediaPlayer(Screen, InfoBarBase, InfoBarScreenSaver, InfoBarSeek, InfoBarA
 			iPlayableService.evUser + 10: self.__evAudioDecodeError,
 			iPlayableService.evUser + 11: self.__evVideoDecodeError,
 			iPlayableService.evUser + 12: self.__evPluginError,
-			iPlayableService.evUser + 13: self["coverArt"].embeddedCoverArt
+			iPlayableService.evUpdateIDv3Cover: self["coverArt"].embeddedCoverArt
 		})
 
 		self.servicelist = None

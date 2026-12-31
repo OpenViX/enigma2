@@ -35,6 +35,8 @@ def InitRecordingConfig():
 	config.misc.ext3_no_pcm_resampling = ConfigYesNo(default=False)
 	# HE-AAC to AAC-LC: Must be enabled otherwise HE-AAC audio will always be silent
 	config.misc.ext3_heaac_aaclc = ConfigYesNo(default=True)
+	# seconds behind the live edge a live DASH stream starts, 0: chosen by FFmpeg, at least 12
+	config.misc.ext3_dash_live_delay = ConfigSelection(default="0", choices=[("0", _("Automatic"))] + [(str(x), _("%d seconds") % x) for x in (4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30)])
 	# writes the timeline of the FFPlayer to /tmp/ffplayer.log
 	config.misc.ext3_debug = ConfigYesNo(default=False)
 	config.recording.margin_before = ConfigSelectionNumber(min=0, max=120, stepwidth=1, default=3, wraparound=True)
