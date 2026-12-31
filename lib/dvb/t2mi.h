@@ -2,11 +2,15 @@
 #define __lib_dvb_t2mi_h
 
 #include <atomic>
+#include <memory>
+#include <set>
+#include <lib/base/ebase.h>
 #include <lib/base/message.h>
 #include <lib/base/thread.h>
 #include <lib/dvb/t2miunpack.h>
 
 class eDVBDemux;
+class iDVBDemux;
 
 /*
  * Reads the T2-MI PID from a demux which is connected to a tuner, and writes
@@ -38,6 +42,36 @@ private:
 	bool m_running;
 	eT2MIUnpacker m_unpacker;
 	eFixedMessagePump<int> m_messagepump;
+};
+
+/*
+ * Samples PIDs from the tuner demux for a short time, to find the ones which
+ * carry T2-MI or a transport stream. Used by the service scan.
+ */
+class eDVBT2MIDetector: public sigc::trackable
+{
+public:
+	eDVBT2MIDetector();
+	~eDVBT2MIDetector();
+
+	/* 0 on success, finished is emitted later from the main loop */
+	int start(iDVBDemux *demux, const std::set<int> &pids);
+	void stop();
+
+	/* (pid, plp) */
+	std::vector<std::pair<int, int> > found() const;
+
+	sigc::signal<void()> finished;
+
+private:
+	void data(int what);
+	void timeout();
+
+	int m_fd;
+	ePtr<eSocketNotifier> m_notifier;
+	ePtr<eTimer> m_timer;
+	std::vector<std::unique_ptr<eT2MIProbe> > m_probes;
+	std::vector<int> m_pids;
 };
 
 /* true when the tuner driver does the decapsulation itself */

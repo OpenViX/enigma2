@@ -25,6 +25,7 @@
 #include <lib/base/eerror.h>
 #include <lib/base/estring.h>
 #include <lib/dvb/dvb.h>
+#include <lib/dvb/t2mi.h>
 #include <lib/dvb/db.h>
 #include <lib/python/python.h>
 #include <errno.h>
@@ -48,6 +49,8 @@ eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 	,m_usePAT(usePAT)
 	,m_scan_debug(debug)
 {
+	m_t2mi_detector = 0;
+	m_t2mi_probing = false;
 	if (m_channel->getDemux(m_demux))
 		SCAN_eDebug("[eDVBScan] failed to allocate demux!");
 	m_channel->connectStateChange(sigc::mem_fun(*this, &eDVBScan::stateChange), m_stateChanged_connection);
@@ -55,6 +58,67 @@ eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 
 eDVBScan::~eDVBScan()
 {
+	delete m_t2mi_detector;
+}
+
+/* only a transponder without T2-MI settings can contain further streams */
+bool eDVBScan::startT2MIDetection()
+{
+	eDVBFrontendParametersSatellite parm;
+	if (!m_ch_current || m_ch_current->getDVBS(parm)
+		|| parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
+		return false;
+
+	bool have_av = false;
+	for (std::map<unsigned short, service>::const_iterator it = m_pmts_to_read.begin(); it != m_pmts_to_read.end(); ++it)
+		if (it->second.videoPid != 0xFFFF || it->second.audioPid != 0xFFFF)
+			have_av = true;
+		/* the usual T2-MI PID is not always listed in a PMT */
+	if (!have_av)
+		m_t2mi_candidates.insert(eDVBFrontendParametersSatellite::T2MI_Default_Pid);
+
+	if (m_t2mi_candidates.empty())
+		return false;
+
+	if (!m_t2mi_detector)
+	{
+		m_t2mi_detector = new eDVBT2MIDetector;
+		m_t2mi_detector->finished.connect(sigc::mem_fun(*this, &eDVBScan::t2miDetected));
+	}
+	if (m_t2mi_detector->start(m_demux.operator->(), m_t2mi_candidates))
+		return false;
+	m_t2mi_probing = true;
+	return true;
+}
+
+void eDVBScan::t2miDetected()
+{
+	m_t2mi_probing = false;
+	m_t2mi_found = m_t2mi_detector->found();
+	m_abort_current_pmt = false;
+	m_pmt_running = false;
+	channelDone();
+}
+
+void eDVBScan::addT2MIChannels()
+{
+	eDVBFrontendParametersSatellite parm;
+	unsigned int flags = 0;
+	if (m_t2mi_found.empty() || m_ch_current->getDVBS(parm))
+		return;
+	m_ch_current->getFlags(flags);
+	for (std::vector<std::pair<int, int> >::const_iterator it = m_t2mi_found.begin(); it != m_t2mi_found.end(); ++it)
+	{
+		SCAN_eDebug("[eDVBScan] found T2-MI/TS stream on pid %d plp %d", it->first, it->second);
+		eDVBFrontendParametersSatellite inner = parm;
+		inner.t2mi_pid = it->first;
+		inner.t2mi_plp_id = it->second;
+		ePtr<eDVBFrontendParameters> feparm = new eDVBFrontendParameters;
+		feparm->setDVBS(inner);
+		feparm->setFlags(flags);
+		addChannelToScan(feparm);
+	}
+	m_t2mi_found.clear();
 }
 
 int eDVBScan::isValidONIDTSID(int orbital_position, eOriginalNetworkID onid, eTransportStreamID tsid)
@@ -233,6 +297,12 @@ RESULT eDVBScan::nextChannel()
 	m_ready = 0;
 
 	m_pat_tsid = eTransportStreamID();
+
+	if (m_t2mi_detector)
+		m_t2mi_detector->stop();
+	m_t2mi_probing = false;
+	m_t2mi_candidates.clear();
+	m_t2mi_found.clear();
 
 		/* check what we need */
 	m_ready_all = readySDT;
@@ -657,7 +727,21 @@ void eDVBScan::PMTready(int err)
 					}
 				}
 				else
+				{
+					bool candidate = (*es)->getPid() > 0x1F && !((*es)->getType() >= 0x0A && (*es)->getType() <= 0x0D)
+						&& (*es)->getType() != 0x86;
+					for (DescriptorConstIterator desc = (*es)->getDescriptors()->begin();
+						candidate && desc != (*es)->getDescriptors()->end(); ++desc)
+					{
+						int tag = (*desc)->getTag();
+						/* VBI, teletext, subtitles and application signalling */
+						if (tag == 0x45 || tag == 0x46 || tag == 0x56 || tag == 0x59 || tag == 0x6F)
+							candidate = false;
+					}
+					if (candidate)
+						m_t2mi_candidates.insert((*es)->getPid());
 					continue;
+				}
 				if (is_scrambled)
 					scrambled = true;
 			}
@@ -705,6 +789,11 @@ void eDVBScan::PMTready(int err)
 	else
 	{
 		m_PMT = 0;
+		if (startT2MIDetection())
+		{
+			m_pmt_running = true; /* holds back channelDone */
+			return;
+		}
 		m_pmt_running = false;
 		channelDone();
 	}
@@ -1164,7 +1253,7 @@ void eDVBScan::channelDone()
 
 	if (m_pmt_running || (m_ready & m_ready_all) != m_ready_all)
 	{
-		if (m_abort_current_pmt)
+		if (m_abort_current_pmt && !m_t2mi_probing)
 		{
 			m_abort_current_pmt = false;
 			PMTready(-1);
@@ -1173,6 +1262,9 @@ void eDVBScan::channelDone()
 	}
 
 	SCAN_eDebug("[eDVBScan] channel done!");
+
+		/* after the NIT handling, which may replace the list of channels to scan */
+	addT2MIChannels();
 
 		/* if we had services on this channel, we declare
 		   this channels as "known good". add it.

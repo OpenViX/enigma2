@@ -261,3 +261,110 @@ void eT2MIUnpacker::processFrame(const uint8_t *data, size_t size, std::vector<u
 
 	m_up.assign(data, data + dfl);
 }
+
+eT2MIProbe::eT2MIProbe(int pid):
+	m_pid(pid), m_cc(-1), m_rejected(false), m_raw(false), m_sync(false)
+{
+}
+
+std::set<int> eT2MIProbe::plps() const
+{
+	if (m_rejected)
+		return std::set<int>();
+	if (!m_plps.empty() || !m_raw)
+		return m_plps;
+	std::set<int> raw;
+	raw.insert(eT2MIUnpacker::rawPlp);
+	return raw;
+}
+
+void eT2MIProbe::push(const uint8_t *packet)
+{
+	if (m_rejected || packet[0] != 0x47 || (((packet[1] & 0x1F) << 8) | packet[2]) != m_pid)
+		return;
+	if ((packet[1] & 0x80) || !(packet[3] & 0x10))
+		return;
+	if (packet[3] & 0xC0)
+	{
+		m_rejected = true;
+		return;
+	}
+
+	int cc = packet[3] & 0x0F;
+	if (cc == m_cc)
+		return;
+	if (m_cc >= 0 && cc != ((m_cc + 1) & 0x0F))
+	{
+		m_sync = false;
+		m_t2mi.clear();
+		m_bytes.clear();
+	}
+	m_cc = cc;
+
+	size_t offset = 4;
+	if (packet[3] & 0x20)
+		offset += 1 + packet[4];
+	if (offset >= TS_SIZE)
+		return;
+	bool start = packet[1] & 0x40;
+	if (start && offset + 3 <= TS_SIZE && !packet[offset] && !packet[offset + 1] && packet[offset + 2] == 1)
+	{
+		m_rejected = true;
+		return;
+	}
+
+	if (!m_raw)
+	{
+		/* a TS inside the payloads shows sync bytes 188 bytes apart */
+		const size_t syncs = 6;
+		m_bytes.insert(m_bytes.end(), packet + offset, packet + TS_SIZE);
+		size_t at = 0;
+		for (; !m_raw && at + (syncs - 1) * TS_SIZE < m_bytes.size(); ++at)
+		{
+			size_t n = 0;
+			while (n < syncs && m_bytes[at + n * TS_SIZE] == 0x47)
+				++n;
+			m_raw = n == syncs;
+		}
+		m_bytes.erase(m_bytes.begin(), m_bytes.begin() + at);
+	}
+
+	if (start)
+	{
+		size_t pointer = packet[offset++];
+		if (offset + pointer >= TS_SIZE)
+		{
+			m_sync = false;
+			return;
+		}
+		if (!m_sync)
+		{
+			offset += pointer;
+			m_t2mi.clear();
+			m_sync = true;
+		}
+	}
+	if (!m_sync)
+		return;
+	m_t2mi.insert(m_t2mi.end(), packet + offset, packet + TS_SIZE);
+
+	size_t used = 0;
+	while (m_t2mi.size() - used >= T2MI_HEADER_SIZE)
+	{
+		const uint8_t *t2 = &m_t2mi[used];
+		size_t payload = (get16(t2 + 4) + 7) / 8;
+		size_t total = T2MI_HEADER_SIZE + payload + T2MI_CRC_SIZE;
+		if (m_t2mi.size() - used < total)
+			break;
+		if (crc32mpeg(t2, total))
+		{
+			m_sync = false;
+			m_t2mi.clear();
+			return;
+		}
+		if (t2[0] == T2MI_BASEBAND_FRAME && payload >= BB_PREFIX_SIZE + BBHEADER_SIZE)
+			m_plps.insert(t2[T2MI_HEADER_SIZE + 1]);
+		used += total;
+	}
+	m_t2mi.erase(m_t2mi.begin(), m_t2mi.begin() + used);
+}
