@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <set>
 #include <vector>
 
 /*
@@ -41,6 +42,30 @@ private:
 	bool m_up_sync;             /* aligned to user packet boundaries */
 	std::vector<uint8_t> m_t2mi; /* T2-MI bytes not yet consumed */
 	std::vector<uint8_t> m_up;   /* user packet split over two baseband frames */
+};
+
+/*
+ * Looks at the packets of one PID and tells whether they can be unpacked.
+ * Scrambled and PES streams are rejected.
+ */
+class eT2MIProbe
+{
+public:
+	explicit eT2MIProbe(int pid);
+
+	/* one 188 byte packet, packets of other PIDs are ignored */
+	void push(const uint8_t *packet);
+
+	bool rejected() const { return m_rejected; }
+
+	/* PLP ids found, only rawPlp for a PID which carries the TS itself */
+	std::set<int> plps() const;
+
+private:
+	int m_pid, m_cc;
+	bool m_rejected, m_raw, m_sync;
+	std::set<int> m_plps;
+	std::vector<uint8_t> m_t2mi, m_bytes;
 };
 
 #endif

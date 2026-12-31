@@ -11,6 +11,10 @@
 #include <lib/dvb/esection.h>
 #include <lib/dvb/db.h>
 #include <lib/dvb/atsc.h>
+#include <set>
+#include <vector>
+
+class eDVBT2MIDetector;
 
 struct service
 {
@@ -100,6 +104,15 @@ private:
 	int sameChannel(iDVBFrontendParameters *ch1, iDVBFrontendParameters *ch2, bool exact=false) const;
 
 	void channelDone();
+
+		/* looking for T2-MI and TS-in-PID streams on a satellite transponder */
+	eDVBT2MIDetector *m_t2mi_detector;
+	bool m_t2mi_probing;
+	std::set<int> m_t2mi_candidates;
+	std::vector<std::pair<int, int> > m_t2mi_found;
+	bool startT2MIDetection();
+	void t2miDetected();
+	void addT2MIChannels();
 
 	sigc::signal<void(int)> m_event;
 	RESULT processSDT(eDVBNamespace dvbnamespace, const ServiceDescriptionSection &sdt);
