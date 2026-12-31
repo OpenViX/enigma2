@@ -21,6 +21,11 @@ void HisiAoPrepare(void);
  * none is held */
 void HisiAoRelease(void);
 
+/* the master track on its own, for output/hisi_avplay.c: 1 on success.
+ * Destroying it gives the role back to the track which had it */
+int HisiAoMasterCreate(uint32_t *track);
+void HisiAoMasterDestroy(uint32_t track);
+
 /* in linuxdvb_mipsel.c: the clock of the video decoder, 0 on success */
 int LinuxDvbVideoPts(unsigned long long *pts);
 

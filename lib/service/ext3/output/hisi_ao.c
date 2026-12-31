@@ -360,6 +360,17 @@ static void close_track(void)
     restore_master();
 }
 
+int HisiAoMasterCreate(uint32_t *track)
+{
+    return HisiAoAvailable() && open_track(track);
+}
+
+void HisiAoMasterDestroy(uint32_t track)
+{
+    ao_log("track released: 0x%x", (unsigned)snd_destroy_track(track));
+    restore_master();
+}
+
 void HisiAoPrepare(void)
 {
     if (!running && !have_track && HisiAoAvailable())

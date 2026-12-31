@@ -5,10 +5,14 @@
  * Video: the writers of the DVB output build the packets, the PES header is
  * taken off and the elementary stream goes into the AVPLAY buffer. Only codecs
  * whose writer puts nothing but the elementary stream behind that header.
- * Audio: always decoded to PCM by FFmpeg (container_ffmpeg.c), played by the
- * PCM decoder of the box on a slave sound track, which needs no master role.
+ * Audio: decoded to stereo PCM by FFmpeg (container_ffmpeg.c).
+ * It goes to the PCM decoder of the box if there is one. Some images ship
+ * without it: then to the Blu-ray LPCM one (a header of 4 bytes, big endian
+ * samples, 48 kHz only here). On a slave sound track, which needs no master role.
  *
- * Not used with passthrough (/proc/stb/audio/ac3).
+ * With passthrough set (/proc/stb/audio/ac3) AC-3, E-AC-3, DTS and TrueHD go
+ * as they are to the passthrough decoders of the box, on a master track, which
+ * alone carries a bitstream (taken and given back as output/hisi_ao.c does).
  *
  * The structures and numbers are declared here as the public HiSTB SDK
  * (V100R005C00SPC050) has them; there are no SDK headers in the build.
@@ -37,6 +41,7 @@
 #include "pes.h"
 #include "writer.h"
 #include "hisi_avplay.h"
+#include "hisi_ao.h"
 
 #define HISI_LIBDIR          "/usr/lib/hisilicon/"
 
@@ -61,12 +66,24 @@
 #define ASPECT_LETTERBOX     1             /* whole picture, black bars */
 #define ASPECT_PAN_SCAN      2             /* screen filled, picture cut */
 #define HA_AUDIO_ID_PCM      0x81000000u
+#define HA_AUDIO_ID_LPCM_BD  0x81210021u
+#define HA_AUDIO_ID_AC3_THRU 0x81f00055u
+#define HA_AUDIO_ID_DTS_THRU 0x80041025u
+#define HA_AUDIO_ID_THD_THRU 0x202f0008u
+#define DEC_MODE_PCM         0             /* HI_HA_DECODEMODE_E */
+#define DEC_MODE_THRU        1
+#define PCM_DECODER          HISI_LIBDIR "libHA.AUDIO.PCM.decode.so"
+#define LPCM_DECODER         HISI_LIBDIR "libHA.AUDIO.BLURAYLPCM.decode.so"
 #define VCODEC_MPEG2         0
 #define VCODEC_MPEG4         1
 #define VCODEC_H264          4
 #define VCODEC_HEVC          36
 #define NO_PTS_MS            0xffffffffu
-#define ES_PIECE_MAX         (64 * 1024)   /* audio */
+#define ES_PIECE_MAX         (64 * 1024)   /* plain PCM */
+#define LPCM_RATE            48000
+#define LPCM_HEADER          4
+#define LPCM_DATA            960           /* 5 ms: 240 samples, 16 bit stereo */
+#define LPCM_BYTES_PER_MS    192
 
 /* HI_UNF_STREAM_BUF_S */
 typedef struct {
@@ -91,6 +108,12 @@ typedef struct {
     uint16_t  cb_size;
     uint16_t  ext[16];
 } wav_format_t;
+
+/* HA_BLURAYLPCM_DECODE_OPENCONFIG_S */
+typedef struct {
+    int32_t   downmix_to_stereo;
+    int32_t   convert_to_16bit;
+} lpcm_config_t;
 
 /* HI_UNF_AVPLAY_TPLAY_OPT_S */
 typedef struct {
@@ -181,8 +204,29 @@ static volatile int paused;
 static volatile int trick;                 /* the decoder is in its fast or slow mode */
 static volatile unsigned generation;       /* stop or clear: what waits for room is dropped */
 static int sync_ref = -1;
-static int audio_rate, audio_channels;
+static int audio_failed;
+static int audio_rate, audio_kind;
+static int track_is_master;
+
+/* what the audio decoder is fed with */
+enum { AUDIO_PCM, AUDIO_AC3, AUDIO_DTS, AUDIO_TRUEHD };
+
+static const struct {
+    const char *name;
+    uint32_t    id;
+    const char *library;
+} thru[] = {
+    [AUDIO_AC3]    = { "AC-3", HA_AUDIO_ID_AC3_THRU, HISI_LIBDIR "libHA.AUDIO.AC3PASSTHROUGH.decode.so" },
+    [AUDIO_DTS]    = { "DTS", HA_AUDIO_ID_DTS_THRU, HISI_LIBDIR "libHA.AUDIO.DTSPASSTHROUGH.decode.so" },
+    [AUDIO_TRUEHD] = { "TrueHD", HA_AUDIO_ID_THD_THRU, HISI_LIBDIR "libHA.AUDIO.TRUEHDPASSTHROUGH.decode.so" },
+};
+static int plain_pcm;          /* the box has the PCM decoder, else Blu-ray LPCM */
 static int null_fd = -1;
+
+/* the Blu-ray LPCM frame being filled */
+static uint8_t lpcm[LPCM_HEADER + LPCM_DATA];
+static uint32_t lpcm_filled, lpcm_pts_ms;
+static unsigned lpcm_generation;
 
 /* one packet of a writer */
 static uint8_t *packet;
@@ -281,8 +325,7 @@ int HisiAvPlayWanted(void)
 {
     static int loaded = -1;
 
-    /* the picture in picture has no sound: passthrough does not matter there */
-    if (!requested || STB_HISILICON != GetSTBType() || (!pip && passthrough_set()))
+    if (!requested || STB_HISILICON != GetSTBType())
         return 0;
     if (loaded < 0)
     {
@@ -305,6 +348,33 @@ static int vcodec_of(const char *encoding)
     if (!strcmp(encoding, "V_MPEG4/ISO/ASP"))
         return VCODEC_MPEG4;
     return -1;
+}
+
+int HisiAvPlayAnyRate(void)
+{
+    /* known once the audio output is open */
+    return plain_pcm;
+}
+
+static int audio_kind_of(const char *encoding)
+{
+    if (!encoding)
+        return AUDIO_PCM;
+    if (!strcmp(encoding, "A_AC3") || !strcmp(encoding, "A_EAC3"))
+        return AUDIO_AC3;
+    if (!strcmp(encoding, "A_DTS"))
+        return AUDIO_DTS;
+    if (!strcmp(encoding, "A_TRUEHD"))
+        return AUDIO_TRUEHD;
+    return AUDIO_PCM;
+}
+
+int HisiAvPlayPassthrough(const char *encoding)
+{
+    const int kind = audio_kind_of(encoding);
+
+    return AUDIO_PCM != kind && !pip && HisiAvPlayWanted() && passthrough_set() &&
+           0 == access(thru[kind].library, R_OK) && HisiAoAvailable();
 }
 
 int HisiAvPlayTakesVideo(const char *encoding)
@@ -339,18 +409,34 @@ static int create_player(void)
         return 0;
     if (!initialised)
     {
-        api.sys_init();
-        api.init();
-        if (api.disp_init)
-            api.disp_init();
-        api.vo_init(0);
+        const int32_t sys = api.sys_init();
+        const int32_t av = api.init();
+        const int32_t disp = api.disp_init ? api.disp_init() : 0;
+        const int32_t vo = api.vo_init(0);
+
+        av_log_line("init: system 0x%x, avplay 0x%x, display 0x%x, video out 0x%x", (unsigned)sys, (unsigned)av,
+                    (unsigned)disp, (unsigned)vo);
         if (!pip)
         {
-            api.snd_init();
+            const int32_t snd = api.snd_init();
+            int32_t opened = api.snd_get_open_attr(0, open_attr);
+            int32_t codec;
+
             /* the sound device is normally open already: a failure is not final */
-            if (api.snd_get_open_attr(0, open_attr) == 0)
-                api.snd_open(0, open_attr);
-            api.register_acodec(HISI_LIBDIR "libHA.AUDIO.PCM.decode.so");
+            if (opened == 0)
+                opened = api.snd_open(0, open_attr);
+            plain_pcm = 0 == access(PCM_DECODER, R_OK) && 0 == api.register_acodec(PCM_DECODER);
+            codec = plain_pcm ? 0 : api.register_acodec(LPCM_DECODER);
+            av_log_line("init: sound 0x%x, sound device 0x%x, %s decoder 0x%x", (unsigned)snd, (unsigned)opened,
+                        plain_pcm ? "PCM" : "Blu-ray LPCM", (unsigned)codec);
+            if (passthrough_set())
+            {
+                int kind;
+
+                for (kind = AUDIO_AC3; kind <= AUDIO_TRUEHD; kind++)
+                    av_log_line("init: %s passthrough decoder 0x%x", thru[kind].name,
+                                (unsigned)api.register_acodec(thru[kind].library));
+            }
         }
         initialised = 1;
     }
@@ -471,9 +557,55 @@ static int open_video(const char *encoding)
     return 0;
 }
 
-static int open_audio(void)
+static void destroy_track(void)
+{
+    if (!have_track)
+        return;
+    api.snd_detach(track, player);
+    if (track_is_master)
+        HisiAoMasterDestroy(track);
+    else
+        api.snd_destroy_track(track);
+    have_track = 0;
+}
+
+/* a master track for a bitstream, else a slave one */
+static int set_track(int master)
 {
     static uint32_t track_attr[64];
+    int32_t ret = -1;
+
+    if (have_track && track_is_master == master)
+        return 0;
+    destroy_track();
+    if (master)
+    {
+        if (HisiAoMasterCreate(&track))
+            ret = 0;
+    }
+    else
+    {
+        ret = api.snd_get_track_attr(TRACK_SLAVE, track_attr);
+        if (ret == 0)
+            ret = api.snd_create_track(0, track_attr, &track);
+    }
+    if (ret == 0)
+    {
+        have_track = 1;
+        track_is_master = master;
+        ret = api.snd_attach(track, player);
+    }
+    if (ret != 0)
+    {
+        av_log_line("%s sound track failed: 0x%x", master ? "master" : "slave", (unsigned)ret);
+        destroy_track();
+        return -1;
+    }
+    return 0;
+}
+
+static int open_audio(void)
+{
     int32_t ret;
 
     if (create_player())
@@ -485,20 +617,8 @@ static int open_audio(void)
         return -1;
     }
     have_audio = 1;
-    ret = api.snd_get_track_attr(TRACK_SLAVE, track_attr);
-    if (ret == 0)
-        ret = api.snd_create_track(0, track_attr, &track);
-    if (ret == 0)
-    {
-        have_track = 1;
-        ret = api.snd_attach(track, player);
-    }
-    if (ret != 0)
-    {
-        av_log_line("sound track failed: 0x%x", (unsigned)ret);
-        return -1;
-    }
     audio_configured = 0;
+    audio_failed = 0;
     return 0;
 }
 
@@ -522,9 +642,12 @@ static void start_channel(int chan)
     if (!have_player || *running)
         return;
     /* audio starts with its first packet, which gives the format */
-    if (CHAN_AUD == chan && !audio_configured)
+    if (CHAN_AUD == chan && (!audio_configured || audio_failed))
         return;
     ret = api.start(player, chan, NULL);
+    /* not again with every packet */
+    if (ret != 0 && CHAN_AUD == chan)
+        audio_failed = 1;
     if (ret != 0)
         av_log_line("start of channel %d failed: 0x%x", chan, (unsigned)ret);
     else
@@ -533,48 +656,56 @@ static void start_channel(int chan)
         api.pause(player, NULL);
 }
 
-static int configure_audio(int rate, int channels)
+static int configure_audio(int kind, int rate)
 {
-    static wav_format_t wav;
+    static lpcm_config_t config = { 1, 1 };
+    static wav_format_t wav = { 1, 2, LPCM_RATE, LPCM_RATE * 4, 4, 16, 0, { 0 } };
     static uint32_t buffer[256];
     acodec_attr_t *attr = (acodec_attr_t *)buffer;
     int32_t ret;
 
     stop_channel(CHAN_AUD, STOP_BLACK);
-    audio_configured = 0;
+    /* a failure is not tried again with every packet, only with another format */
+    audio_kind = kind;
+    audio_rate = rate;
+    audio_configured = 1;
+    audio_failed = 1;
+    if (set_track(AUDIO_PCM != kind))
+        return -1;
     ret = api.get_attr(player, ATTR_ADEC, buffer);
     if (ret != 0)
     {
         av_log_line("no audio attributes: 0x%x", (unsigned)ret);
         return -1;
     }
-    memset(&wav, 0, sizeof(wav));
-    wav.format_tag = 1;
-    wav.channels = channels;
     wav.sample_rate = rate;
-    wav.bits = 16;
-    wav.block_align = channels * 2;
-    wav.byte_rate = rate * channels * 2;
+    wav.byte_rate = rate * 4;
 
-    attr->type = HA_AUDIO_ID_PCM;
-    attr->dec_mode = 0;
+    attr->type = plain_pcm ? HA_AUDIO_ID_PCM : HA_AUDIO_ID_LPCM_BD;
+    attr->dec_mode = DEC_MODE_PCM;
     attr->out_channels = 2;
     attr->interleaved = 1;
     attr->out_bits = 16;
-    attr->out_rate = 48000;
+    attr->out_rate = LPCM_RATE;
     memset(attr->channel_map, 0, sizeof(attr->channel_map));
-    attr->private_data = &wav;
-    attr->private_size = sizeof(wav);
+    attr->private_data = plain_pcm ? (void *)&wav : (void *)&config;
+    attr->private_size = plain_pcm ? sizeof(wav) : sizeof(config);
+    if (AUDIO_PCM != kind)
+    {
+        attr->type = thru[kind].id;
+        attr->dec_mode = DEC_MODE_THRU;
+        attr->private_data = NULL;
+        attr->private_size = 0;
+    }
     ret = api.set_attr(player, ATTR_ADEC, buffer);
     if (ret != 0)
     {
-        av_log_line("PCM %d Hz, %d channels refused: 0x%x", rate, channels, (unsigned)ret);
+        av_log_line("%s refused: 0x%x", AUDIO_PCM != kind ? thru[kind].name : "PCM", (unsigned)ret);
         return -1;
     }
-    av_log_line("PCM %d Hz, %d channels", rate, channels);
-    audio_rate = rate;
-    audio_channels = channels;
-    audio_configured = 1;
+    av_log_line("audio goes to the %s decoder", AUDIO_PCM != kind ? thru[kind].name :
+                plain_pcm ? "PCM" : "Blu-ray LPCM");
+    audio_failed = 0;
     start_channel(CHAN_AUD);
     return 0;
 }
@@ -590,12 +721,7 @@ static void close_player(void)
         api.destroy_window(window);
         have_window = 0;
     }
-    if (have_track)
-    {
-        api.snd_detach(track, player);
-        api.snd_destroy_track(track);
-        have_track = 0;
-    }
+    destroy_track();
     if (have_audio)
     {
         api.chn_close(player, CHAN_AUD);
@@ -646,20 +772,21 @@ static void end_trick(void)
     start_channel(CHAN_AUD);
 }
 
-/* The audio delay enigma2 has set for PCM (service and general one together):
+/* The audio delay enigma2 has set (service and general one together):
  * ms, later is positive. The proc holds it in 90 kHz ticks, hex. */
-static int audio_delay_ms(void)
+static int audio_delay_ms(int bitstream)
 {
     static time_t read_at;
-    static int delay;
+    static int delay, read_bitstream;
     const time_t now = time(NULL);
     char text[32];
     FILE *file;
 
-    if (now == read_at)
+    if (now == read_at && bitstream == read_bitstream)
         return delay;
     read_at = now;
-    file = fopen("/proc/stb/audio/audio_delay_pcm", "r");
+    read_bitstream = bitstream;
+    file = fopen(bitstream ? "/proc/stb/audio/audio_delay_bitstream" : "/proc/stb/audio/audio_delay_pcm", "r");
     if (!file)
         return delay;
     if (fgets(text, sizeof(text), file))
@@ -810,23 +937,18 @@ static int write_video(Context_t *context, AudioVideoOut_t *out)
     return push(context, BUF_VID, es, size, pts_ms, 1) < 0 ? -1 : 0;
 }
 
-static int write_audio(Context_t *context, AudioVideoOut_t *out)
+/* the frames of a bitstream, as the demuxer gives them */
+static int write_thru(Context_t *context, AudioVideoOut_t *out, int kind)
 {
-    const pcmPrivateData_t *pcm = (const pcmPrivateData_t *)out->extradata;
-    const uint8_t *data = out->data;
-    uint32_t left = out->len;
-    uint64_t done = 0;
-    int ready = 0;
+    uint32_t pts_ms = NO_PTS_MS;
+    int ready;
 
-    /* only the decoded PCM of the container gets here */
-    if (!pcm || out->extralen < sizeof(*pcm) || pcm->sample_rate <= 0 || pcm->channels <= 0)
-        return -1;
     if (muted || trick || context->playback->isForwarding || context->playback->BackWard || context->playback->SlowMotion)
         return 0;
 
     pthread_mutex_lock(&lock);
-    if (have_audio && (!audio_configured || pcm->sample_rate != audio_rate || pcm->channels != audio_channels))
-        configure_audio(pcm->sample_rate, pcm->channels);
+    if (have_audio && (!audio_configured || kind != audio_kind))
+        configure_audio(kind, LPCM_RATE);
     else
         start_channel(CHAN_AUD);
     ready = audio_running;
@@ -834,27 +956,108 @@ static int write_audio(Context_t *context, AudioVideoOut_t *out)
     if (!ready)
         return -1;
 
-    while (left)
+    if (out->pts >= 0 && out->pts != INVALID_PTS_VALUE)
     {
-        const uint32_t piece = left > ES_PIECE_MAX ? ES_PIECE_MAX : left;
-        uint32_t pts_ms = NO_PTS_MS;
-        int ret;
+        int64_t ms = out->pts / 90;
 
-        if (out->pts >= 0 && out->pts != INVALID_PTS_VALUE)
-        {
-            int64_t ms = out->pts / 90 + done * 1000 / (pcm->sample_rate * pcm->channels * 2);
+        if (have_video)
+            ms += audio_delay_ms(1);
+        pts_ms = ms > 0 ? (uint32_t)ms : 0;
+    }
+    return push(context, BUF_AUD, out->data, out->len, pts_ms, 0) < 0 ? -1 : 0;
+}
 
-            /* the audio clock leads: a later time stamp makes the sound come later */
-            if (have_video)
-                ms += audio_delay_ms();
-            pts_ms = ms > 0 ? (uint32_t)ms : 0;
-        }
-        ret = push(context, BUF_AUD, data, piece, pts_ms, 0);
+static int write_audio(Context_t *context, AudioVideoOut_t *out)
+{
+    const pcmPrivateData_t *pcm = (const pcmPrivateData_t *)out->extradata;
+    const uint8_t *data = out->data;
+    const uint32_t len = out->len & ~3u;
+    uint32_t done = 0;
+    int64_t start_ms = -1;
+    int ready = 0;
+    char *encoding = NULL;
+    int kind;
+
+    context->manager->audio->Command(context, MANAGER_GETENCODING, &encoding);
+    kind = audio_kind_of(encoding);
+    free(encoding);
+    if (AUDIO_PCM != kind)
+        return write_thru(context, out, kind);
+
+    /* else the decoded PCM of the container */
+    if (!pcm || out->extralen < sizeof(*pcm) || pcm->sample_rate <= 0 || pcm->channels != 2 ||
+        (!plain_pcm && pcm->sample_rate != LPCM_RATE))
+        return -1;
+    if (muted || trick || context->playback->isForwarding || context->playback->BackWard || context->playback->SlowMotion)
+        return 0;
+
+    pthread_mutex_lock(&lock);
+    if (have_audio && (!audio_configured || AUDIO_PCM != audio_kind || pcm->sample_rate != audio_rate))
+        configure_audio(AUDIO_PCM, pcm->sample_rate);
+    else
+        start_channel(CHAN_AUD);
+    ready = audio_running;
+    pthread_mutex_unlock(&lock);
+    if (!ready)
+        return -1;
+
+    if (out->pts >= 0 && out->pts != INVALID_PTS_VALUE)
+    {
+        start_ms = out->pts / 90;
+        /* the audio clock leads: a later time stamp makes the sound come later */
+        if (have_video)
+            start_ms += audio_delay_ms(0);
+        if (start_ms < 0)
+            start_ms = 0;
+    }
+    while (plain_pcm && done < len)
+    {
+        const uint32_t piece = len - done > ES_PIECE_MAX ? ES_PIECE_MAX : len - done;
+        const int ret = push(context, BUF_AUD, data + done, piece,
+                             start_ms < 0 ? NO_PTS_MS : (uint32_t)(start_ms + done * 1000ull / (pcm->sample_rate * 4)), 0);
+
         if (ret <= 0)
             return ret;
-        data += piece;
-        left -= piece;
         done += piece;
+    }
+
+    /* what a stop or a seek left behind is not wanted */
+    if (lpcm_generation != generation)
+    {
+        lpcm_generation = generation;
+        lpcm_filled = 0;
+    }
+
+    while (done < len)
+    {
+        uint32_t i, piece = LPCM_DATA - lpcm_filled;
+        uint8_t *to = lpcm + LPCM_HEADER + lpcm_filled;
+        int ret;
+
+        if (piece > len - done)
+            piece = len - done;
+        if (!lpcm_filled)
+            lpcm_pts_ms = start_ms < 0 ? NO_PTS_MS : (uint32_t)(start_ms + done / LPCM_BYTES_PER_MS);
+        /* the samples are big endian there */
+        for (i = 0; i < piece; i += 2)
+        {
+            to[i] = data[done + i + 1];
+            to[i + 1] = data[done + i];
+        }
+        done += piece;
+        lpcm_filled += piece;
+        if (lpcm_filled < LPCM_DATA)
+            break;                      /* the rest comes with the next packet */
+
+        /* size of the samples, stereo (3) at 48 kHz (1), 16 bit */
+        lpcm[0] = LPCM_DATA >> 8;
+        lpcm[1] = LPCM_DATA & 0xff;
+        lpcm[2] = 0x31;
+        lpcm[3] = 0x40;
+        lpcm_filled = 0;
+        ret = push(context, BUF_AUD, lpcm, sizeof(lpcm), lpcm_pts_ms, 0);
+        if (ret <= 0)
+            return ret;
     }
     return 0;
 }

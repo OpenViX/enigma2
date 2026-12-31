@@ -2070,6 +2070,7 @@ static int TrueHDPassthrough(void);
 static int HisiPassthrough(void);
 static int BcmPassthrough(void);
 static int HisiSetToDownmix(void);
+static char* HisiAvPlayEncoding(int32_t codec_id);
 
 static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extradata, int extradata_size, int profile, int32_t *version)
 {
@@ -2079,7 +2080,7 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
         return video;
     /* the AVPLAY output takes decoded audio only */
     if (AVMEDIA_TYPE_AUDIO == media_type && HisiAvPlayWanted())
-        return "A_IPCM";
+        return HisiAvPlayEncoding(codec_id);
     switch (codec_id)
     {
     case AV_CODEC_ID_MP2:
@@ -4482,6 +4483,34 @@ static int HisiPassthrough(void)
     return HisiAoAvailable();
 }
 
+/* AVPLAY (output/hisi_avplay.c): PCM, or with passthrough set the bitstream,
+ * unless an option asks for the audio to be decoded */
+static char* HisiAvPlayEncoding(int32_t codec_id)
+{
+    char *encoding = NULL;
+
+    switch (codec_id)
+    {
+    case AV_CODEC_ID_AC3:
+        encoding = ac3_software_decode ? NULL : "A_AC3";
+        break;
+    case AV_CODEC_ID_EAC3:
+        encoding = eac3_software_decode ? NULL : "A_EAC3";
+        break;
+    case AV_CODEC_ID_DTS:
+        encoding = dts_software_decode || dts_ac3_transcode ? NULL : "A_DTS";
+        break;
+    case AV_CODEC_ID_TRUEHD:
+        encoding = truehd_ac3_transcode ? NULL : "A_TRUEHD";
+        break;
+    default:
+        break;
+    }
+    if (!encoding || pcm_audio_export_enabled || stereo_software_decoder || !HisiAvPlayPassthrough(encoding))
+        return "A_IPCM";
+    return encoding;
+}
+
 /* the same on Broadcom receivers (output/bcm_ao.c) */
 static int BcmPassthrough(void)
 {
@@ -6409,7 +6438,9 @@ static void FFMPEGThread(Context_t *context)
                             swr_in_rate = decoded_frame->sample_rate;
                             swr_in_format = decoded_frame->format;
                             swr_has_pts = 0;
-                            if(insert_pcm_as_lpcm)
+                            /* AVPLAY takes stereo, without its PCM decoder 48 kHz only */
+                            const int avplay = HisiAvPlayWanted();
+                            if(insert_pcm_as_lpcm || (avplay && !HisiAvPlayAnyRate()))
                             {
                                 out_sample_rate = 48000;
                             }
@@ -6460,7 +6491,8 @@ static void FFMPEGThread(Context_t *context)
                             out_channel_layout = c->channel_layout;
 #endif
 
-                            uint8_t downmix = (stereo_software_decoder || hisi_downmix) && out_channels > 2 ? 1 : 0;
+                            uint8_t downmix = ((stereo_software_decoder || hisi_downmix) && out_channels > 2) ||
+                                (avplay && out_channels != 2) ? 1 : 0;
 #ifdef __sh__
                             // player2 won't play mono
                             if (out_channel_layout == AV_CH_LAYOUT_MONO)
