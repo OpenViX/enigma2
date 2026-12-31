@@ -46,7 +46,7 @@ private:
 
 /*
  * Looks at the packets of one PID and tells whether they can be unpacked.
- * Scrambled and PES streams are rejected.
+ * PES streams are rejected, scrambled packets are skipped.
  */
 class eT2MIProbe
 {
@@ -58,12 +58,18 @@ public:
 
 	bool rejected() const { return m_rejected; }
 
+	/* scrambled packets were seen, a softcam may still deliver clear ones */
+	bool scrambled() const { return m_scrambled; }
+
+	/* the PID carries the TS itself, there is nothing more to wait for */
+	bool raw() const { return m_raw; }
+
 	/* PLP ids found, only rawPlp for a PID which carries the TS itself */
 	std::set<int> plps() const;
 
 private:
 	int m_pid, m_cc;
-	bool m_rejected, m_raw, m_sync;
+	bool m_rejected, m_scrambled, m_raw, m_sync;
 	std::set<int> m_plps;
 	std::vector<uint8_t> m_t2mi, m_bytes;
 };

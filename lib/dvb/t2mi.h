@@ -6,11 +6,13 @@
 #include <set>
 #include <lib/base/ebase.h>
 #include <lib/base/message.h>
+#include <lib/dvb/idemux.h>
 #include <lib/base/thread.h>
 #include <lib/dvb/t2miunpack.h>
 
 class eDVBDemux;
 class iDVBDemux;
+class eDVBT2MIDescrambler;
 
 /*
  * Reads the T2-MI PID from a demux which is connected to a tuner, and writes
@@ -54,8 +56,11 @@ public:
 	eDVBT2MIDetector();
 	~eDVBT2MIDetector();
 
-	/* 0 on success, finished is emitted later from the main loop */
-	int start(iDVBDemux *demux, const std::set<int> &pids);
+	/*
+	 * 0 on success, finished is emitted later from the main loop. The softcam
+	 * is asked for scrambled PIDs, hash is the one of the tuned transponder.
+	 */
+	int start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash);
 	void stop();
 
 	/* (pid, plp) */
@@ -66,8 +71,13 @@ public:
 private:
 	void data(int what);
 	void timeout();
+	void releaseSoftcam();
 
 	int m_fd;
+	ePtr<iDVBDemux> m_demux;
+	unsigned long m_hash;
+	std::vector<std::unique_ptr<eDVBT2MIDescrambler> > m_descramblers; /* per probe */
+	bool m_waiting_softcam;
 	ePtr<eSocketNotifier> m_notifier;
 	ePtr<eTimer> m_timer;
 	std::vector<std::unique_ptr<eT2MIProbe> > m_probes;

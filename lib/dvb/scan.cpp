@@ -51,6 +51,7 @@ eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 {
 	m_t2mi_detector = 0;
 	m_t2mi_probing = false;
+	m_t2mi_carrier = false;
 	if (m_channel->getDemux(m_demux))
 		SCAN_eDebug("[eDVBScan] failed to allocate demux!");
 	m_channel->connectStateChange(sigc::mem_fun(*this, &eDVBScan::stateChange), m_stateChanged_connection);
@@ -77,7 +78,12 @@ bool eDVBScan::startT2MIDetection()
 	if (!have_av)
 		m_t2mi_candidates.insert(eDVBFrontendParametersSatellite::T2MI_Default_Pid);
 
-	if (m_t2mi_candidates.empty())
+		/* data PIDs first, the number of PIDs which can be checked is limited */
+	std::vector<int> pids(m_t2mi_candidates.begin(), m_t2mi_candidates.end());
+	for (std::set<int>::const_iterator pid = m_t2mi_av_candidates.begin(); pid != m_t2mi_av_candidates.end(); ++pid)
+		if (!m_t2mi_candidates.count(*pid))
+			pids.push_back(*pid);
+	if (pids.empty())
 		return false;
 
 	if (!m_t2mi_detector)
@@ -85,7 +91,9 @@ bool eDVBScan::startT2MIDetection()
 		m_t2mi_detector = new eDVBT2MIDetector;
 		m_t2mi_detector->finished.connect(sigc::mem_fun(*this, &eDVBScan::t2miDetected));
 	}
-	if (m_t2mi_detector->start(m_demux.operator->(), m_t2mi_candidates))
+	unsigned long hash = 0;
+	m_ch_current->getHash(hash);
+	if (m_t2mi_detector->start(m_demux.operator->(), pids, hash))
 		return false;
 	m_t2mi_probing = true;
 	return true;
@@ -104,6 +112,7 @@ void eDVBScan::addT2MIChannels()
 {
 	eDVBFrontendParametersSatellite parm;
 	unsigned int flags = 0;
+	m_t2mi_carrier = !m_t2mi_found.empty();
 	if (m_t2mi_found.empty() || m_ch_current->getDVBS(parm))
 		return;
 	m_ch_current->getFlags(flags);
@@ -302,6 +311,7 @@ RESULT eDVBScan::nextChannel()
 		m_t2mi_detector->stop();
 	m_t2mi_probing = false;
 	m_t2mi_candidates.clear();
+	m_t2mi_av_candidates.clear();
 	m_t2mi_found.clear();
 
 		/* check what we need */
@@ -708,6 +718,19 @@ void eDVBScan::PMTready(int err)
 				default:
 					break;
 				}
+				/* a PID carrying a TS may be listed with any type, even as video */
+				bool candidate = (*es)->getPid() > 0x1F && !((*es)->getType() >= 0x0A && (*es)->getType() <= 0x0D)
+					&& (*es)->getType() != 0x86;
+				for (DescriptorConstIterator desc = (*es)->getDescriptors()->begin();
+					candidate && desc != (*es)->getDescriptors()->end(); ++desc)
+				{
+					int tag = (*desc)->getTag();
+					/* VBI, teletext, subtitles and application signalling */
+					if (tag == 0x45 || tag == 0x46 || tag == 0x56 || tag == 0x59 || tag == 0x6F)
+						candidate = false;
+				}
+				if (candidate)
+					(isvideo || isaudio ? m_t2mi_av_candidates : m_t2mi_candidates).insert((*es)->getPid());
 				if (isvideo)
 				{
 					have_video = true;
@@ -727,21 +750,7 @@ void eDVBScan::PMTready(int err)
 					}
 				}
 				else
-				{
-					bool candidate = (*es)->getPid() > 0x1F && !((*es)->getType() >= 0x0A && (*es)->getType() <= 0x0D)
-						&& (*es)->getType() != 0x86;
-					for (DescriptorConstIterator desc = (*es)->getDescriptors()->begin();
-						candidate && desc != (*es)->getDescriptors()->end(); ++desc)
-					{
-						int tag = (*desc)->getTag();
-						/* VBI, teletext, subtitles and application signalling */
-						if (tag == 0x45 || tag == 0x46 || tag == 0x56 || tag == 0x59 || tag == 0x6F)
-							candidate = false;
-					}
-					if (candidate)
-						m_t2mi_candidates.insert((*es)->getPid());
 					continue;
-				}
 				if (is_scrambled)
 					scrambled = true;
 			}
@@ -1313,6 +1322,14 @@ void eDVBScan::channelDone()
 			SCAN_eDebug("[eDVBScan] SID %04x is AUDIO", m_pmt_in_progress->first);
 		else
 			SCAN_eDebug("[eDVBScan] SID %04x is DATA", m_pmt_in_progress->first);
+
+			/* the data services only carry the streams which were found, they are no channels */
+		if (m_t2mi_carrier && m_pmt_in_progress->second.videoPid == 0xFFFF && m_pmt_in_progress->second.audioPid == 0xFFFF)
+		{
+			SCAN_eDebug("[eDVBScan] SID %04x not added, it carries T2-MI/TS", m_pmt_in_progress->first);
+			m_pmts_to_read.erase(m_pmt_in_progress++);
+			continue;
+		}
 
 		ref.set(m_chid_current);
 		ref.setServiceID(m_pmt_in_progress->first);
