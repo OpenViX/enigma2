@@ -104,6 +104,8 @@ typedef struct Track_s {
 
     int                   pending;
     int                   is_forced;
+    /* audio: made from what a DASH manifest says, its stream was not opened yet */
+    int                   manifest_only;
 } Track_t;
 
 typedef struct TrackDescription_s 

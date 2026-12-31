@@ -101,6 +101,7 @@ extern void            rtmp_proto_impl_set(const int32_t val);
 extern void        flv2mpeg4_converter_set(const int32_t val);
 extern void        sel_program_id_set(const int32_t val);
 extern void adaptive_quality_set(int32_t mode, int32_t default_audio);
+extern void start_audio_track_set(int32_t index);
 extern void h264_resolution_limit_set(int32_t width, int32_t height);
 extern void start_position_set(int64_t us);
 extern void cover_path_set(const char *path);
@@ -2315,6 +2316,7 @@ static int ParseParams(int argc,char* argv[], PlayFiles_t *playbackFiles, int *p
     }
     
     adaptive_quality_set(quality, default_audio);
+    start_audio_track_set(*pAudioTrackIdx);
     pcm_audio_export_set(export_pcm);
     if (export_pcm)
     {
