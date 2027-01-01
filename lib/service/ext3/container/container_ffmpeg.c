@@ -8042,6 +8042,16 @@ int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uin
 
     mpegts_latm_codec_fix(avContextTab[AVIdx]);
     send_file_tags(avContextTab[AVIdx]);
+
+    /* Live streams play without sound and freeze through HiSilicon AVPLAY: they use the DVB devices, whatever the
+     * setting says. Decided here, before the first track asks which output it is for. */
+    if (AVIdx == 0 && strstr(filename, "://") && strncmp(filename, "file://", 7) &&
+        (context->playback->isTSLiveMode || avContextTab[AVIdx]->duration == AV_NOPTS_VALUE ||
+         avContextTab[AVIdx]->duration <= 0) && HisiAvPlayWanted())
+    {
+        HisiAvPlayRequest(0);
+        log_write(LOG_TIME != 0, "[ffmpeg] live stream: DVB devices instead of AVPLAY\n");
+    }
 #if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(59, 17, 100)
     mov_read_in_file_order(avContextTab[AVIdx], filename);
 #endif
