@@ -26,7 +26,7 @@
 #include <dvbsi++/application_name_descriptor.h>
 
 eDVBServicePMTHandler::eDVBServicePMTHandler()
-	:m_ca_servicePtr(0), m_dvb_scan(0), m_decode_demux_num(0xFF), m_no_pat_entry_delay(eTimer::create())
+	:m_ca_servicePtr(0), m_dvb_scan(0), m_decode_demux_num(0xFF), m_no_pat_entry_delay(eTimer::create()), m_stale_pat_retries(0)
 {
 	m_use_decode_demux = 0;
 	m_stream_channel = NULL;
@@ -199,6 +199,18 @@ void eDVBServicePMTHandler::PMTready(int error)
 
 void eDVBServicePMTHandler::sendEventNoPatEntry()
 {
+	/*
+	 * The demux of a software T2-MI stream can still hold data of the stream
+	 * before it, so the first PAT may belong to that one. Read it again.
+	 */
+	eDVBChannel *channel = static_cast<eDVBChannel*>((iDVBChannel*)m_channel); /* the only iDVBChannel, and no RTTI */
+	if (m_stale_pat_retries < 5 && channel && channel->getT2MIWritten() >= 0)
+	{
+		++m_stale_pat_retries;
+		eDebug("[eDVBServicePMTHandler] read the PAT of the T2-MI/TS stream again (%d)", m_stale_pat_retries);
+		m_PAT.begin(eApp, eDVBPATSpec(), m_demux);
+		return;
+	}
 	serviceEvent(eventNoPATEntry);
 }
 
@@ -935,6 +947,7 @@ int eDVBServicePMTHandler::tuneExt(eServiceReferenceDVB &ref, ePtr<iTsSource> &s
 	m_use_decode_demux = descramble;
 
 	m_no_pat_entry_delay->stop();
+	m_stale_pat_retries = 0;
 	m_service_type = type;
 
 		/* use given service as backup. This is used for timeshift where we want to clone the live stream using the cache, but in fact have a PVR channel */
