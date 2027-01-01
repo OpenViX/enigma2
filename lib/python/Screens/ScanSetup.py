@@ -713,6 +713,8 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 			self.createATSCSetup(index_to_scan, nim)
 		self.list.append((_("Network scan"), self.scan_networkScan, _("Scan using transponders on NIT table? 'No' will use transponders in xml file.")))
 		self.list.append((_("Clear before scan"), self.scan_clearallservices, _("Remove the services on scanned transponders before re-adding services?")))
+		if self.DVB_type.value == "DVB-S":
+			self.list.append((_("Scan for T2-MI/TS-in-PID streams"), config.misc.scan_detect_streams, _("Also look for further channels carried inside a single PID, as used by T2-MI and Abertis. This makes a satellite scan much slower.")))
 		self.list.append((_("Only free scan"), self.scan_onlyfree, _("Choose whether to scan for free services only or whether to include paid/encrypted services too.")))
 		self["config"].list = self.list
 
@@ -1750,6 +1752,8 @@ class ScanSimple(ConfigListScreen, Screen, CableTransponderSearchSupport, Terres
 			self.scan_clearallservices = ConfigSelection(default="yes", choices=[("no", _("no")), ("yes", _("yes")), ("yes_hold_feeds", _("yes (keep feeds)"))])
 			self.list.append((_("Network scan"), self.scan_networkScan))
 			self.list.append((_("Clear before scan"), self.scan_clearallservices))
+			if any(nim.isCompatible("DVB-S") for nim in nims_to_scan):
+				self.list.append((_("Scan for T2-MI/TS-in-PID streams"), config.misc.scan_detect_streams))
 
 			for nim in nims_to_scan:
 				nimconfig = ConfigYesNo(default=True)
@@ -1797,6 +1801,7 @@ class ScanSimple(ConfigListScreen, Screen, CableTransponderSearchSupport, Terres
 
 	def keyGoCheckTimeshiftCallback(self, answer):
 		if answer:
+			config.misc.scan_detect_streams.save()
 			self.scanList = []
 			self.known_networks = set()
 			self.nim_iter = 0
