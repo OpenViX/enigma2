@@ -109,7 +109,7 @@ bool eDVBScan::startT2MIDetection()
 		return false;
 	if (parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
 		return false;
-	if (!m_find_streams)
+	if (!m_find_streams || !eConfigManager::getConfigBoolValue("config.misc.scan_detect_streams"))
 		return false;
 
 	bool have_av = false;
@@ -1084,6 +1084,14 @@ eDVBNamespace eDVBScan::streamNamespace(eDVBNamespace dvbnamespace, eTransportSt
 	return candidate;
 }
 
+/* a stream carried inside a PID of a satellite transponder */
+static bool isInnerStream(iDVBFrontendParameters *feparm)
+{
+	eDVBFrontendParametersSatellite parm;
+	return feparm && !feparm->getDVBS(parm)
+		&& parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id;
+}
+
 void eDVBScan::channelDone()
 {
 	if (m_ready & validSDT && (!(m_flags & scanOnlyFree) || !m_pmt_running))
@@ -1159,16 +1167,32 @@ void eDVBScan::channelDone()
 		m_ready &= ~validVCT;
 	}
 
+		/* the NIT of an inner stream is that of its source, not of this satellite */
+	if (m_ready & validNIT && isInnerStream(m_ch_current))
+	{
+		SCAN_eDebug("[eDVBScan] ignoring the NIT of a T2-MI/TS stream");
+		m_ready &= ~validNIT;
+	}
+
 	if (m_ready & validNIT)
 	{
 		int system;
 		std::list<ePtr<iDVBFrontendParameters> > m_ch_toScan_backup;
 		m_ch_current->getSystem(system);
 		SCAN_eDebug("[eDVBScan] dumping NIT");
+		size_t kept = 0;
 		if (m_flags & clearToScanOnFirstNIT)
 		{
 			m_ch_toScan_backup = m_ch_toScan;
 			m_ch_toScan.clear();
+				/* no NIT names the streams found inside a PID, keep them */
+			for (std::list<ePtr<iDVBFrontendParameters> >::iterator it = m_ch_toScan_backup.begin();
+				it != m_ch_toScan_backup.end(); ++it)
+				if (isInnerStream(*it))
+				{
+					m_ch_toScan.push_back(*it);
+					++kept;
+				}
 		}
 		std::vector<NetworkInformationSection*>::const_iterator i;
 		for (i = m_NIT->getSections().begin(); i != m_NIT->getSections().end(); ++i)
@@ -1410,7 +1434,7 @@ void eDVBScan::channelDone()
 			*/
 		if (m_flags & clearToScanOnFirstNIT)
 		{
-			if (m_ch_toScan.empty())
+			if (m_ch_toScan.size() == kept)
 			{
 				eWarning("[eDVBScan] clearToScanOnFirstNIT was set, but NIT is invalid. Refusing to stop scan.");
 				m_ch_toScan = m_ch_toScan_backup;

@@ -83,6 +83,9 @@ def updateServiceListTemplateChoices():
 
 
 def InitUsageConfig():
+	# read by the service scan (lib/dvb/scan.cpp)
+	config.misc.scan_detect_streams = ConfigYesNo(default=False)
+
 	config.version = ConfigNumber(default=0)
 
 	config.misc.longkey_threshold = ConfigSelection(default="4", choices=[(str(i), _("%d") % i) for i in range(1, 7)])
