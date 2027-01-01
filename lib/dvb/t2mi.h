@@ -64,14 +64,11 @@ public:
 	 * 0 on success, finished is emitted later from the main loop. The softcam
 	 * is asked for scrambled PIDs, hash is the one of the tuned transponder.
 	 */
-	int start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash, bool ask_softcam = true);
+	int start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash);
 	void stop();
 
 	/* (pid, plp) */
 	std::vector<std::pair<int, int> > found() const;
-
-	/* PIDs on which scrambled packets were seen */
-	std::set<int> scrambled() const;
 
 	sigc::signal<void()> finished;
 
@@ -84,7 +81,7 @@ private:
 	ePtr<iDVBDemux> m_demux;
 	unsigned long m_hash;
 	std::vector<std::unique_ptr<eDVBT2MIDescrambler> > m_descramblers; /* per probe */
-	bool m_waiting_softcam, m_ask_softcam;
+	bool m_waiting_softcam;
 	ePtr<eSocketNotifier> m_notifier;
 	ePtr<eTimer> m_timer;
 	std::vector<std::unique_ptr<eT2MIProbe> > m_probes;

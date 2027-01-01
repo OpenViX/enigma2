@@ -36,7 +36,7 @@ static const int T2MI_DETECT_SCRAMBLED_MS = 10000;
 static const size_t T2MI_DETECT_PIDS = 32;
 
 eDVBT2MIDetector::eDVBT2MIDetector():
-	m_fd(-1), m_hash(0), m_waiting_softcam(false), m_ask_softcam(true), m_timer(eTimer::create(eApp))
+	m_fd(-1), m_hash(0), m_waiting_softcam(false), m_timer(eTimer::create(eApp))
 {
 	CONNECT(m_timer->timeout, eDVBT2MIDetector::timeout);
 }
@@ -46,7 +46,7 @@ eDVBT2MIDetector::~eDVBT2MIDetector()
 	stop();
 }
 
-int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash, bool ask_softcam)
+int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash)
 {
 	stop();
 	m_notifier = 0;
@@ -57,7 +57,6 @@ int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsi
 	m_demux = demux;
 	m_hash = hash;
 	m_waiting_softcam = false;
-	m_ask_softcam = ask_softcam;
 
 	m_fd = static_cast<eDVBDemux*>(demux)->openDemux();
 	if (m_fd < 0)
@@ -137,7 +136,7 @@ void eDVBT2MIDetector::data(int)
 	bool done = true;
 	for (size_t i = 0; i < m_probes.size(); ++i)
 	{
-		if (m_probes[i]->rejected() || m_probes[i]->raw() || (!m_ask_softcam && m_probes[i]->scrambled()))
+		if (m_probes[i]->rejected() || m_probes[i]->raw())
 			continue;
 		done = false;
 		if (m_probes[i]->scrambled() && i < m_descramblers.size() && !m_descramblers[i])
@@ -163,15 +162,6 @@ void eDVBT2MIDetector::timeout()
 			: m_probes[i]->rejected() ? "PES"
 			: m_probes[i]->scrambled() ? "scrambled, nothing recognised" : "nothing recognised");
 	finished();
-}
-
-std::set<int> eDVBT2MIDetector::scrambled() const
-{
-	std::set<int> result;
-	for (size_t i = 0; i < m_probes.size(); ++i)
-		if (m_probes[i]->scrambled())
-			result.insert(m_pids[i]);
-	return result;
 }
 
 std::vector<std::pair<int, int> > eDVBT2MIDetector::found() const

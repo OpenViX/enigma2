@@ -50,10 +50,12 @@ eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 	,m_scan_debug(debug)
 {
 	m_t2mi_detector = 0;
+	m_find_streams = true;
 	m_t2mi_probing = false;
 	m_t2mi_carrier = false;
-	m_checking_scrambled = false;
 	m_flush_ticks = 0;
+	m_flush_stall = 0;
+	m_flush_written = 0;
 	m_flush_timer = eTimer::create(eApp);
 	CONNECT(m_flush_timer->timeout, eDVBScan::flushCheck);
 	if (m_channel->getDemux(m_demux))
@@ -68,18 +70,23 @@ eDVBScan::~eDVBScan()
 
 /*
  * Software T2-MI writes into a demux which may still buffer the previous
- * stream. Tables are only read after this much of the new one went in.
+ * stream. Tables are only read after this much of the new one went in, or once
+ * the demux takes no more: as long as nothing reads from it, it fills up.
  */
-static const long T2MI_FLUSH_BYTES = 4 * 1024 * 1024;
+static const long T2MI_FLUSH_BYTES = 1024 * 1024;
 static const int T2MI_FLUSH_TICK_MS = 100;
-static const int T2MI_FLUSH_MAX_TICKS = 150;
+static const int T2MI_FLUSH_MAX_TICKS = 200;
+static const int T2MI_FLUSH_STALL_TICKS = 3;
 
 void eDVBScan::flushCheck()
 {
 	eDVBChannel *channel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
 	long written = channel ? channel->getT2MIWritten() : -1;
 	++m_flush_ticks;
-	if (written >= 0 && written < T2MI_FLUSH_BYTES && m_flush_ticks < T2MI_FLUSH_MAX_TICKS)
+	m_flush_stall = written > 0 && written == m_flush_written ? m_flush_stall + 1 : 0;
+	m_flush_written = written;
+	if (written >= 0 && written < T2MI_FLUSH_BYTES && m_flush_stall < T2MI_FLUSH_STALL_TICKS
+		&& m_flush_ticks < T2MI_FLUSH_MAX_TICKS)
 		return;
 
 	m_flush_timer->stop();
@@ -101,8 +108,9 @@ bool eDVBScan::startT2MIDetection()
 	if (!m_ch_current || m_ch_current->getDVBS(parm))
 		return false;
 	if (parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
-		return startScrambledCheck();
-	m_checking_scrambled = false;
+		return false;
+	if (!m_find_streams)
+		return false;
 
 	bool have_av = false;
 	for (std::map<unsigned short, service>::const_iterator it = m_pmts_to_read.begin(); it != m_pmts_to_read.end(); ++it)
@@ -134,49 +142,39 @@ bool eDVBScan::startT2MIDetection()
 }
 
 /*
- * An inner stream of a scrambled outer PID has no CA information. Channels
- * which are scrambled themselves get the CA system of the outer service, the
- * others stay free to air.
+ * The channels of a stream from a scrambled outer PID need the key of the outer
+ * service, although they are not scrambled once the PID is decrypted. Streams
+ * from a clear PID keep what they say themselves.
  */
-bool eDVBScan::startScrambledCheck()
-{
-	eDVBChannel *channel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
-	m_stream_caids = channel ? channel->getT2MICaids() : CAID_LIST();
-	if (m_stream_caids.empty() || m_stream_pids.empty())
-		return false;
-
-	std::set<int> unique;
-	for (std::map<unsigned short, int>::const_iterator it = m_stream_pids.begin(); it != m_stream_pids.end(); ++it)
-		unique.insert(it->second);
-
-	if (!m_t2mi_detector)
-	{
-		m_t2mi_detector = new eDVBT2MIDetector;
-		m_t2mi_detector->finished.connect(sigc::mem_fun(*this, &eDVBScan::t2miDetected));
-	}
-	if (m_t2mi_detector->start(m_demux.operator->(), std::vector<int>(unique.begin(), unique.end()), 0, false))
-		return false;
-	m_checking_scrambled = true;
-	m_t2mi_probing = true;
-	return true;
-}
-
 void eDVBScan::addStreamCAIDs()
 {
+	eDVBFrontendParametersSatellite parm;
+	if (!m_ch_current || m_ch_current->getDVBS(parm)
+		|| parm.t2mi_plp_id == (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
+		return;
+
+	eDVBChannel *channel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
+	CAID_LIST outer = channel ? channel->getT2MICaids() : CAID_LIST();
+	if (outer.empty())
+	{
+		SCAN_eDebug("[eDVBScan] stream pid %d: no CA system from an outer service, channels are left as they are", parm.t2mi_pid);
+		return;
+	}
+
 	for (std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator it = m_new_services.begin();
 		it != m_new_services.end(); ++it)
 	{
 		eDVBChannelID chid;
 		it->first.getChannelID(chid);
-		if (!(chid == m_chid_current) || !m_stream_scrambled.count(it->first.getServiceID().get()))
+		if (!(chid == m_chid_current))
 			continue;
 
 		CAID_LIST &caids = it->second->m_ca;
 			/* keep what the stream itself says, 0 only means "encrypted" */
 		if (!caids.empty() && !(caids.size() == 1 && caids.front() == 0))
 			continue;
-		caids = m_stream_caids;
-		SCAN_eDebug("[eDVBScan] SID %04x is scrambled, using CAID %04x of the outer service",
+		caids = outer;
+		SCAN_eDebug("[eDVBScan] SID %04x needs CAID %04x of the outer service",
 			it->first.getServiceID().get(), caids.front());
 	}
 }
@@ -184,15 +182,7 @@ void eDVBScan::addStreamCAIDs()
 void eDVBScan::t2miDetected()
 {
 	m_t2mi_probing = false;
-	if (m_checking_scrambled)
-	{
-		std::set<int> scrambled = m_t2mi_detector->scrambled();
-		for (std::map<unsigned short, int>::const_iterator it = m_stream_pids.begin(); it != m_stream_pids.end(); ++it)
-			if (scrambled.count(it->second))
-				m_stream_scrambled.insert(it->first);
-	}
-	else
-		m_t2mi_found = m_t2mi_detector->found();
+	m_t2mi_found = m_t2mi_detector->found();
 	m_abort_current_pmt = false;
 	m_pmt_running = false;
 	channelDone();
@@ -344,6 +334,8 @@ void eDVBScan::stateChange(iDVBChannel *ch)
 		if (dvbchannel && dvbchannel->getT2MIWritten() >= 0)
 		{
 			m_flush_ticks = 0;
+			m_flush_stall = 0;
+			m_flush_written = 0;
 			m_flush_timer->start(T2MI_FLUSH_TICK_MS, false);
 		}
 		else
@@ -411,8 +403,6 @@ RESULT eDVBScan::nextChannel()
 	m_t2mi_candidates.clear();
 	m_t2mi_av_candidates.clear();
 	m_t2mi_found.clear();
-	m_stream_pids.clear();
-	m_stream_scrambled.clear();
 
 		/* check what we need */
 	m_ready_all = readySDT;
@@ -874,8 +864,6 @@ void eDVBScan::PMTready(int err)
 		m_pmt_in_progress->second.audioCacheId = audioCacheId;
 		m_pmt_in_progress->second.videoType = videotype;
 		m_pmt_in_progress->second.caids = caids;
-		if (caids.empty() && (videopid != 0xFFFF || audiopid != 0xFFFF))
-			m_stream_pids[m_pmt_in_progress->first] = videopid != 0xFFFF ? videopid : audiopid;
 		if ( have_video )
 			m_pmt_in_progress->second.serviceType = 1;  // digital television service
 		else if ( have_audio )
