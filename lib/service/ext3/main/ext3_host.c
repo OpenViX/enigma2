@@ -26,6 +26,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 #include "ext3player.h"
@@ -160,6 +163,175 @@ static void *SignalThread(void *arg)
     return NULL;
 }
 
+/* ---- a crash of the player: where it was, into the log of enigma2 ---- */
+
+#define CRASH_MAPS_SIZE 65536
+#define CRASH_MAX_RANGES 96
+
+/* nothing here may allocate or take a lock: the crash can be inside malloc or printf */
+static char g_maps[CRASH_MAPS_SIZE];
+static struct
+{
+    uintptr_t start, end;
+} g_code[CRASH_MAX_RANGES];
+
+static void CrashText(const char *s)
+{
+    ssize_t unused = write(2, s, strlen(s));
+    (void)unused;
+}
+
+static void CrashHex(const char *name, uintptr_t value)
+{
+    char buf[2 * sizeof(value) + 4];
+    char *p = buf + sizeof(buf) - 1;
+
+    *p = '\0';
+    do
+    {
+        *--p = "0123456789abcdef"[value & 15];
+        value >>= 4;
+    }
+    while (value);
+    *--p = 'x';
+    *--p = '0';
+    CrashText(name);
+    CrashText(p);
+}
+
+static uintptr_t CrashParseHex(const char **s)
+{
+    uintptr_t value = 0;
+
+    for (;; (*s)++)
+    {
+        char c = **s;
+
+        if (c >= '0' && c <= '9')
+            value = (value << 4) | (uintptr_t)(c - '0');
+        else if (c >= 'a' && c <= 'f')
+            value = (value << 4) | (uintptr_t)(c - 'a' + 10);
+        else
+            return value;
+    }
+}
+
+/* the mappings with code: printed ("start-end r-xp offset ... file"), their ranges kept; returns how many */
+static int CrashCodeMaps(void)
+{
+    int fd = open("/proc/self/maps", O_RDONLY);
+    size_t have = 0;
+    int ranges = 0;
+    char *line, *end;
+
+    if (fd < 0)
+        return 0;
+    while (have < sizeof(g_maps) - 1)
+    {
+        ssize_t n = read(fd, g_maps + have, sizeof(g_maps) - 1 - have);
+        if (n <= 0)
+            break;
+        have += (size_t)n;
+    }
+    close(fd);
+    g_maps[have] = '\0';
+    for (line = g_maps; (end = strchr(line, '\n')) != NULL; line = end + 1)
+    {
+        const char *s = line;
+        uintptr_t from, to;
+
+        *end = '\0';
+        from = CrashParseHex(&s);
+        if (*s++ != '-')
+            continue;
+        to = CrashParseHex(&s);
+        if (strncmp(s, " r-x", 4) != 0)
+            continue;
+        CrashText("[ffplayer crash] ");
+        CrashText(line);
+        CrashText("\n");
+        if (ranges < CRASH_MAX_RANGES)
+        {
+            g_code[ranges].start = from;
+            g_code[ranges].end = to;
+            ranges++;
+        }
+    }
+    return ranges;
+}
+
+static void CrashHandler(int sig, siginfo_t *info, void *context)
+{
+    uintptr_t pc = 0, lr = 0, sp = 0;
+    char name[17] = "";
+    ucontext_t *uc = context;
+    int ranges, i, found = 0;
+
+#if defined(__arm__)
+    pc = uc->uc_mcontext.arm_pc;
+    lr = uc->uc_mcontext.arm_lr;
+    sp = uc->uc_mcontext.arm_sp;
+#elif defined(__aarch64__)
+    pc = uc->uc_mcontext.pc;
+    lr = uc->uc_mcontext.regs[30];
+    sp = uc->uc_mcontext.sp;
+#elif defined(__mips__)
+    pc = (uintptr_t)uc->uc_mcontext.pc;
+    lr = (uintptr_t)uc->uc_mcontext.gregs[31];
+    sp = (uintptr_t)uc->uc_mcontext.gregs[29];
+#else
+    (void)uc;
+#endif
+    prctl(PR_GET_NAME, name, 0, 0, 0);
+    CrashHex("[ffplayer crash] signal ", (uintptr_t)sig);
+    CrashHex(" address ", (uintptr_t)info->si_addr);
+    CrashHex(" pc ", pc);
+    CrashHex(" lr ", lr);
+    CrashHex(" thread ", (uintptr_t)syscall(SYS_gettid));
+    CrashText(" (");
+    CrashText(name);
+    CrashText(")\n");
+    ranges = CrashCodeMaps();
+    /* the words of the stack that point into code: the callers are among them. Should the stack be unreadable, the
+     * second fault ends the process (SA_RESETHAND), with the lines above written */
+    if (sp)
+    {
+        const uintptr_t *word = (const uintptr_t *)(sp & ~(uintptr_t)(sizeof(uintptr_t) - 1));
+        const uintptr_t *last = word + 2048;
+
+        CrashText("[ffplayer crash] stack:");
+        for (; word < last && found < 32; word++)
+        {
+            for (i = 0; i < ranges; i++)
+            {
+                if (*word >= g_code[i].start && *word < g_code[i].end)
+                {
+                    CrashHex(" ", *word);
+                    found++;
+                    break;
+                }
+            }
+        }
+        CrashText("\n");
+    }
+    /* the default action ends the process with this signal, so enigma2 still sees how it ended */
+    raise(sig);
+}
+
+static void InstallCrashHandler(void)
+{
+    static const int signals[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
+    struct sigaction sa;
+    size_t i;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = CrashHandler;
+    sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&sa.sa_mask);
+    for (i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
+        sigaction(signals[i], &sa, NULL);
+}
+
 /* nothing of enigma2 may stay open here: a decoder or a frontend that a descriptor of this process keeps open is busy
  * for enigma2 for as long as this process lives */
 static void CloseOtherDescriptors(void)
@@ -199,6 +371,7 @@ int main(int argc, char *argv[])
     signal(SIGINT, SIG_DFL);
     signal(SIGHUP, SIG_DFL);
     signal(SIGPIPE, SIG_IGN);
+    InstallCrashHandler();
     /* the signals are for SignalThread only, every thread made from here on has them blocked */
     sigemptyset(&set);
     sigaddset(&set, SIGTERM);

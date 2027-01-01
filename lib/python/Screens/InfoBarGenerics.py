@@ -988,10 +988,14 @@ class BufferIndicator(Screen):
 	def bufferChanged(self):
 		if self.mayShow:
 			value = self.getBufferValue()
-			if value and value != 100:
+			if value is None or value < 0:
+				return
+			if value < 100:
 				self["status"].setText(_("Buffering %d%%") % value)
 				if not self.shown:
 					self.show()
+			else:
+				self.hide()
 
 	def __evStart(self):
 		self.hide()

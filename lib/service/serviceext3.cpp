@@ -1128,7 +1128,8 @@ eServiceExt3::eServiceExt3(const eServiceReference &ref)
 	  m_wind(0), m_wind_jumps(false), m_trick_ok(false), m_avplay(false), m_slow(0),
 	  m_width(-1), m_height(-1), m_framerate(-1), m_progressive(-1), m_gamma(-1), m_osd_gamma_set(false), m_pip_decoder(-1), m_length_ms(0), m_pos_ms(0), m_pos_stamp_us(0), m_pos_valid(false), m_tick(0),
 	  m_audio_current_id(-1), m_audio_pending_id(-1), m_audio_pending_until_us(0), m_br_v_prev(-1), m_br_a_prev(-1), m_br_prev_us(0), m_br_video_kbps(-1), m_br_audio_kbps(-1), m_stored_audio(-1), m_audio_restored(false), m_subs_ready(false), m_sub_current(-1), m_sub_cached(-1), m_subtitle_widget(NULL), m_text_shown_start(-1),
-	  m_ac3_delay(0), m_pcm_delay(0), m_cuesheet_changed(false), m_audio_channel(STEREO), m_buffer_percent(-1), m_buffer_event_us(0)
+	  m_ac3_delay(0), m_pcm_delay(0), m_cuesheet_changed(false), m_audio_channel(STEREO), m_buffer_percent(-1),
+	  m_buffering(false), m_play_started(false), m_buffer_pos_ms(-1), m_buffer_since_us(0), m_buffer_event_us(0)
 {
 	setPath(ref.path);
 
@@ -1236,6 +1237,8 @@ RESULT eServiceExt3::start()
 	emit(evUpdatedEventInfo);
 	emit(evStart);
 	emit(evCuesheetChanged);
+	if (isNetworkStream())
+		startBuffering();
 	findExternalSubtitles();
 	rebuildSubtitleList();
 	if (eExt3Resolver::wanted(m_ref.path))
@@ -1476,7 +1479,8 @@ void eServiceExt3::restartLive()
 	m_thread = NULL;
 	m_link = NULL;
 	m_state.reset(new eExt3ThreadState());
-	m_buffer_percent = -1;
+	m_playing = false;
+	startBuffering();
 	/* the address of a script may be good for one connection or some time only */
 	if (eExt3Resolver::wanted(m_ref.path))
 		resolve();
@@ -1790,6 +1794,7 @@ void eServiceExt3::gotMessage(const eExt3Msg &m)
 			m_restart_timer->start(1000, true);
 			break;
 		}
+		endBuffering(); /* a stream that could not be opened: no indicator is left behind */
 		if (!m_eof_sent)
 		{
 			m_eof_sent = true;
@@ -1946,11 +1951,17 @@ void eServiceExt3::handleLine(const std::string &line)
 			setAC3Delay(m_ac3_delay);
 			setPCMDelay(m_pcm_delay);
 			send("l\nal\nac\nvc\nsl\nsc\n");
+			m_buffer_since_us = g_get_monotonic_time();
 			emit(evUpdatedInfo);
 			/* serviceapp does it with the first info update, one second after the start of the player */
 			schedulePassthroughFix();
 			emit(evSeekableStatusChanged);
-			emit(evGstreamerPlayStarted);
+			/* a stream: when its position moves, see endBuffering() */
+			if (!m_buffering && !m_play_started)
+			{
+				m_play_started = true;
+				emit(evGstreamerPlayStarted);
+			}
 		}
 	}
 	else if (key == "v_c")
@@ -2186,8 +2197,19 @@ void eServiceExt3::handleLine(const std::string &line)
 		m_pos_stamp_us = g_get_monotonic_time();
 		m_pos_valid = true;
 		/* lms: how far the stream has been read */
-		if (v.get("lms") && !m_wind)
-			updateBuffer((int)(v.getNum("lms") - v.getNum("ms")));
+		if (!m_wind)
+			updateBuffer(m_pos_ms, v.get("lms") ? (int)(v.getNum("lms") - v.getNum("ms")) : -1);
+	}
+	else if (key == "stall")
+	{
+		/* the position stands: with data read ahead it is not the network */
+		if (!v.getInt("s"))
+			endBuffering();
+		else if (isNetworkStream() && v.getNum("ahead", -1) < 2000)
+		{
+			startBuffering();
+			m_buffer_pos_ms = m_pos_ms;
+		}
 	}
 	else if (key == "m_t")
 	{
@@ -2295,8 +2317,13 @@ void eServiceExt3::handleLine(const std::string &line)
 void eServiceExt3::poll()
 {
 	++m_tick;
+	/* nothing is known while the stream is opened: 0, repeated as the indicator takes no event in its first second */
 	if (!m_playing)
+	{
+		if (m_buffering && m_tick % 5 == 0)
+			reportBuffer(0);
 		return;
+	}
 	send("j\n");
 	if (m_tick % 5 == 0)
 		send("BR\n");
@@ -2384,15 +2411,55 @@ void eServiceExt3::loadCuesheet()
 }
 
 /* only what was changed with setCutList: a file that was merely read is left as it is */
-/* The buffer level of a stream: what has been read ahead of the position, 100% from two seconds on (a full buffer of
- * the decoder is not much more with UHD). It goes down when the network does not keep up. */
-void eServiceExt3::updateBuffer(int ahead_ms)
+/* The buffer level of a stream. It is told only while the stream starts or has run dry: then it is what has been read
+ * ahead of the position, 2 s being full. While it plays it is 100: how far a live stream is ahead is up to the server,
+ * and one that stays 1.5 s ahead is not buffering at 75%. */
+bool eServiceExt3::isNetworkStream() const
 {
-	if (m_url.find("://") == std::string::npos || startsWith(m_url, "file://"))
+	return m_url.find("://") != std::string::npos && !startsWith(m_url, "file://");
+}
+
+void eServiceExt3::startBuffering()
+{
+	m_buffering = true;
+	m_buffer_pos_ms = -1;
+	m_buffer_since_us = g_get_monotonic_time();
+	m_buffer_event_us = 0;
+	reportBuffer(0);
+}
+
+void eServiceExt3::endBuffering()
+{
+	if (!m_buffering)
 		return;
-	const int percent = std::min(std::max(ahead_ms, 0), 2000) / 20;
+	m_buffering = false;
+	reportBuffer(100);
+	if (!m_play_started)
+	{
+		m_play_started = true;
+		emit(evGstreamerPlayStarted);
+	}
+}
+
+void eServiceExt3::updateBuffer(int pos_ms, int ahead_ms)
+{
+	if (!m_buffering)
+		return;
+	if (m_buffer_pos_ms < 0)
+		m_buffer_pos_ms = std::max(pos_ms, 0);
+	/* it plays; or it has enough; or its position never moves */
+	else if (pos_ms > m_buffer_pos_ms || ahead_ms >= 2000 || g_get_monotonic_time() - m_buffer_since_us > 15 * G_USEC_PER_SEC)
+	{
+		endBuffering();
+		return;
+	}
+	reportBuffer(std::min(std::max(ahead_ms, 0) / 20, 99));
+}
+
+void eServiceExt3::reportBuffer(int percent)
+{
 	const gint64 now = g_get_monotonic_time();
-	if (percent == m_buffer_percent || now - m_buffer_event_us < G_USEC_PER_SEC)
+	if (percent < 100 && now - m_buffer_event_us < G_USEC_PER_SEC)
 		return;
 	m_buffer_percent = percent;
 	m_buffer_event_us = now;
