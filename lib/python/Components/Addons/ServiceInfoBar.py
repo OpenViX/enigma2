@@ -60,6 +60,8 @@ class ServiceInfoBar(GUIAddon):
 		self.videoCodecIconCache = {}
 		self.audioChannelsIconPath = ""
 		self.audioChannelsIconCache = {}
+		self.cryptoIconPath = ""  # when set, "currentCrypto" is shown as an icon (e.g. icon_FTA, icon_NDS) if the skin has one, else as text
+		self.cryptoIconCache = {}
 		self.separatorLineColor = 0xC0C0C0
 		self.foreColor = 0xFFFFFF
 		self.textBackColor = None
@@ -347,6 +349,23 @@ class ServiceInfoBar(GUIAddon):
 		cache[iconName] = pic
 		return pic
 
+	def findCryptoIcon(self, label):
+		# label from createCurrentCaidLabel(): "FTA", "NDS", "NDS@device", "CI0" or "CI0 + NDS"
+		name = label.split("@")[0].strip()
+		if name in self.cryptoIconCache:
+			return self.cryptoIconCache[name]
+		pic = None
+		for iconName in [name.replace(" + ", "_")] + [x.strip() for x in name.split("+")]:
+			for extension in (".svg", ".png"):
+				filename = resolveFilename(SCOPE_GUISKIN, join(self.cryptoIconPath, self.codecIconPrefix + iconName + extension))
+				if fileExists(filename):
+					pic = LoadPixmap(filename)
+					break
+			if pic:
+				break
+		self.cryptoIconCache[name] = pic
+		return pic
+
 	def resolveElements(self, sequence):
 		# returns a list of (kind, width, data), kind is "pic", "separator" or "text"; elements with nothing to draw are left out
 		items = []
@@ -379,7 +398,9 @@ class ServiceInfoBar(GUIAddon):
 				items.append(("separator", self.separatorLineThickness, None))
 			else:
 				res_string = self.tuner_string if enabledKey == "tuners" else self.currentCrypto
-				if res_string:
+				if res_string and enabledKey == "currentCrypto" and self.cryptoIconPath and (pic := self.findCryptoIcon(res_string)):
+					items.append(("pic", pic.size().width(), pic))
+				elif res_string:
 					textWidth = self._calcTextWidth(res_string, font=self.font, size=eSize(self.getDesktopWith() // 3, 0))
 					items.append(("text", textWidth, res_string))
 		return items
@@ -464,6 +485,8 @@ class ServiceInfoBar(GUIAddon):
 				self.videoCodecIconPath = value
 			elif attrib == "audioChannelsIconPath":
 				self.audioChannelsIconPath = value
+			elif attrib == "cryptoIconPath":
+				self.cryptoIconPath = value
 			elif attrib == "spacing":
 				self.spacing = parseScale(value)
 			elif attrib == "alignment":
