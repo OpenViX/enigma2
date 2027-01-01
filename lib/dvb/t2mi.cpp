@@ -36,7 +36,7 @@ static const int T2MI_DETECT_SCRAMBLED_MS = 10000;
 static const size_t T2MI_DETECT_PIDS = 32;
 
 eDVBT2MIDetector::eDVBT2MIDetector():
-	m_fd(-1), m_hash(0), m_waiting_softcam(false), m_timer(eTimer::create(eApp))
+	m_fd(-1), m_hash(0), m_waiting_softcam(false), m_ask_softcam(true), m_timer(eTimer::create(eApp))
 {
 	CONNECT(m_timer->timeout, eDVBT2MIDetector::timeout);
 }
@@ -46,7 +46,7 @@ eDVBT2MIDetector::~eDVBT2MIDetector()
 	stop();
 }
 
-int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash)
+int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash, bool ask_softcam)
 {
 	stop();
 	m_notifier = 0;
@@ -57,6 +57,7 @@ int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsi
 	m_demux = demux;
 	m_hash = hash;
 	m_waiting_softcam = false;
+	m_ask_softcam = ask_softcam;
 
 	m_fd = static_cast<eDVBDemux*>(demux)->openDemux();
 	if (m_fd < 0)
@@ -136,7 +137,7 @@ void eDVBT2MIDetector::data(int)
 	bool done = true;
 	for (size_t i = 0; i < m_probes.size(); ++i)
 	{
-		if (m_probes[i]->rejected() || m_probes[i]->raw())
+		if (m_probes[i]->rejected() || m_probes[i]->raw() || (!m_ask_softcam && m_probes[i]->scrambled()))
 			continue;
 		done = false;
 		if (m_probes[i]->scrambled() && i < m_descramblers.size() && !m_descramblers[i])
@@ -164,6 +165,15 @@ void eDVBT2MIDetector::timeout()
 	finished();
 }
 
+std::set<int> eDVBT2MIDetector::scrambled() const
+{
+	std::set<int> result;
+	for (size_t i = 0; i < m_probes.size(); ++i)
+		if (m_probes[i]->scrambled())
+			result.insert(m_pids[i]);
+	return result;
+}
+
 std::vector<std::pair<int, int> > eDVBT2MIDetector::found() const
 {
 	std::vector<std::pair<int, int> > result;
@@ -177,7 +187,7 @@ std::vector<std::pair<int, int> > eDVBT2MIDetector::found() const
 }
 
 eDVBT2MIPipe::eDVBT2MIPipe(int pid, int plp):
-	m_pid(pid), m_plp(plp), m_source_fd(-1), m_target_fd(-1), m_stop(false), m_running(false),
+	m_pid(pid), m_plp(plp), m_source_fd(-1), m_target_fd(-1), m_stop(false), m_written(0), m_running(false),
 	m_unpacker(pid, plp), m_messagepump(eApp, 0, "eDVBT2MIPipe")
 {
 	CONNECT(m_messagepump.recv_msg, eDVBT2MIPipe::recvMessage);
@@ -262,6 +272,9 @@ bool eDVBT2MIPipe::writeAll(const uint8_t *data, size_t len)
 		{
 			data += written;
 			len -= written;
+				/* saturates, only the first megabytes are of interest */
+			if (m_written < 0x40000000)
+				m_written += written;
 			continue;
 		}
 		if (written < 0 && errno != EAGAIN && errno != EINTR && errno != EBUSY)

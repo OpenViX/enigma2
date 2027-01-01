@@ -1798,6 +1798,16 @@ void eDVBChannel::frontendStateChanged(iDVBFrontend*fe)
 	}
 }
 
+long eDVBChannel::getT2MIWritten() const
+{
+	return m_t2mi_pipe ? m_t2mi_pipe->written() : -1;
+}
+
+CAID_LIST eDVBChannel::getT2MICaids() const
+{
+	return m_t2mi_descrambler ? m_t2mi_descrambler->caids() : CAID_LIST();
+}
+
 void eDVBChannel::stopT2MI()
 {
 	delete m_t2mi_descrambler;

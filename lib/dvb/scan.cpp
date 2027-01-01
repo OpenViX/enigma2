@@ -52,6 +52,10 @@ eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 	m_t2mi_detector = 0;
 	m_t2mi_probing = false;
 	m_t2mi_carrier = false;
+	m_checking_scrambled = false;
+	m_flush_ticks = 0;
+	m_flush_timer = eTimer::create(eApp);
+	CONNECT(m_flush_timer->timeout, eDVBScan::flushCheck);
 	if (m_channel->getDemux(m_demux))
 		SCAN_eDebug("[eDVBScan] failed to allocate demux!");
 	m_channel->connectStateChange(sigc::mem_fun(*this, &eDVBScan::stateChange), m_stateChanged_connection);
@@ -62,13 +66,43 @@ eDVBScan::~eDVBScan()
 	delete m_t2mi_detector;
 }
 
+/*
+ * Software T2-MI writes into a demux which may still buffer the previous
+ * stream. Tables are only read after this much of the new one went in.
+ */
+static const long T2MI_FLUSH_BYTES = 4 * 1024 * 1024;
+static const int T2MI_FLUSH_TICK_MS = 100;
+static const int T2MI_FLUSH_MAX_TICKS = 150;
+
+void eDVBScan::flushCheck()
+{
+	eDVBChannel *channel = dynamic_cast<eDVBChannel*>(m_channel.operator->());
+	long written = channel ? channel->getT2MIWritten() : -1;
+	++m_flush_ticks;
+	if (written >= 0 && written < T2MI_FLUSH_BYTES && m_flush_ticks < T2MI_FLUSH_MAX_TICKS)
+		return;
+
+	m_flush_timer->stop();
+	if (written == 0)
+	{
+		eDebug("[eDVBScan] no data from the T2-MI/TS stream, skipped");
+		m_ch_current_active = false;
+		m_event(evtUpdate);
+		nextChannel();
+		return;
+	}
+	startFilter();
+}
+
 /* only a transponder without T2-MI settings can contain further streams */
 bool eDVBScan::startT2MIDetection()
 {
 	eDVBFrontendParametersSatellite parm;
-	if (!m_ch_current || m_ch_current->getDVBS(parm)
-		|| parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
+	if (!m_ch_current || m_ch_current->getDVBS(parm))
 		return false;
+	if (parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
+		return startScrambledCheck();
+	m_checking_scrambled = false;
 
 	bool have_av = false;
 	for (std::map<unsigned short, service>::const_iterator it = m_pmts_to_read.begin(); it != m_pmts_to_read.end(); ++it)
@@ -99,10 +133,66 @@ bool eDVBScan::startT2MIDetection()
 	return true;
 }
 
+/*
+ * An inner stream of a scrambled outer PID has no CA information. Channels
+ * which are scrambled themselves get the CA system of the outer service, the
+ * others stay free to air.
+ */
+bool eDVBScan::startScrambledCheck()
+{
+	eDVBChannel *channel = dynamic_cast<eDVBChannel*>(m_channel.operator->());
+	m_stream_caids = channel ? channel->getT2MICaids() : CAID_LIST();
+	if (m_stream_caids.empty() || m_stream_pids.empty())
+		return false;
+
+	std::set<int> unique;
+	for (std::map<unsigned short, int>::const_iterator it = m_stream_pids.begin(); it != m_stream_pids.end(); ++it)
+		unique.insert(it->second);
+
+	if (!m_t2mi_detector)
+	{
+		m_t2mi_detector = new eDVBT2MIDetector;
+		m_t2mi_detector->finished.connect(sigc::mem_fun(*this, &eDVBScan::t2miDetected));
+	}
+	if (m_t2mi_detector->start(m_demux.operator->(), std::vector<int>(unique.begin(), unique.end()), 0, false))
+		return false;
+	m_checking_scrambled = true;
+	m_t2mi_probing = true;
+	return true;
+}
+
+void eDVBScan::addStreamCAIDs()
+{
+	for (std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator it = m_new_services.begin();
+		it != m_new_services.end(); ++it)
+	{
+		eDVBChannelID chid;
+		it->first.getChannelID(chid);
+		if (!(chid == m_chid_current) || !m_stream_scrambled.count(it->first.getServiceID().get()))
+			continue;
+
+		CAID_LIST &caids = it->second->m_ca;
+			/* keep what the stream itself says, 0 only means "encrypted" */
+		if (!caids.empty() && !(caids.size() == 1 && caids.front() == 0))
+			continue;
+		caids = m_stream_caids;
+		SCAN_eDebug("[eDVBScan] SID %04x is scrambled, using CAID %04x of the outer service",
+			it->first.getServiceID().get(), caids.front());
+	}
+}
+
 void eDVBScan::t2miDetected()
 {
 	m_t2mi_probing = false;
-	m_t2mi_found = m_t2mi_detector->found();
+	if (m_checking_scrambled)
+	{
+		std::set<int> scrambled = m_t2mi_detector->scrambled();
+		for (std::map<unsigned short, int>::const_iterator it = m_stream_pids.begin(); it != m_stream_pids.end(); ++it)
+			if (scrambled.count(it->second))
+				m_stream_scrambled.insert(it->first);
+	}
+	else
+		m_t2mi_found = m_t2mi_detector->found();
 	m_abort_current_pmt = false;
 	m_pmt_running = false;
 	channelDone();
@@ -250,7 +340,14 @@ void eDVBScan::stateChange(iDVBChannel *ch)
 				}
 			}
 		}
-		startFilter();
+		eDVBChannel *dvbchannel = dynamic_cast<eDVBChannel*>(m_channel.operator->());
+		if (dvbchannel && dvbchannel->getT2MIWritten() >= 0)
+		{
+			m_flush_ticks = 0;
+			m_flush_timer->start(T2MI_FLUSH_TICK_MS, false);
+		}
+		else
+			startFilter();
 		m_channel_state = state;
 	} else if (state == iDVBChannel::state_failed)
 	{
@@ -309,10 +406,13 @@ RESULT eDVBScan::nextChannel()
 
 	if (m_t2mi_detector)
 		m_t2mi_detector->stop();
+	m_flush_timer->stop();
 	m_t2mi_probing = false;
 	m_t2mi_candidates.clear();
 	m_t2mi_av_candidates.clear();
 	m_t2mi_found.clear();
+	m_stream_pids.clear();
+	m_stream_scrambled.clear();
 
 		/* check what we need */
 	m_ready_all = readySDT;
@@ -774,6 +874,8 @@ void eDVBScan::PMTready(int err)
 		m_pmt_in_progress->second.audioCacheId = audioCacheId;
 		m_pmt_in_progress->second.videoType = videotype;
 		m_pmt_in_progress->second.caids = caids;
+		if (caids.empty() && (videopid != 0xFFFF || audiopid != 0xFFFF))
+			m_stream_pids[m_pmt_in_progress->first] = videopid != 0xFFFF ? videopid : audiopid;
 		if ( have_video )
 			m_pmt_in_progress->second.serviceType = 1;  // digital television service
 		else if ( have_audio )
@@ -926,6 +1028,43 @@ int eDVBScan::sameChannel(iDVBFrontendParameters *ch1, iDVBFrontendParameters *c
 	return 0;
 }
 
+/*
+ * Streams on different T2-MI PIDs or PLPs of one transponder can use the same
+ * TSID and ONID. A channel has only one PID and PLP, so each needs a namespace
+ * of its own. The result is stable as long as the channel list knows them.
+ */
+eDVBNamespace eDVBScan::streamNamespace(eDVBNamespace dvbnamespace, eTransportStreamID tsid, eOriginalNetworkID onid)
+{
+	eDVBFrontendParametersSatellite parm;
+	if (!m_ch_current || m_ch_current->getDVBS(parm)
+		|| parm.t2mi_plp_id == (int)eDVBFrontendParametersSatellite::No_T2MI_PLP_Id)
+		return dvbnamespace;
+
+	unsigned long hash = 0;
+	m_ch_current->getHash(hash);
+
+	eDVBNamespace candidate = dvbnamespace;
+	for (int attempt = 0; attempt < 256; ++attempt)
+	{
+		eDVBChannelID chid(candidate, tsid, onid);
+		ePtr<iDVBFrontendParameters> other;
+			/* found by this scan, or already in the channel list */
+		std::map<eDVBChannelID, ePtr<iDVBFrontendParameters> >::const_iterator it = m_new_channels.find(chid);
+		if (it != m_new_channels.end())
+			other = it->second;
+		else if (eDVBDB::getInstance()->getChannelFrontendData(chid, other))
+			break;
+		if (!other || sameChannel(m_ch_current, other))
+			break;
+		candidate = eDVBNamespace((hash & 0xFFFF0000)
+			| ((hash + parm.t2mi_pid + parm.t2mi_plp_id * 31 + attempt) & 0xFFFF));
+	}
+	SCAN_eDebug("[eDVBScan] stream pid %d plp %d: TSID %04x ONID %04x namespace %08x%s",
+		parm.t2mi_pid, parm.t2mi_plp_id, tsid.get(), onid.get(), candidate.get(),
+		candidate.get() != dvbnamespace.get() ? " (TSID/ONID also used by another stream)" : "");
+	return candidate;
+}
+
 void eDVBScan::channelDone()
 {
 	if (m_ready & validSDT && (!(m_flags & scanOnlyFree) || !m_pmt_running))
@@ -958,6 +1097,8 @@ void eDVBScan::channelDone()
 				SCAN_eDebug("[eDVBScan] namespace collision detected: different transponder uses same TSID/ONID, preserving frequency in namespace");
 			}
 		}
+
+		dvbnamespace = streamNamespace(dvbnamespace, tsid, onid);
 
 		SCAN_eDebug("[eDVBScan] SDT: ");
 		std::vector<ServiceDescriptionSection*>::const_iterator i;
@@ -1312,7 +1453,7 @@ void eDVBScan::channelDone()
 			m_ch_current->getHash(hash);
 
 			m_chid_current = eDVBChannelID(
-				buildNamespace(eOriginalNetworkID(0), m_pat_tsid, hash),
+				streamNamespace(buildNamespace(eOriginalNetworkID(0), m_pat_tsid, hash), m_pat_tsid, eOriginalNetworkID(0)),
 				m_pat_tsid, eOriginalNetworkID(0));
 		}
 
@@ -1464,6 +1605,7 @@ void eDVBScan::channelDone()
 		eWarning("[eDVBScan] the current channel's ID was not corrected - not adding channel.");
 	else
 	{
+		addStreamCAIDs();
 		addKnownGoodChannel(m_chid_current, m_ch_current);
 		if (m_chid_current)
 		{

@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <dvbsi++/ca_descriptor.h>
+#include <dvbsi++/descriptor_tag.h>
 #include <lib/base/eerror.h>
 #include <lib/dvb/cahandler.h>
 #include <lib/dvb/pmt.h>
@@ -23,6 +26,18 @@ eDVBT2MIDescrambler::~eDVBT2MIDescrambler()
 		m_demux->getCAAdapterID(adapter);
 		int demuxes[2] = { demux, demux };
 		eDVBCAHandler::getInstance()->unregisterService(m_ref, adapter, demuxes, (int)eDVBServicePMTHandler::streamserver, m_PMT);
+	}
+}
+
+static void addCAIDs(const DescriptorList &descriptors, CAID_LIST &caids)
+{
+	for (DescriptorConstIterator desc = descriptors.begin(); desc != descriptors.end(); ++desc)
+	{
+		if ((*desc)->getTag() != CA_DESCRIPTOR)
+			continue;
+		uint16_t caid = ((CaDescriptor*)*desc)->getCaSystemId();
+		if (caid && std::find(caids.begin(), caids.end(), caid) == caids.end())
+			caids.push_back(caid);
 	}
 }
 
@@ -86,6 +101,9 @@ void eDVBT2MIDescrambler::pmtReady(int error)
 			{
 				if ((*es)->getPid() != m_pid)
 					continue;
+
+				addCAIDs(*(*section)->getDescriptors(), m_caids);
+				addCAIDs(*(*es)->getDescriptors(), m_caids);
 
 				int sid = m_programs[m_next - 1].first;
 				eDVBNamespace dvbnamespace = eDVBScan::buildNamespace(

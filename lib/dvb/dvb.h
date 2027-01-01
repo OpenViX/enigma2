@@ -289,6 +289,10 @@ public:
 
 	RESULT setCIRouting(const eDVBCIRouting &routing);
 	RESULT getDemux(ePtr<iDVBDemux> &demux, int cap);
+	/* bytes fed into the software T2-MI demux since the tune, -1 without one */
+	long getT2MIWritten() const;
+	/* CA systems of the outer service whose PID is being descrambled */
+	CAID_LIST getT2MICaids() const;
 	RESULT getFrontend(ePtr<iDVBFrontend> &frontend);
 	RESULT getCurrentFrontendParameters(ePtr<iDVBFrontendParameters> &param);
 

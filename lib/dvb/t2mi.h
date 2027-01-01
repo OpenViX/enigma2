@@ -28,6 +28,9 @@ public:
 	int start(eDVBDemux &source, eDVBDemux &target);
 	void stop();
 
+	/* bytes of the inner stream handed to the demux so far */
+	long written() const { return m_written; }
+
 	bool matches(int pid, int plp) const { return pid == m_pid && plp == m_plp; }
 
 	/* the PID arrived scrambled, emitted once in the main thread */
@@ -41,6 +44,7 @@ private:
 	int m_pid, m_plp;
 	int m_source_fd, m_target_fd;
 	std::atomic<bool> m_stop;
+	std::atomic<long> m_written;
 	bool m_running;
 	eT2MIUnpacker m_unpacker;
 	eFixedMessagePump<int> m_messagepump;
@@ -60,11 +64,14 @@ public:
 	 * 0 on success, finished is emitted later from the main loop. The softcam
 	 * is asked for scrambled PIDs, hash is the one of the tuned transponder.
 	 */
-	int start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash);
+	int start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash, bool ask_softcam = true);
 	void stop();
 
 	/* (pid, plp) */
 	std::vector<std::pair<int, int> > found() const;
+
+	/* PIDs on which scrambled packets were seen */
+	std::set<int> scrambled() const;
 
 	sigc::signal<void()> finished;
 
@@ -77,7 +84,7 @@ private:
 	ePtr<iDVBDemux> m_demux;
 	unsigned long m_hash;
 	std::vector<std::unique_ptr<eDVBT2MIDescrambler> > m_descramblers; /* per probe */
-	bool m_waiting_softcam;
+	bool m_waiting_softcam, m_ask_softcam;
 	ePtr<eSocketNotifier> m_notifier;
 	ePtr<eTimer> m_timer;
 	std::vector<std::unique_ptr<eT2MIProbe> > m_probes;
