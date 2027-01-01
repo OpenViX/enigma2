@@ -2127,8 +2127,16 @@ int eDVBServicePlay::getInfo(int w)
 		if (m_decoder) return m_decoder->getVideoGamma();
 		break;
 	case sIsCrypted:
+	{
 		if (no_program_info) return false;
-		return program.isCrypted();
+		if (program.isCrypted())
+			return true;
+			/* a software T2-MI/TS stream of a scrambled PID needs the softcam although it says nothing itself */
+		eUsePtr<iDVBChannel> channel;
+		if (m_service_handler.getChannel(channel) || !channel)
+			return false;
+		return !static_cast<eDVBChannel*>((iDVBChannel*)channel)->getT2MICaids().empty(); /* the only iDVBChannel, and no RTTI */
+	}
 	case sIsScrambled:
 		if (m_is_pvr || m_is_stream || m_timeshift_active || m_scramble_failed)
 			return -1;
