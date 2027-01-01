@@ -268,6 +268,25 @@ void eDVBServicePMTHandler::PATready(int)
 		}
 		if (pmtpid == -1) {
 			eDebug("[eDVBServicePMTHandler] no PAT entry found.. start delay");
+				/* tells which stream the demux really delivers */
+			eDVBChannel *channel = static_cast<eDVBChannel*>((iDVBChannel*)m_channel); /* the only iDVBChannel, and no RTTI */
+			if (channel && channel->getT2MIWritten() >= 0)
+			{
+				for (std::vector<ProgramAssociationSection*>::const_iterator i = ptr->getSections().begin();
+					i != ptr->getSections().end(); ++i)
+				{
+					std::string programs;
+					for (ProgramAssociationConstIterator program = (*i)->getPrograms()->begin();
+						program != (*i)->getPrograms()->end(); ++program)
+					{
+						char number[8];
+						snprintf(number, sizeof(number), " %04x", (*program)->getProgramNumber());
+						programs += number;
+					}
+					eDebug("[eDVBServicePMTHandler] wanted %04x, the PAT read has TSID %04x with%s, %ld bytes fed",
+						m_reference.getServiceID().get(), (*i)->getTableIdExtension(), programs.c_str(), channel->getT2MIWritten());
+				}
+			}
 			m_no_pat_entry_delay->start(1000, true);
 		}
 		else {
