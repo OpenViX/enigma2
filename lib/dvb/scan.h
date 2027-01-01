@@ -7,6 +7,7 @@
 #include <dvbsi++/program_association_section.h>
 #include <dvbsi++/program_map_section.h>
 
+#include <lib/base/ebase.h>
 #include <lib/dvb/idemux.h>
 #include <lib/dvb/esection.h>
 #include <lib/dvb/db.h>
@@ -104,6 +105,7 @@ private:
 	int sameChannel(iDVBFrontendParameters *ch1, iDVBFrontendParameters *ch2, bool exact=false) const;
 
 	void channelDone();
+	eDVBNamespace streamNamespace(eDVBNamespace dvbnamespace, eTransportStreamID tsid, eOriginalNetworkID onid);
 
 		/* looking for T2-MI and TS-in-PID streams on a satellite transponder */
 	eDVBT2MIDetector *m_t2mi_detector;
@@ -114,6 +116,19 @@ private:
 	bool startT2MIDetection();
 	void t2miDetected();
 	void addT2MIChannels();
+
+		/* inner streams: which services are scrambled without saying so */
+	std::map<unsigned short, int> m_stream_pids; /* service id, video or audio PID */
+	std::set<unsigned short> m_stream_scrambled;
+	CAID_LIST m_stream_caids;
+	bool m_checking_scrambled;
+	bool startScrambledCheck();
+	void addStreamCAIDs();
+
+		/* the inner demux may still hold data of the previous stream */
+	ePtr<eTimer> m_flush_timer;
+	int m_flush_ticks;
+	void flushCheck();
 
 	sigc::signal<void(int)> m_event;
 	RESULT processSDT(eDVBNamespace dvbnamespace, const ServiceDescriptionSection &sdt);

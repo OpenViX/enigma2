@@ -20,6 +20,9 @@ public:
 	eDVBT2MIDescrambler(const ePtr<iDVBDemux> &demux, int pid, unsigned long hash);
 	~eDVBT2MIDescrambler();
 
+	/* CA systems of the outer service, empty until its PMT was read */
+	const CAID_LIST &caids() const { return m_caids; }
+
 private:
 	void patReady(int error);
 	void sdtReady(int error);
@@ -38,6 +41,7 @@ private:
 	size_t m_next;
 
 	eServiceReferenceDVB m_ref;
+	CAID_LIST m_caids;
 	bool m_registered;
 };
 
