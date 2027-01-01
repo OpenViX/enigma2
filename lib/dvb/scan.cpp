@@ -76,7 +76,7 @@ static const int T2MI_FLUSH_MAX_TICKS = 150;
 
 void eDVBScan::flushCheck()
 {
-	eDVBChannel *channel = dynamic_cast<eDVBChannel*>(m_channel.operator->());
+	eDVBChannel *channel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
 	long written = channel ? channel->getT2MIWritten() : -1;
 	++m_flush_ticks;
 	if (written >= 0 && written < T2MI_FLUSH_BYTES && m_flush_ticks < T2MI_FLUSH_MAX_TICKS)
@@ -140,7 +140,7 @@ bool eDVBScan::startT2MIDetection()
  */
 bool eDVBScan::startScrambledCheck()
 {
-	eDVBChannel *channel = dynamic_cast<eDVBChannel*>(m_channel.operator->());
+	eDVBChannel *channel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
 	m_stream_caids = channel ? channel->getT2MICaids() : CAID_LIST();
 	if (m_stream_caids.empty() || m_stream_pids.empty())
 		return false;
@@ -340,7 +340,7 @@ void eDVBScan::stateChange(iDVBChannel *ch)
 				}
 			}
 		}
-		eDVBChannel *dvbchannel = dynamic_cast<eDVBChannel*>(m_channel.operator->());
+		eDVBChannel *dvbchannel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
 		if (dvbchannel && dvbchannel->getT2MIWritten() >= 0)
 		{
 			m_flush_ticks = 0;
