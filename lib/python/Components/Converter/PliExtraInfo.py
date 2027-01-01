@@ -103,7 +103,8 @@ def ecmDataFor(info):
 	if not pairs or (caid is None and pid is None):
 		return data
 	ref = info.getInfoString(iServiceInformation.sServiceref)
-	if any((caid is None or pair[0] == caid) and (pid is None or pair[1] == pid) for pair in pairs):
+		# An ECM PID of -1 is a CAID taken from the channel list, as the PMT names none: any ECM PID fits it.
+	if any((caid is None or pair[0] == caid) and (pid is None or pair[1] in (pid, -1)) for pair in pairs):
 		_ownEcm.pop(ref, None)
 		_ownEcm[ref] = data
 		if len(_ownEcm) > _OWN_ECM_MAX:
