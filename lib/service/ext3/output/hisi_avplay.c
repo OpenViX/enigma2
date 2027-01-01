@@ -73,6 +73,7 @@
 #define DEC_MODE_PCM         0             /* HI_HA_DECODEMODE_E */
 #define DEC_MODE_THRU        1
 #define PCM_DECODER          HISI_LIBDIR "libHA.AUDIO.PCM.decode.so"
+#define SND_MODE_RAW         1   /* HI_UNF_SND_HDMI_MODE_RAW, HI_UNF_SND_SPDIF_MODE_RAW */
 #define LPCM_DECODER         HISI_LIBDIR "libHA.AUDIO.BLURAYLPCM.decode.so"
 #define VCODEC_MPEG2         0
 #define VCODEC_MPEG4         1
@@ -186,6 +187,10 @@ static struct {
     int32_t (*snd_destroy_track)(uint32_t);
     int32_t (*snd_attach)(uint32_t, uint32_t);
     int32_t (*snd_detach)(uint32_t, uint32_t);
+    int32_t (*snd_get_hdmi)(int, int, int *);              /* optional, as the next three */
+    int32_t (*snd_set_hdmi)(int, int, int);
+    int32_t (*snd_get_spdif)(int, int, int *);
+    int32_t (*snd_set_spdif)(int, int, int);
 } api;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -289,6 +294,10 @@ static int load_libraries(void)
     LOAD(snd_attach, msp, "HI_UNF_SND_Attach");
     LOAD(snd_detach, msp, "HI_UNF_SND_Detach");
 #undef LOAD
+    *(void **)&api.snd_get_hdmi = dlsym(msp, "HI_UNF_SND_GetHdmiMode");
+    *(void **)&api.snd_set_hdmi = dlsym(msp, "HI_UNF_SND_SetHdmiMode");
+    *(void **)&api.snd_get_spdif = dlsym(msp, "HI_UNF_SND_GetSpdifMode");
+    *(void **)&api.snd_set_spdif = dlsym(msp, "HI_UNF_SND_SetSpdifMode");
     *(void **)&api.tplay = dlsym(msp, "HI_UNF_AVPLAY_Tplay");
     *(void **)&api.get_stream_info = dlsym(msp, "HI_UNF_AVPLAY_GetStreamInfo");
     *(void **)&api.set_window_attr = dlsym(msp, "HI_UNF_VO_SetWindowAttr");
@@ -343,9 +352,9 @@ static int vcodec_of(const char *encoding)
         return VCODEC_MPEG2;
     if (!strcmp(encoding, "V_MPEG4/ISO/AVC"))
         return VCODEC_H264;
-    if (!strcmp(encoding, "V_MPEGH/ISO/HEVC"))
+    if (!strcmp(encoding, "V_HEVC"))
         return VCODEC_HEVC;
-    if (!strcmp(encoding, "V_MPEG4/ISO/ASP"))
+    if (!strcmp(encoding, "V_MPEG4"))
         return VCODEC_MPEG4;
     return -1;
 }
@@ -414,7 +423,7 @@ static int create_player(void)
         const int32_t disp = api.disp_init ? api.disp_init() : 0;
         const int32_t vo = api.vo_init(0);
 
-        av_log_line("init: system 0x%x, avplay 0x%x, display 0x%x, video out 0x%x", (unsigned)sys, (unsigned)av,
+        av_log_line("init (step log 4): system 0x%x, avplay 0x%x, display 0x%x, video out 0x%x", (unsigned)sys, (unsigned)av,
                     (unsigned)disp, (unsigned)vo);
         if (!pip)
         {
@@ -429,19 +438,13 @@ static int create_player(void)
             codec = plain_pcm ? 0 : api.register_acodec(LPCM_DECODER);
             av_log_line("init: sound 0x%x, sound device 0x%x, %s decoder 0x%x", (unsigned)snd, (unsigned)opened,
                         plain_pcm ? "PCM" : "Blu-ray LPCM", (unsigned)codec);
-            if (passthrough_set())
-            {
-                int kind;
-
-                for (kind = AUDIO_AC3; kind <= AUDIO_TRUEHD; kind++)
-                    av_log_line("init: %s passthrough decoder 0x%x", thru[kind].name,
-                                (unsigned)api.register_acodec(thru[kind].library));
-            }
         }
         initialised = 1;
     }
+    av_log_line("step: player defaults");
     memset(attr, 0, sizeof(attr));
     ret = api.get_default(attr, STREAM_TYPE_ES);
+    av_log_line("step: player create");
     if (ret == 0)
         ret = api.create(attr, &player);
     if (ret != 0)
@@ -499,6 +502,7 @@ static int open_video(const char *encoding)
 
     if (codec < 0 || create_player())
         return -1;
+    av_log_line("step: video channel");
     ret = -1;
     if (pip)
     {
@@ -515,6 +519,7 @@ static int open_video(const char *encoding)
         return -1;
     }
     have_video = 1;
+    av_log_line("step: video codec");
     ret = api.get_attr(player, ATTR_VDEC, codec_attr);
     codec_attr[0] = codec;
     if (ret == 0)
@@ -530,31 +535,83 @@ static int open_video(const char *encoding)
     window_attr.aspect[0] = ASPECT_LETTERBOX;
     screen_width = 1280;
     screen_height = 720;
+    av_log_line("step: virtual screen");
     if (!api.virtual_screen || api.virtual_screen(DISPLAY1, &screen_width, &screen_height) != 0 ||
         !screen_width || !screen_height)
     {
-        screen_width = 1280;
+        screen_width = 1280; 
         screen_height = 720;
         av_log_line("virtual screen unknown, taken as 1280x720");
     }
     /* before the window shows: it may be for a preview */
     const int placed = window_position(window_attr.out_rect);
+    av_log_line("step: window create");
     ret = api.create_window(&window_attr, &window);
     if (ret == 0)
     {
         have_window = 1;
+        av_log_line("step: window attach");
         ret = api.attach_window(window, player);
     }
     /* a PiP without a place yet must not cover the main picture: hidden until there is one */
+    av_log_line("step: window enable");
     if (ret == 0)
         ret = api.enable_window(window, !pip || placed);
     window_shown = !pip || placed;
     if (ret != 0)
-    {
+    { 
         av_log_line("window failed: 0x%x", (unsigned)ret);
-        return -1;
-    }
+        return -1; 
+    } 
+    av_log_line("video channel and window open, codec %d", codec);
     return 0;
+}
+
+/* the first packet of each is logged */
+static int video_seen, audio_seen;
+
+/* HDMI and SPDIF put out a bitstream only in raw mode. With the DVB devices the receiver's player daemon sets it,
+ * with AVPLAY nothing does. A mode is changed only if it is another one, and put back with the track: setting and
+ * restoring it without need left live TV with stereo PCM. */
+static struct {
+    const char *name;
+    int port;       /* HI_UNF_SND_OUTPUTPORT_HDMI0, _SPDIF0 */
+    int former;     /* mode to put back, -1: not changed */
+} outputs[] = { { "HDMI", 4, -1 }, { "SPDIF", 3, -1 } };
+
+static void output_raw(int on)
+{
+    unsigned i;
+
+    for (i = 0; i < sizeof(outputs) / sizeof(outputs[0]); i++)
+    {
+        int32_t (*get)(int, int, int *) = i ? api.snd_get_spdif : api.snd_get_hdmi;
+        int32_t (*set)(int, int, int) = i ? api.snd_set_spdif : api.snd_set_hdmi;
+        int mode = -1;
+        int32_t ret;
+
+        if (!get || !set)
+            continue;
+        if (!on)
+        {
+            if (outputs[i].former >= 0)
+            {
+                ret = set(0, outputs[i].port, outputs[i].former);
+                av_log_line("%s mode %d again: 0x%x", outputs[i].name, outputs[i].former, (unsigned)ret);
+                outputs[i].former = -1;
+            }
+            continue;
+        }
+        ret = get(0, outputs[i].port, &mode);
+        av_log_line("%s mode %d (0x%x)", outputs[i].name, mode, (unsigned)ret);
+        if (ret == 0 && mode != SND_MODE_RAW)
+        {
+            ret = set(0, outputs[i].port, SND_MODE_RAW);
+            av_log_line("%s mode raw: 0x%x", outputs[i].name, (unsigned)ret);
+            if (ret == 0)
+                outputs[i].former = mode;
+        }
+    }
 }
 
 static void destroy_track(void)
@@ -563,7 +620,10 @@ static void destroy_track(void)
         return;
     api.snd_detach(track, player);
     if (track_is_master)
+    {
+        output_raw(0);
         HisiAoMasterDestroy(track);
+    }
     else
         api.snd_destroy_track(track);
     have_track = 0;
@@ -595,6 +655,8 @@ static int set_track(int master)
         track_is_master = master;
         ret = api.snd_attach(track, player);
     }
+    if (ret == 0 && master)
+        output_raw(1);
     if (ret != 0)
     {
         av_log_line("%s sound track failed: 0x%x", master ? "master" : "slave", (unsigned)ret);
@@ -610,6 +672,7 @@ static int open_audio(void)
 
     if (create_player())
         return -1;
+    av_log_line("step: audio channel");
     ret = api.chn_open(player, CHAN_AUD, NULL);
     if (ret != 0)
     {
@@ -619,6 +682,7 @@ static int open_audio(void)
     have_audio = 1;
     audio_configured = 0;
     audio_failed = 0;
+    av_log_line("audio channel open");
     return 0;
 }
 
@@ -670,8 +734,10 @@ static int configure_audio(int kind, int rate)
     audio_rate = rate;
     audio_configured = 1;
     audio_failed = 1;
+    av_log_line("audio setup: kind %d, %d Hz", kind, rate);
     if (set_track(AUDIO_PCM != kind))
         return -1;
+    av_log_line("sound track 0x%x (%s)", (unsigned)track, track_is_master ? "master" : "slave");
     ret = api.get_attr(player, ATTR_ADEC, buffer);
     if (ret != 0)
     {
@@ -692,6 +758,16 @@ static int configure_audio(int kind, int rate)
     attr->private_size = plain_pcm ? sizeof(wav) : sizeof(config);
     if (AUDIO_PCM != kind)
     {
+        /* Registered when a track needs it, not with the player: with all of them registered from the start the
+         * player ran into a damaged heap when it opened the audio channel */
+        static int registered[sizeof(thru) / sizeof(thru[0])];
+
+        if (!registered[kind])
+        {
+            ret = api.register_acodec(thru[kind].library);
+            av_log_line("%s passthrough decoder 0x%x", thru[kind].name, (unsigned)ret);
+            registered[kind] = 1;
+        }
         attr->type = thru[kind].id;
         attr->dec_mode = DEC_MODE_THRU;
         attr->private_data = NULL;
@@ -722,6 +798,7 @@ static void close_player(void)
         have_window = 0;
     }
     destroy_track();
+    video_seen = audio_seen = 0;
     if (have_audio)
     {
         api.chn_close(player, CHAN_AUD);
@@ -807,6 +884,7 @@ static int audio_delay_ms(int bitstream)
 static int push(Context_t *context, int buf_id, const uint8_t *data, uint32_t len, uint32_t pts_ms, int is_video)
 {
     const unsigned entry = generation;
+    unsigned waited = 0;
 
     while (!PlaybackDieNow(0) && entry == generation && !context->playback->isSeeking &&
            (is_video || !context->playback->isAudioSwitching))
@@ -833,6 +911,10 @@ static int push(Context_t *context, int buf_id, const uint8_t *data, uint32_t le
             }
         }
         pthread_mutex_unlock(&lock);
+        /* after 3 s: paused is the only good reason for a full buffer */
+        if (++waited == 600 && !paused)
+            av_log_line("%s decoder takes no data: 0x%x, %u bytes", is_video ? "video" : "audio",
+                        (unsigned)ret, (unsigned)len);
         usleep(5000);
     }
     return 0;
@@ -920,6 +1002,9 @@ static int write_video(Context_t *context, AudioVideoOut_t *out)
     call.WriteV       = gather;
 
     packet_size = 0;
+    if (!video_seen)
+        av_log_line("first video packet, %u bytes", (unsigned)out->len);
+    video_seen = 1;
     if (writer->writeData(&call) < 0)
         return -1;
     size = packet_size;
@@ -980,6 +1065,9 @@ static int write_audio(Context_t *context, AudioVideoOut_t *out)
 
     context->manager->audio->Command(context, MANAGER_GETENCODING, &encoding);
     kind = audio_kind_of(encoding);
+    if (!audio_seen)
+        av_log_line("first audio packet, %s, %u bytes", encoding ? encoding : "?", (unsigned)out->len);
+    audio_seen = 1;
     free(encoding);
     if (AUDIO_PCM != kind)
         return write_thru(context, out, kind);

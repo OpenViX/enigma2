@@ -8043,14 +8043,38 @@ int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uin
     mpegts_latm_codec_fix(avContextTab[AVIdx]);
     send_file_tags(avContextTab[AVIdx]);
 
-    /* Live streams play without sound and freeze through HiSilicon AVPLAY: they use the DVB devices, whatever the
-     * setting says. Decided here, before the first track asks which output it is for. */
-    if (AVIdx == 0 && strstr(filename, "://") && strncmp(filename, "file://", 7) &&
-        (context->playback->isTSLiveMode || avContextTab[AVIdx]->duration == AV_NOPTS_VALUE ||
-         avContextTab[AVIdx]->duration <= 0) && HisiAvPlayWanted())
+    /* The DVB devices instead of HiSilicon AVPLAY, whatever the setting says, for live streams (they play without
+     * sound and freeze through AVPLAY) and for video AVPLAY does not take. Decided here, before the first track asks
+     * which output it is for: audio chosen for AVPLAY does not play on the DVB devices. All HLS counts as live: the
+     * demuxer gives a running EVENT playlist a duration, as it does a finished one. */
+    if (AVIdx == 0 && HisiAvPlayWanted())
     {
-        HisiAvPlayRequest(0);
-        log_write(LOG_TIME != 0, "[ffmpeg] live stream: DVB devices instead of AVPLAY\n");
+        AVFormatContext *av = avContextTab[AVIdx];
+        const char *why = NULL;
+        unsigned int i;
+
+        if (strstr(filename, "://") && strncmp(filename, "file://", 7) &&
+            (context->playback->isTSLiveMode || av->duration == AV_NOPTS_VALUE || av->duration <= 0 ||
+             is_hls_input(av)))
+            why = "live stream or HLS";
+        for (i = 0; !why && i < av->nb_streams; i++)
+        {
+            AVStream *st = av->streams[i];
+            int32_t version = 0;
+            const char *encoding;
+
+            if (get_codecpar(st)->codec_type != AVMEDIA_TYPE_VIDEO || (st->disposition & AV_DISPOSITION_ATTACHED_PIC))
+                continue;
+            encoding = VideoCodec2Encoding((int32_t)get_codecpar(st)->codec_id, &version);
+            if (!HisiAvPlayTakesVideo(encoding))
+                why = "video codec AVPLAY does not take";
+            break;
+        }
+        if (why)
+        {
+            HisiAvPlayRequest(0);
+            log_write(0, "[ffmpeg] %s: DVB devices instead of AVPLAY\n", why);
+        }
     }
 #if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(59, 17, 100)
     mov_read_in_file_order(avContextTab[AVIdx], filename);
