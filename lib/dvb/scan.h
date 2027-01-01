@@ -121,6 +121,10 @@ private:
 		/* inner streams of a scrambled outer PID have no CA information */
 	void addStreamCAIDs();
 
+		/* programs of the PAT of the current transponder */
+	std::set<unsigned short> m_pat_sids;
+	void removeAbsentServices();
+
 		/* the inner demux may still hold data of the previous stream */
 	ePtr<eTimer> m_flush_timer;
 	int m_flush_ticks, m_flush_stall;

@@ -142,6 +142,34 @@ bool eDVBScan::startT2MIDetection()
 }
 
 /*
+ * A TS-in-PID stream can be a cut down multiplex whose SDT still describes all
+ * services of the full one. Only those in the PAT are carried.
+ */
+void eDVBScan::removeAbsentServices()
+{
+	eDVBFrontendParametersSatellite parm;
+	if (m_pat_sids.empty() || !m_ch_current || m_ch_current->getDVBS(parm)
+		|| parm.t2mi_plp_id != (int)eDVBFrontendParametersSatellite::T2MI_Raw_PLP_Id)
+		return;
+
+	for (std::map<eServiceReferenceDVB, ePtr<eDVBService> >::iterator it = m_new_services.begin();
+		it != m_new_services.end();)
+	{
+		eDVBChannelID chid;
+		it->first.getChannelID(chid);
+		if (!(chid == m_chid_current) || m_pat_sids.count(it->first.getServiceID().get()))
+		{
+			++it;
+			continue;
+		}
+		SCAN_eDebug("[eDVBScan] SID %04x not added, the SDT names it but the PAT does not carry it",
+			it->first.getServiceID().get());
+		m_new_services.erase(it++);
+		m_last_service = m_new_services.end();
+	}
+}
+
+/*
  * The channels of a stream from a scrambled outer PID need the key of the outer
  * service, although they are not scrambled once the PID is decrypted. Streams
  * from a clear PID keep what they say themselves.
@@ -395,6 +423,7 @@ RESULT eDVBScan::nextChannel()
 	m_ready = 0;
 
 	m_pat_tsid = eTransportStreamID();
+	m_pat_sids.clear();
 
 	if (m_t2mi_detector)
 		m_t2mi_detector->stop();
@@ -513,6 +542,8 @@ RESULT eDVBScan::startFilter()
 				const ProgramAssociationSection &pat = **i;
 				ProgramAssociationConstIterator program = pat.getPrograms()->begin();
 				for (; program != pat.getPrograms()->end(); ++program)
+					m_pat_sids.insert((*program)->getProgramNumber());
+				for (program = pat.getPrograms()->begin(); program != pat.getPrograms()->end(); ++program)
 					m_pmts_to_read.insert(std::pair<unsigned short, service>((*program)->getProgramNumber(), service((*program)->getProgramMapPid())));
 			}
 			m_PMT = new eTable<ProgramMapSection>;
@@ -1593,6 +1624,7 @@ void eDVBScan::channelDone()
 		eWarning("[eDVBScan] the current channel's ID was not corrected - not adding channel.");
 	else
 	{
+		removeAbsentServices();
 		addStreamCAIDs();
 		addKnownGoodChannel(m_chid_current, m_ch_current);
 		if (m_chid_current)
