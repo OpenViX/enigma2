@@ -186,7 +186,7 @@ static int Command(void  *_context, ManagerCmd_t command, void * argument) {
     Context_t  *context = (Context_t*) _context;
     int ret = cERR_VIDEO_MGR_NO_ERROR;
 
-    video_mgr_printf(10, "\n");
+    video_mgr_printf(50, "\n"); /* called for every packet */
 
     if (command == MANAGER_LIST)
         container_ffmpeg_update_tracks(context, context->playback->uri, 0);
@@ -337,7 +337,7 @@ static int Command(void  *_context, ManagerCmd_t command, void * argument) {
         break;
     }
 
-    video_mgr_printf(10, "returning %d\n", ret);
+    video_mgr_printf(50, "returning %d\n", ret);
     pthread_mutex_unlock(&track_mutex);
     return ret;
 }

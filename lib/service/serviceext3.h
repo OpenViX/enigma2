@@ -309,7 +309,11 @@ private:
 	void resolved(const std::string &path);
 	void launch();
 	void restartLive();
-	void updateBuffer(int ahead_ms);
+	bool isNetworkStream() const;
+	void startBuffering();
+	void endBuffering();
+	void updateBuffer(int pos_ms, int ahead_ms);
+	void reportBuffer(int percent);
 	static gpointer playerThread(gpointer data);
 	static void messageCallback(const char *line, size_t len, void *context);
 	static void graphicCallback(uint32_t track, int64_t start_ms, int64_t end_ms, uint32_t count, const Ext3GraphicRect *rects, int32_t window_w, int32_t window_h, void *context);
@@ -401,6 +405,10 @@ private:
 	std::set<pts_t> m_chapter_marks; /* the chapters of the file: marks in m_cue_entries that do not go into the .cuts file */
 	int m_audio_channel; /* left, stereo or right of dual mono audio */
 	int m_buffer_percent; /* sBuffer of a stream, -1 unknown */
+	bool m_buffering; /* a stream is starting or has run dry */
+	bool m_play_started; /* evGstreamerPlayStarted has been sent */
+	int m_buffer_pos_ms; /* position when the buffering began, -1 not seen yet */
+	gint64 m_buffer_since_us;
 	gint64 m_buffer_event_us;
 	std::string fileTag(const char *key) const;
 	int fileTagNumber(const char *key, int part) const;

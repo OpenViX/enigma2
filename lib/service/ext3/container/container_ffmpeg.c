@@ -7418,6 +7418,112 @@ static int open_input_retrying(Context_t *context, int32_t AVIdx, const char *fi
     return err;
 }
 
+/* MP4: FFmpeg gives the packets of audio and video in step and jumps in the file for it when they are stored more than
+ * one second apart. Over HTTP a jump is a request, so such a file can play as a slideshow. Read in the order of the
+ * file ("interleaved_read" 0) there are no jumps; the decoders then hold what one stream is ahead of the other. The index
+ * of the file tells how far that is, and the file order is taken when they can hold it. */
+#define FILE_ORDER_MAX_SKEW_S     10
+#define FILE_ORDER_MAX_SKEW_BYTES (8 * 1024 * 1024)
+
+#if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(59, 17, 100)
+/* the farthest the two streams get apart when the file is read from front to end, in seconds; -1: not known */
+static double mov_stream_skew(AVStream *video, AVStream *audio)
+{
+    int nv = avformat_index_get_entries_count(video);
+    int na = avformat_index_get_entries_count(audio);
+    int i = 0, j = 0;
+    int64_t posv = -1, posa = -1;
+    double tv, ta, skew = 0;
+
+    if (nv <= 0 || na <= 0)
+        return -1;
+    tv = avformat_index_get_entry(video, 0)->timestamp * av_q2d(video->time_base);
+    ta = avformat_index_get_entry(audio, 0)->timestamp * av_q2d(audio->time_base);
+    while (i < nv && j < na)
+    {
+        const AVIndexEntry *v = avformat_index_get_entry(video, i);
+        const AVIndexEntry *a = avformat_index_get_entry(audio, j);
+        double diff;
+
+        /* a stream that is not stored in the order it plays cannot be judged this way */
+        if (v->pos < posv || a->pos < posa)
+            return -1;
+        if (v->pos < a->pos)
+        {
+            posv = v->pos;
+            tv = v->timestamp * av_q2d(video->time_base);
+            i++;
+        }
+        else
+        {
+            posa = a->pos;
+            ta = a->timestamp * av_q2d(audio->time_base);
+            j++;
+        }
+        diff = tv > ta ? tv - ta : ta - tv;
+        if (diff > skew)
+            skew = diff;
+    }
+    return skew;
+}
+
+static void mov_read_in_file_order(AVFormatContext *ic, const char *filename)
+{
+    AVStream *video = NULL;
+    double skew = 0, duration, limit = FILE_ORDER_MAX_SKEW_S;
+    int64_t size;
+    int n, audios = 0;
+    unsigned int i;
+
+    /* local files: a jump costs nothing there */
+    if (!ic || !ic->iformat || !strstr(ic->iformat->name, "mp4") || !strstr(filename, "://") ||
+        !strncmp(filename, "file://", 7) || av_dict_get(g_avio_opts, "interleaved_read", NULL, 0))
+        return;
+
+    for (i = 0; i < ic->nb_streams && !video; i++)
+    {
+        if (get_codecpar(ic->streams[i])->codec_type == AVMEDIA_TYPE_VIDEO &&
+            !(ic->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC))
+            video = ic->streams[i];
+    }
+    if (!video || ic->duration == AV_NOPTS_VALUE || ic->duration <= 0)
+        return;
+
+    /* a fragmented file has only the start of its index here */
+    duration = (double)ic->duration / AV_TIME_BASE;
+    n = avformat_index_get_entries_count(video);
+    if (n <= 0 || (avformat_index_get_entry(video, n - 1)->timestamp -
+                   avformat_index_get_entry(video, 0)->timestamp) * av_q2d(video->time_base) < duration * 0.9)
+        return;
+
+    /* every audio track: another one can be selected while it plays */
+    for (i = 0; i < ic->nb_streams; i++)
+    {
+        double s;
+
+        if (get_codecpar(ic->streams[i])->codec_type != AVMEDIA_TYPE_AUDIO)
+            continue;
+        s = mov_stream_skew(video, ic->streams[i]);
+        if (s < 0)
+            return;
+        if (s > skew)
+            skew = s;
+        audios++;
+    }
+    if (!audios)
+        return;
+
+    /* high bit rates: less time, the buffers of the decoders are counted in bytes */
+    size = ic->pb ? avio_size(ic->pb) : -1;
+    if (size > 0 && FILE_ORDER_MAX_SKEW_BYTES / (size / duration) < limit)
+        limit = FILE_ORDER_MAX_SKEW_BYTES / (size / duration);
+
+    n = skew > 1.0 && skew <= limit && av_opt_set_int(ic, "interleaved_read", 0, AV_OPT_SEARCH_CHILDREN) >= 0;
+    log_write(LOG_TIME != 0, "[ffmpeg] mp4: audio and video up to %.1f s apart (limit for file order %.1f s), %s\n",
+              skew, limit, n ? "read in the order of the file" : "read as FFmpeg does");
+}
+#endif
+
 int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uint64_t fileSize, char *moovAtomFile, uint64_t moovAtomOffset, int32_t AVIdx)
 {
     int32_t err = 0;
@@ -7936,6 +8042,9 @@ int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uin
 
     mpegts_latm_codec_fix(avContextTab[AVIdx]);
     send_file_tags(avContextTab[AVIdx]);
+#if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(59, 17, 100)
+    mov_read_in_file_order(avContextTab[AVIdx], filename);
+#endif
 
 #ifdef USE_CUSTOM_IO
     /* opened: from here on the plain read function, as without the wait */
