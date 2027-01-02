@@ -134,6 +134,7 @@ class eDVBDB: public iDVBChannelList
 
 	bool m_numbering_mode;
 	int m_load_unlinked_userbouquets;
+	bool m_show_iptv_bouquets;
 #ifdef SWIG
 	eDVBDB();
 	~eDVBDB();
@@ -186,6 +187,11 @@ public:
 	RESULT getBouquet(const eServiceReference &ref, eBouquet* &bouquet);
 //////
 	void loadBouquet(const char *path);
+	static bool isIptvBouquetPath(const std::string &path);
+	static bool isIptvFilename(const std::string &filename);
+	void syncIptvBouquets();
+	static std::string bouquetFileFromPath(const std::string &path);
+	void getIptvChildBouquets(std::set<std::string> &children);
 	void searchAllReferences(std::vector<eServiceReference> &result, int tsid, int onid, int sid);
 	eDVBDB();
 	virtual ~eDVBDB();
@@ -197,6 +203,7 @@ public:
 	eServiceReference searchReference(int tsid, int onid, int sid);
 	void setNumberingMode(bool numberingMode);
 	void setLoadUnlinkedUserbouquets(int value) { m_load_unlinked_userbouquets=value; }
+	void setShowIptvBouquets(bool show);
 	void renumberBouquet();
 	void loadServicelist(const char *filename);
 	static eDVBDB *getInstance() { return instance; }

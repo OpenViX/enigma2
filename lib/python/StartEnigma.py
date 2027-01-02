@@ -533,6 +533,13 @@ if not VuRecovery:
 		enigma.eDVBDB.getInstance().setLoadUnlinkedUserbouquets(int(configElement.value))
 
 	config.misc.load_unlinked_userbouquets.addNotifier(setLoadUnlinkedUserbouquets)
+
+	config.misc.show_iptv_bouquets = ConfigYesNo(default=True)
+
+	def setShowIptvBouquets(configElement):
+		enigma.eDVBDB.getInstance().setShowIptvBouquets(configElement.value)
+
+	config.misc.show_iptv_bouquets.addNotifier(setShowIptvBouquets)
 	if config.clientmode.enabled.value is False:
 		enigma.eDVBDB.getInstance().reloadBouquets()
 
