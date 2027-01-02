@@ -32,13 +32,18 @@ static void t2mi_signal_handler(int)
 }
 
 static const int T2MI_DETECT_MS = 2000;
-static const int T2MI_DETECT_SCRAMBLED_MS = 10000;
+/* a slow softcam answers one PID after the other */
+static const int T2MI_DETECT_SCRAMBLED_MS = 20000; /* for the first answer */
+static const int T2MI_DETECT_NEXT_MS = 10000;      /* for each further one */
+static const int T2MI_DETECT_LIMIT_MS = 60000;
 static const size_t T2MI_DETECT_PIDS = 32;
 
 eDVBT2MIDetector::eDVBT2MIDetector():
-	m_fd(-1), m_hash(0), m_waiting_softcam(false), m_timer(eTimer::create(eApp))
+	m_fd(-1), m_hash(0), m_waiting_softcam(false), m_recognised(0),
+	m_limit(eTimer::create(eApp)), m_timer(eTimer::create(eApp))
 {
 	CONNECT(m_timer->timeout, eDVBT2MIDetector::timeout);
+	CONNECT(m_limit->timeout, eDVBT2MIDetector::timeout);
 }
 
 eDVBT2MIDetector::~eDVBT2MIDetector()
@@ -46,7 +51,7 @@ eDVBT2MIDetector::~eDVBT2MIDetector()
 	stop();
 }
 
-int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash)
+int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, const std::set<int> &clear_only, unsigned long hash)
 {
 	stop();
 	m_notifier = 0;
@@ -57,6 +62,8 @@ int eDVBT2MIDetector::start(iDVBDemux *demux, const std::vector<int> &pids, unsi
 	m_demux = demux;
 	m_hash = hash;
 	m_waiting_softcam = false;
+	m_recognised = 0;
+	m_clear_only = clear_only;
 
 	m_fd = static_cast<eDVBDemux*>(demux)->openDemux();
 	if (m_fd < 0)
@@ -111,6 +118,7 @@ void eDVBT2MIDetector::releaseSoftcam()
 void eDVBT2MIDetector::stop()
 {
 	m_timer->stop();
+	m_limit->stop();
 	releaseSoftcam();
 	/* the notifier is only released later, we may be called while it is active */
 	if (m_notifier)
@@ -134,9 +142,15 @@ void eDVBT2MIDetector::data(int)
 	}
 
 	bool done = true;
+	int recognised = 0;
 	for (size_t i = 0; i < m_probes.size(); ++i)
 	{
+		if (m_probes[i]->raw() || !m_probes[i]->plps().empty())
+			++recognised;
 		if (m_probes[i]->rejected() || m_probes[i]->raw())
+			continue;
+			/* a scrambled channel, not worth asking or waiting for */
+		if (m_probes[i]->scrambled() && m_clear_only.count(m_pids[i]))
 			continue;
 		done = false;
 		if (m_probes[i]->scrambled() && i < m_descramblers.size() && !m_descramblers[i])
@@ -147,8 +161,15 @@ void eDVBT2MIDetector::data(int)
 			{
 				m_waiting_softcam = true;
 				m_timer->start(T2MI_DETECT_SCRAMBLED_MS, true);
+				m_limit->start(T2MI_DETECT_LIMIT_MS, true);
 			}
 		}
+	}
+	if (recognised > m_recognised)
+	{
+		m_recognised = recognised;
+		if (m_waiting_softcam)
+			m_timer->start(T2MI_DETECT_NEXT_MS, true);
 	}
 	if (done)
 		m_timer->start(0, true); /* nothing left to wait for */

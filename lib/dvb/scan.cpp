@@ -37,6 +37,8 @@
 
 DEFINE_REF(eDVBScan);
 
+static bool isInnerStream(iDVBFrontendParameters *feparm);
+
 eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 	:m_channel(channel)
 	,m_channel_state(iDVBChannel::state_idle)
@@ -56,6 +58,7 @@ eDVBScan::eDVBScan(iDVBChannel *channel, bool usePAT, bool debug)
 	m_flush_ticks = 0;
 	m_flush_stall = 0;
 	m_flush_written = 0;
+	m_flush_asked = false;
 	m_flush_timer = eTimer::create(eApp);
 	CONNECT(m_flush_timer->timeout, eDVBScan::flushCheck);
 	if (m_channel->getDemux(m_demux))
@@ -82,6 +85,12 @@ void eDVBScan::flushCheck()
 {
 	eDVBChannel *channel = static_cast<eDVBChannel*>(m_channel.operator->()); /* the only iDVBChannel, and no RTTI */
 	long written = channel ? channel->getT2MIWritten() : -1;
+		/* the softcam gets the full time, however late the PID showed up */
+	if (!m_flush_asked && written == 0 && channel->isT2MIScrambled())
+	{
+		m_flush_asked = true;
+		m_flush_ticks = 0;
+	}
 	++m_flush_ticks;
 	m_flush_stall = written > 0 && written == m_flush_written ? m_flush_stall + 1 : 0;
 	m_flush_written = written;
@@ -92,13 +101,31 @@ void eDVBScan::flushCheck()
 	m_flush_timer->stop();
 	if (written == 0)
 	{
-		eDebug("[eDVBScan] no data from the T2-MI/TS stream, skipped");
+		eDebug("[eDVBScan] no data from the T2-MI/TS stream, %s",
+			retryStream() ? "will be tried again" : "skipped");
 		m_ch_current_active = false;
 		m_event(evtUpdate);
 		nextChannel();
 		return;
 	}
 	startFilter();
+}
+
+/*
+ * A slow softcam can miss the first attempt on a stream. Queue it once more, at
+ * the end of the scan.
+ */
+bool eDVBScan::retryStream()
+{
+	if (!isInnerStream(m_ch_current))
+		return false;
+	for (std::list<ePtr<iDVBFrontendParameters> >::const_iterator it = m_t2mi_retried.begin();
+		it != m_t2mi_retried.end(); ++it)
+		if (it->operator->() == m_ch_current.operator->())
+			return false;
+	m_t2mi_retried.push_back(m_ch_current);
+	m_ch_toScan.push_back(m_ch_current);
+	return true;
 }
 
 /* only a transponder without T2-MI settings can contain further streams */
@@ -135,7 +162,7 @@ bool eDVBScan::startT2MIDetection()
 	}
 	unsigned long hash = 0;
 	m_ch_current->getHash(hash);
-	if (m_t2mi_detector->start(m_demux.operator->(), pids, hash))
+	if (m_t2mi_detector->start(m_demux.operator->(), pids, m_t2mi_plain, hash))
 		return false;
 	m_t2mi_probing = true;
 	return true;
@@ -364,6 +391,7 @@ void eDVBScan::stateChange(iDVBChannel *ch)
 			m_flush_ticks = 0;
 			m_flush_stall = 0;
 			m_flush_written = 0;
+			m_flush_asked = false;
 			m_flush_timer->start(T2MI_FLUSH_TICK_MS, false);
 		}
 		else
@@ -431,6 +459,7 @@ RESULT eDVBScan::nextChannel()
 	m_t2mi_probing = false;
 	m_t2mi_candidates.clear();
 	m_t2mi_av_candidates.clear();
+	m_t2mi_plain.clear();
 	m_t2mi_found.clear();
 
 		/* check what we need */
@@ -564,12 +593,10 @@ RESULT eDVBScan::startFilter()
 				}
 			}
 		}
-		if (tsid == -1)
-		{
-			if (m_SDT->start(m_demux, eDVBSDTSpec()))
-				return -1;
-		}
-		else if (m_SDT->start(m_demux, eDVBSDTSpec(tsid, false)))
+		eDVBTableSpec spec = tsid == -1 ? eDVBSDTSpec() : eDVBSDTSpec(tsid, false);
+		if (isInnerStream(m_ch_current))
+			spec.timeout = 10000;
+		if (m_SDT->start(m_demux, spec))
 			return -1;
 		CONNECT(m_SDT->tableReady, eDVBScan::SDTready);
 	}
@@ -580,7 +607,8 @@ RESULT eDVBScan::startFilter()
 		if (m_ready_all & readyPAT)
 		{
 			m_PAT = new eTable<ProgramAssociationSection>;
-			if (m_PAT->start(m_demux, eDVBPATSpec(4000)))
+				/* a stream being descrambled can have gaps of some seconds */
+			if (m_PAT->start(m_demux, eDVBPATSpec(isInnerStream(m_ch_current) ? 10000 : 4000)))
 				return -1;
 			CONNECT(m_PAT->tableReady, eDVBScan::PATready);
 		}
@@ -680,6 +708,7 @@ void eDVBScan::PMTready(int err)
 		unsigned short pcrpid = 0xFFFF;
 		unsigned short videopid = 0xFFFF;
 		unsigned short audiopid = 0xFFFF;
+		std::vector<int> es_pids;
 		eDVBService::cacheID audioCacheId = eDVBService::cMPEGAPID;
 		int videotype = -1;  // -1 = MPEG2 (default)
 		CAID_LIST caids;
@@ -839,6 +868,7 @@ void eDVBScan::PMTready(int err)
 				default:
 					break;
 				}
+				es_pids.push_back((*es)->getPid());
 				/* a PID carrying a TS may be listed with any type, even as video */
 				bool candidate = (*es)->getPid() > 0x1F && !((*es)->getType() >= 0x0A && (*es)->getType() <= 0x0D)
 					&& (*es)->getType() != 0x86;
@@ -888,6 +918,9 @@ void eDVBScan::PMTready(int err)
 				}
 			}
 		}
+			/* a channel with picture and sound is no carrier of further streams */
+		if (have_video && have_audio)
+			m_t2mi_plain.insert(es_pids.begin(), es_pids.end());
 		m_pmt_in_progress->second.scrambled = scrambled;
 		m_pmt_in_progress->second.pcrPid = pcrpid;
 		m_pmt_in_progress->second.videoPid = videopid;
@@ -915,7 +948,8 @@ void eDVBScan::PMTready(int err)
 	}
 
 	if (m_pmt_in_progress != m_pmts_to_read.end())
-		m_PMT->start(m_demux, eDVBPMTSpec(m_pmt_in_progress->second.pmtPid, m_pmt_in_progress->first, 4000));
+		m_PMT->start(m_demux, eDVBPMTSpec(m_pmt_in_progress->second.pmtPid, m_pmt_in_progress->first,
+			isInnerStream(m_ch_current) ? 8000 : 4000));
 	else
 	{
 		m_PMT = 0;
@@ -1677,7 +1711,9 @@ void eDVBScan::channelDone()
 	}
 
 	m_ch_current_active = false;
-	m_ch_scanned.push_back(m_ch_current);
+	bool retry = !m_chid_current && isInnerStream(m_ch_current);
+	if (!retry)
+		m_ch_scanned.push_back(m_ch_current);
 
 	for (std::list<ePtr<iDVBFrontendParameters> >::iterator i(m_ch_toScan.begin()); i != m_ch_toScan.end();)
 	{
@@ -1689,6 +1725,10 @@ void eDVBScan::channelDone()
 		}
 		++i;
 	}
+
+		/* no table arrived; after the first attempt it counts as scanned */
+	if (retry && !retryStream())
+		m_ch_scanned.push_back(m_ch_current);
 
 	m_event(evtUpdate);
 	nextChannel();
@@ -1705,6 +1745,7 @@ void eDVBScan::start(const eSmartPtrList<iDVBFrontendParameters> &known_transpon
 	m_ch_blindscan.clear();
 	m_new_channels.clear();
 	m_tuner_data.clear();
+	m_t2mi_retried.clear();
 	m_new_services.clear();
 	m_last_service = m_new_services.end();
 
