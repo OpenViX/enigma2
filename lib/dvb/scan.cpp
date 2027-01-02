@@ -121,7 +121,7 @@ bool eDVBScan::retryStream()
 		return false;
 	for (std::list<ePtr<iDVBFrontendParameters> >::const_iterator it = m_t2mi_retried.begin();
 		it != m_t2mi_retried.end(); ++it)
-		if (*it == m_ch_current)
+		if (it->operator->() == m_ch_current.operator->())
 			return false;
 	m_t2mi_retried.push_back(m_ch_current);
 	m_ch_toScan.push_back(m_ch_current);
