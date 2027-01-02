@@ -62,9 +62,10 @@ public:
 
 	/*
 	 * 0 on success, finished is emitted later from the main loop. The softcam
-	 * is asked for scrambled PIDs, hash is the one of the tuned transponder.
+	 * is asked for scrambled PIDs, except those in clear_only. hash is the one
+	 * of the tuned transponder.
 	 */
-	int start(iDVBDemux *demux, const std::vector<int> &pids, unsigned long hash);
+	int start(iDVBDemux *demux, const std::vector<int> &pids, const std::set<int> &clear_only, unsigned long hash);
 	void stop();
 
 	/* (pid, plp) */
@@ -82,6 +83,9 @@ private:
 	unsigned long m_hash;
 	std::vector<std::unique_ptr<eDVBT2MIDescrambler> > m_descramblers; /* per probe */
 	bool m_waiting_softcam;
+	int m_recognised; /* streams seen so far, shows that the softcam answers */
+	std::set<int> m_clear_only;
+	ePtr<eTimer> m_limit;
 	ePtr<eSocketNotifier> m_notifier;
 	ePtr<eTimer> m_timer;
 	std::vector<std::unique_ptr<eT2MIProbe> > m_probes;

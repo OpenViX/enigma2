@@ -113,6 +113,10 @@ private:
 	bool m_t2mi_probing;
 	bool m_t2mi_carrier; /* the current transponder carries further streams */
 	std::set<int> m_t2mi_candidates, m_t2mi_av_candidates;
+	std::set<int> m_t2mi_plain; /* PIDs of channels with video and audio */
+	std::list<ePtr<iDVBFrontendParameters> > m_t2mi_retried;
+	bool m_flush_asked;
+	bool retryStream();
 	std::vector<std::pair<int, int> > m_t2mi_found;
 	bool startT2MIDetection();
 	void t2miDetected();

@@ -293,6 +293,8 @@ public:
 	long getT2MIWritten() const;
 	/* CA systems of the outer service whose PID is being descrambled */
 	CAID_LIST getT2MICaids() const;
+	/* the softcam was asked to descramble the T2-MI/TS PID */
+	bool isT2MIScrambled() const { return m_t2mi_descrambler != 0; }
 	RESULT getFrontend(ePtr<iDVBFrontend> &frontend);
 	RESULT getCurrentFrontendParameters(ePtr<iDVBFrontendParameters> &param);
 
